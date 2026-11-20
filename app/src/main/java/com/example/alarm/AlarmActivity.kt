@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.RepeatMode
@@ -86,10 +87,49 @@ import java.util.Locale
 
 class AlarmActivity : ComponentActivity() {
 
+    private data class AlarmPayload(
+        val reminderId: Long = -1L,
+        val habitId: Long = -1L,
+        val habitName: String = "",
+        val soundType: String = "SYSTEM",
+        val soundUri: String? = null,
+        val bgImageUri: String? = null,
+        val snoozeMinutes: Int = 10,
+        val isTest: Boolean = false
+    )
+
+    private var payloadState by mutableStateOf(AlarmPayload())
+
+    private fun extractPayload(src: Intent?): AlarmPayload = AlarmPayload(
+        reminderId = src?.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, -1L) ?: -1L,
+        habitId = src?.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, -1L) ?: -1L,
+        habitName = src?.getStringExtra(AlarmScheduler.EXTRA_HABIT_NAME).orEmpty(),
+        soundType = src?.getStringExtra(AlarmScheduler.EXTRA_SOUND_TYPE) ?: "SYSTEM",
+        soundUri = src?.getStringExtra(AlarmScheduler.EXTRA_SOUND_URI),
+        bgImageUri = src?.getStringExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI),
+        snoozeMinutes = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, 10) ?: 10,
+        isTest = src?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false
+    )
+
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             finish()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        payloadState = extractPayload(intent)
+    }
+
+    private fun dismissAlarmAndClose() {
+        runCatching {
+            startService(Intent(this, AlarmRingingService::class.java).apply {
+                action = AlarmRingingService.ACTION_DISMISS
+            })
+        }
+        finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,21 +155,18 @@ class AlarmActivity : ComponentActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        val reminderId = intent.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, -1L)
-        val habitId = intent.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, -1L)
-        val habitName = intent.getStringExtra(AlarmScheduler.EXTRA_HABIT_NAME).orEmpty()
-        val soundType = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND_TYPE) ?: "SYSTEM"
-        val soundUri = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND_URI)
-        val bgImageUri = intent.getStringExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI)
-        val snoozeMinutes = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, 10)
-        val isTest = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false)
-
+        payloadState = extractPayload(intent)
         val settingsStore = SettingsStore(applicationContext)
 
         setContent {
             val settings by settingsStore.settingsFlow.collectAsState(initial = AppSettings())
             val strings = stringsFor(settings.language)
             val direction = if (settings.language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
+            val payload = payloadState
+
+            BackHandler(enabled = true) {
+                dismissAlarmAndClose()
+            }
 
             CompositionLocalProvider(
                 LocalAppStrings provides strings,
@@ -137,36 +174,35 @@ class AlarmActivity : ComponentActivity() {
             ) {
                 AdatyTheme(themeMode = settings.themeMode) {
                     AlarmFullScreenContent(
-                        habitName = habitName.ifBlank { strings.alarmTitleFallback },
-                        bgImageUri = bgImageUri,
-                        snoozeMinutes = snoozeMinutes,
+                        habitName = payload.habitName.ifBlank { strings.alarmTitleFallback },
+                        bgImageUri = payload.bgImageUri,
+                        snoozeMinutes = payload.snoozeMinutes,
                         onDone = {
-                            startService(Intent(this, AlarmRingingService::class.java).apply {
-                                action = AlarmRingingService.ACTION_DONE
-                                putExtra(AlarmScheduler.EXTRA_HABIT_ID, habitId)
-                                putExtra(AlarmScheduler.EXTRA_IS_TEST, isTest)
-                            })
+                            runCatching {
+                                startService(Intent(this, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_DONE
+                                    putExtra(AlarmScheduler.EXTRA_HABIT_ID, payload.habitId)
+                                    putExtra(AlarmScheduler.EXTRA_IS_TEST, payload.isTest)
+                                })
+                            }
                             finish()
                         },
                         onSnooze = {
-                            startService(Intent(this, AlarmRingingService::class.java).apply {
-                                action = AlarmRingingService.ACTION_SNOOZE
-                                putExtra(AlarmScheduler.EXTRA_REMINDER_ID, reminderId)
-                                putExtra(AlarmScheduler.EXTRA_HABIT_ID, habitId)
-                                putExtra(AlarmScheduler.EXTRA_HABIT_NAME, habitName)
-                                putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, soundType)
-                                putExtra(AlarmScheduler.EXTRA_SOUND_URI, soundUri)
-                                putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, bgImageUri)
-                                putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, snoozeMinutes)
-                            })
+                            runCatching {
+                                startService(Intent(this, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_SNOOZE
+                                    putExtra(AlarmScheduler.EXTRA_REMINDER_ID, payload.reminderId)
+                                    putExtra(AlarmScheduler.EXTRA_HABIT_ID, payload.habitId)
+                                    putExtra(AlarmScheduler.EXTRA_HABIT_NAME, payload.habitName)
+                                    putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, payload.soundType)
+                                    putExtra(AlarmScheduler.EXTRA_SOUND_URI, payload.soundUri)
+                                    putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, payload.bgImageUri)
+                                    putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, payload.snoozeMinutes)
+                                })
+                            }
                             finish()
                         },
-                        onDismiss = {
-                            startService(Intent(this, AlarmRingingService::class.java).apply {
-                                action = AlarmRingingService.ACTION_DISMISS
-                            })
-                            finish()
-                        }
+                        onDismiss = { dismissAlarmAndClose() }
                     )
                 }
             }

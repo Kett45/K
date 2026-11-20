@@ -32,7 +32,9 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
             putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, snoozeMinutes)
             putExtra(AlarmScheduler.EXTRA_IS_TEST, isTest)
         }
-        ContextCompat.startForegroundService(context, serviceIntent)
+        runCatching {
+            ContextCompat.startForegroundService(context, serviceIntent)
+        }
 
         // Immediately schedule the next recurring occurrence for non-test, non-snooze alarms
         if (!isTest && !isSnooze && reminderId > 0L) {
@@ -43,7 +45,12 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
                     val reminder = db.reminderDao().getById(reminderId)
                     val habit = db.habitDao().getById(habitId)
                     if (reminder != null && reminder.enabled && habit != null && habit.active) {
-                        AlarmScheduler.scheduleReminder(context, reminder, habit.name)
+                        AlarmScheduler.scheduleReminder(
+                            context = context,
+                            reminder = reminder,
+                            habitName = habit.name,
+                            minAdvanceMillis = 60_000L
+                        )
                     }
                 } finally {
                     pendingResult.finish()

@@ -38,13 +38,21 @@ object AlarmScheduler {
         }
     }
 
-    fun scheduleReminder(context: Context, reminder: ReminderEntity, habitName: String) {
+    fun scheduleReminder(
+        context: Context,
+        reminder: ReminderEntity,
+        habitName: String,
+        minAdvanceMillis: Long = 1500L
+    ) {
         if (!reminder.enabled || reminder.daysOfWeekMask == 0) {
             cancelReminder(context, reminder.id)
             return
         }
-        val triggerAtMillis = computeNextTriggerMillis(reminder.timeMinutes, reminder.daysOfWeekMask)
-            ?: return
+        val triggerAtMillis = computeNextTriggerMillis(
+            timeMinutes = reminder.timeMinutes,
+            daysMask = reminder.daysOfWeekMask,
+            minAdvanceMillis = minAdvanceMillis
+        ) ?: return
 
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
             putExtra(EXTRA_REMINDER_ID, reminder.id)
@@ -197,7 +205,12 @@ object AlarmScheduler {
         }
     }
 
-    fun computeNextTriggerMillis(timeMinutes: Int, daysMask: Int, nowMillis: Long = System.currentTimeMillis()): Long? {
+    fun computeNextTriggerMillis(
+        timeMinutes: Int,
+        daysMask: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        minAdvanceMillis: Long = 1500L
+    ): Long? {
         if (daysMask == 0) return null
         val hour = (timeMinutes / 60).coerceIn(0, 23)
         val minute = (timeMinutes % 60).coerceIn(0, 59)
@@ -215,7 +228,7 @@ object AlarmScheduler {
             val testCal = (candidate.clone() as Calendar).apply {
                 add(Calendar.DAY_OF_YEAR, dayOffset)
             }
-            if (testCal.timeInMillis <= nowMillis + 1500L) continue
+            if (testCal.timeInMillis <= nowMillis + minAdvanceMillis) continue
             val isoDay = calendarToIsoDay(testCal.get(Calendar.DAY_OF_WEEK))
             val bit = 1 shl (isoDay - 1)
             if ((daysMask and bit) != 0) {

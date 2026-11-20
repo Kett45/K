@@ -29,7 +29,8 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        updateWidgets(context, appWidgetManager, appWidgetIds)
+        val pending = goAsync()
+        updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -46,12 +47,14 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
             ACTION_PREV_MONTH -> {
                 val cur = WidgetStateStore.getMonthOffset(context, widgetId)
                 WidgetStateStore.setMonthOffset(context, widgetId, cur - 1)
-                updateWidgets(context, AppWidgetManager.getInstance(context), intArrayOf(widgetId))
+                val pending = goAsync()
+                updateWidgets(context, AppWidgetManager.getInstance(context), intArrayOf(widgetId)) { pending.finish() }
             }
             ACTION_NEXT_MONTH -> {
                 val cur = WidgetStateStore.getMonthOffset(context, widgetId)
                 WidgetStateStore.setMonthOffset(context, widgetId, cur + 1)
-                updateWidgets(context, AppWidgetManager.getInstance(context), intArrayOf(widgetId))
+                val pending = goAsync()
+                updateWidgets(context, AppWidgetManager.getInstance(context), intArrayOf(widgetId)) { pending.finish() }
             }
         }
     }
@@ -70,9 +73,11 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
         fun updateWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray
+            appWidgetIds: IntArray,
+            onFinished: (() -> Unit)? = null
         ) {
             CoroutineScope(Dispatchers.IO).launch {
+                try {
                 val db = AdatyDatabase.getInstance(context)
                 val settings = runCatching { SettingsStore(context).settingsFlow.first() }
                     .getOrDefault(com.example.data.AppSettings())
@@ -246,6 +251,9 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
                     }
 
                     appWidgetManager.updateAppWidget(widgetId, views)
+                }
+                } finally {
+                    onFinished?.invoke()
                 }
             }
         }

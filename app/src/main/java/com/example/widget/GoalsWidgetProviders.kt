@@ -35,7 +35,8 @@ import kotlinx.coroutines.runBlocking
 class MonthGoalsWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        updateWidgets(context, appWidgetManager, appWidgetIds)
+        val pending = goAsync()
+        updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -51,14 +52,20 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
             ACTION_PREV -> if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetStateStore.setMonthOffset(context, widgetId, WidgetStateStore.getMonthOffset(context, widgetId) - 1)
                 val mgr = AppWidgetManager.getInstance(context)
-                updateWidgets(context, mgr, intArrayOf(widgetId))
-                mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                val pending = goAsync()
+                updateWidgets(context, mgr, intArrayOf(widgetId)) {
+                    mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                    pending.finish()
+                }
             }
             ACTION_NEXT -> if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetStateStore.setMonthOffset(context, widgetId, WidgetStateStore.getMonthOffset(context, widgetId) + 1)
                 val mgr = AppWidgetManager.getInstance(context)
-                updateWidgets(context, mgr, intArrayOf(widgetId))
-                mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                val pending = goAsync()
+                updateWidgets(context, mgr, intArrayOf(widgetId)) {
+                    mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                    pending.finish()
+                }
             }
             ACTION_TOGGLE_GOAL -> {
                 val goalId = intent.getLongExtra(EXTRA_GOAL_ID, -1L)
@@ -87,8 +94,14 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
         const val ACTION_TOGGLE_GOAL = "com.example.widget.MGOALS_TOGGLE"
         const val EXTRA_GOAL_ID = "extra_widget_goal_id"
 
-        fun updateWidgets(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        fun updateWidgets(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            onFinished: (() -> Unit)? = null
+        ) {
             CoroutineScope(Dispatchers.IO).launch {
+                try {
                 val db = AdatyDatabase.getInstance(context)
                 val settings = runCatching { SettingsStore(context).settingsFlow.first() }
                     .getOrDefault(AppSettings())
@@ -166,6 +179,9 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
 
                     appWidgetManager.updateAppWidget(widgetId, views)
                 }
+                } finally {
+                    onFinished?.invoke()
+                }
             }
         }
     }
@@ -184,7 +200,8 @@ class MonthGoalsRemoteViewsService : RemoteViewsService() {
 class WeekGoalsWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        updateWidgets(context, appWidgetManager, appWidgetIds)
+        val pending = goAsync()
+        updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -200,14 +217,20 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
             ACTION_PREV -> if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetStateStore.setWeekOffset(context, widgetId, WidgetStateStore.getWeekOffset(context, widgetId) - 1)
                 val mgr = AppWidgetManager.getInstance(context)
-                updateWidgets(context, mgr, intArrayOf(widgetId))
-                mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                val pending = goAsync()
+                updateWidgets(context, mgr, intArrayOf(widgetId)) {
+                    mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                    pending.finish()
+                }
             }
             ACTION_NEXT -> if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetStateStore.setWeekOffset(context, widgetId, WidgetStateStore.getWeekOffset(context, widgetId) + 1)
                 val mgr = AppWidgetManager.getInstance(context)
-                updateWidgets(context, mgr, intArrayOf(widgetId))
-                mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                val pending = goAsync()
+                updateWidgets(context, mgr, intArrayOf(widgetId)) {
+                    mgr.notifyAppWidgetViewDataChanged(intArrayOf(widgetId), R.id.list_goals)
+                    pending.finish()
+                }
             }
             ACTION_TOGGLE_GOAL -> {
                 val goalId = intent.getLongExtra(MonthGoalsWidgetProvider.EXTRA_GOAL_ID, -1L)
@@ -235,8 +258,14 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
         const val ACTION_NEXT = "com.example.widget.WGOALS_NEXT"
         const val ACTION_TOGGLE_GOAL = "com.example.widget.WGOALS_TOGGLE"
 
-        fun updateWidgets(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        fun updateWidgets(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            onFinished: (() -> Unit)? = null
+        ) {
             CoroutineScope(Dispatchers.IO).launch {
+                try {
                 val db = AdatyDatabase.getInstance(context)
                 val settings = runCatching { SettingsStore(context).settingsFlow.first() }
                     .getOrDefault(AppSettings())
@@ -313,6 +342,9 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
                     )
 
                     appWidgetManager.updateAppWidget(widgetId, views)
+                }
+                } finally {
+                    onFinished?.invoke()
                 }
             }
         }

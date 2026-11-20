@@ -18,8 +18,8 @@ import com.example.data.AppSettings
 import com.example.data.HabitEntity
 import com.example.data.HabitType
 import com.example.data.SettingsStore
+import com.example.localization.localizedSlotName
 import com.example.localization.stringsFor
-import com.example.ui.components.localizedSlotName
 import com.example.util.DateKey
 import com.example.util.formatNumberClean
 import com.example.util.formatTimeMinutes
@@ -36,7 +36,8 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        updateWidgets(context, appWidgetManager, appWidgetIds)
+        val pending = goAsync()
+        updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -79,9 +80,11 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
         fun updateWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray
+            appWidgetIds: IntArray,
+            onFinished: (() -> Unit)? = null
         ) {
             CoroutineScope(Dispatchers.IO).launch {
+                try {
                 val db = AdatyDatabase.getInstance(context)
                 val settings = runCatching { SettingsStore(context).settingsFlow.first() }
                     .getOrDefault(AppSettings())
@@ -156,6 +159,9 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                     views.setPendingIntentTemplate(R.id.list_today_habits, clickTemplatePi)
 
                     appWidgetManager.updateAppWidget(widgetId, views)
+                }
+                } finally {
+                    onFinished?.invoke()
                 }
             }
         }

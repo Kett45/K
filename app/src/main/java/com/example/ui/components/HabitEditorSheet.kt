@@ -109,7 +109,8 @@ fun HabitEditorSheet(
         mutableStateOf(existingHabit?.habitTypeEnum() ?: HabitType.CHECK)
     }
     var selectedSlotId by remember(existingHabit, slots) {
-        mutableStateOf(existingHabit?.slotId ?: slots.firstOrNull()?.id ?: 1L)
+        val validExisting = existingHabit?.slotId?.takeIf { id -> slots.any { it.id == id } }
+        mutableStateOf(validExisting ?: slots.firstOrNull()?.id ?: 1L)
     }
     var scope by remember(existingHabit) {
         mutableStateOf(existingHabit?.habitScopeEnum() ?: HabitScope.FROM_DATE)

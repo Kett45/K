@@ -30,13 +30,17 @@ import com.example.data.SettingsStore
 import com.example.localization.stringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class AlarmRingingService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -63,15 +67,22 @@ class AlarmRingingService : Service() {
             ACTION_DONE -> {
                 val habitId = intent.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
                 val isTest = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
-                if (!isTest && habitId > 0L) {
-                    CoroutineScope(Dispatchers.IO).launch {
-                        val db = AdatyDatabase.getInstance(applicationContext)
-                        val repo = AdatyRepository(applicationContext, db, SettingsStore(applicationContext))
-                        repo.markHabitDoneFromAlarm(habitId)
-                    }
-                }
+                stopPlaybackOnly()
                 sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
-                stopAlarmAndSelf()
+                if (!isTest && habitId > 0L) {
+                    serviceScope.launch {
+                        runCatching {
+                            val db = AdatyDatabase.getInstance(applicationContext)
+                            val repo = AdatyRepository(applicationContext, db, SettingsStore(applicationContext))
+                            repo.markHabitDoneFromAlarm(habitId)
+                        }
+                        withContext(Dispatchers.Main) {
+                            stopAlarmAndSelf()
+                        }
+                    }
+                } else {
+                    stopAlarmAndSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE -> {
@@ -124,7 +135,15 @@ class AlarmRingingService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        } catch (_: Exception) {
+            // Fallback: post notification directly if foreground promotion is restricted
+            runCatching {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIFICATION_ID, notification)
+            }
+        }
 
         // Launch full-screen AlarmActivity immediately as well (works smoothly alongside fullScreenIntent)
         try {
@@ -158,9 +177,10 @@ class AlarmRingingService : Service() {
         }
 
     private fun buildAlarmNotification(): Notification {
-        val strings = runBlocking {
-            val lang = runCatching { SettingsStore(applicationContext).settingsFlow.first().language }
-                .getOrDefault(com.example.data.AppLanguage.AR)
+        val strings = runBlocking(Dispatchers.IO) {
+            val lang = withTimeoutOrNull(600L) {
+                runCatching { SettingsStore(applicationContext).settingsFlow.first().language }.getOrNull()
+            } ?: com.example.data.AppLanguage.AR
             stringsFor(lang)
         }
         val title = currentHabitName.ifBlank { strings.alarmTitleFallback }
@@ -207,7 +227,7 @@ class AlarmRingingService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_adaty)
             .setContentTitle(title)
             .setContentText(strings.alarmRingingSubtitle)
             .setPriority(NotificationCompat.PRIORITY_MAX)

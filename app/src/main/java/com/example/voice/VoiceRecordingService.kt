@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -166,32 +168,36 @@ class VoiceRecordingService : Service() {
         }
 
         _state.value = VoiceRecordingState(isRecording = false)
+        currentFile = null
 
         if (stoppedCleanly && file != null && file.exists() && file.length() > 500L && duration >= 400L) {
-            val strings = runBlocking {
-                val lang = runCatching { SettingsStore(applicationContext).settingsFlow.first().language }
-                    .getOrDefault(AppLanguage.AR)
-                stringsFor(lang)
-            }
-            val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-            val defaultTitle = "${strings.voiceDefaultTitlePrefix} $timeStr"
             serviceScope.launch {
-                val db = AdatyDatabase.getInstance(applicationContext)
-                db.voiceNoteDao().insert(
-                    VoiceNoteEntity(
-                        date = dateIso,
-                        title = defaultTitle,
-                        filePath = file.absolutePath,
-                        durationMs = duration,
-                        createdAt = System.currentTimeMillis()
+                runCatching {
+                    val lang = withTimeoutOrNull(600L) {
+                        runCatching { SettingsStore(applicationContext).settingsFlow.first().language }.getOrNull()
+                    } ?: AppLanguage.AR
+                    val strings = stringsFor(lang)
+                    val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+                    val defaultTitle = "${strings.voiceDefaultTitlePrefix} $timeStr"
+                    val db = AdatyDatabase.getInstance(applicationContext)
+                    db.voiceNoteDao().insert(
+                        VoiceNoteEntity(
+                            date = dateIso,
+                            title = defaultTitle,
+                            filePath = file.absolutePath,
+                            durationMs = duration,
+                            createdAt = System.currentTimeMillis()
+                        )
                     )
-                )
+                }
+                withContext(Dispatchers.Main) {
+                    stopForegroundAndSelf()
+                }
             }
         } else {
             runCatching { file?.delete() }
+            stopForegroundAndSelf()
         }
-        currentFile = null
-        stopForegroundAndSelf()
     }
 
     private fun cancelAndDiscard() {
@@ -217,9 +223,10 @@ class VoiceRecordingService : Service() {
     }
 
     private fun buildRecordingNotification(): Notification {
-        val strings = runBlocking {
-            val lang = runCatching { SettingsStore(applicationContext).settingsFlow.first().language }
-                .getOrDefault(AppLanguage.AR)
+        val strings = runBlocking(Dispatchers.IO) {
+            val lang = withTimeoutOrNull(600L) {
+                runCatching { SettingsStore(applicationContext).settingsFlow.first().language }.getOrNull()
+            } ?: AppLanguage.AR
             stringsFor(lang)
         }
 
@@ -245,7 +252,7 @@ class VoiceRecordingService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_adaty)
             .setContentTitle(strings.voiceNotificationTitle)
             .setContentText(strings.voiceNotificationBody)
             .setOngoing(true)
@@ -298,29 +305,37 @@ class VoiceRecordingService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_DATE_ISO, dateIso)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             }
         }
 
         fun lock(context: Context) {
-            context.startService(Intent(context, VoiceRecordingService::class.java).apply {
-                action = ACTION_LOCK
-            })
+            runCatching {
+                context.startService(Intent(context, VoiceRecordingService::class.java).apply {
+                    action = ACTION_LOCK
+                })
+            }
         }
 
         fun stopAndSave(context: Context) {
-            context.startService(Intent(context, VoiceRecordingService::class.java).apply {
-                action = ACTION_STOP_AND_SAVE
-            })
+            runCatching {
+                context.startService(Intent(context, VoiceRecordingService::class.java).apply {
+                    action = ACTION_STOP_AND_SAVE
+                })
+            }
         }
 
         fun cancel(context: Context) {
-            context.startService(Intent(context, VoiceRecordingService::class.java).apply {
-                action = ACTION_CANCEL
-            })
+            runCatching {
+                context.startService(Intent(context, VoiceRecordingService::class.java).apply {
+                    action = ACTION_CANCEL
+                })
+            }
         }
     }
 }

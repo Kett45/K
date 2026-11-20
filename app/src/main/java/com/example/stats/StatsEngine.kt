@@ -10,8 +10,8 @@ import com.example.data.SlotEntity
 import com.example.data.StreakFreezeEntity
 import com.example.data.VoiceNoteEntity
 import com.example.localization.AppStrings
+import com.example.localization.localizedSlotName
 import com.example.streak.StreakEngine
-import com.example.ui.components.localizedSlotName
 import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
