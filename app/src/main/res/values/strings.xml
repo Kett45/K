@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">عاداتي</string>
+    <string name="widget_month_name">عاداتي — تقويم الشهر</string>
+    <string name="widget_habits_name">عاداتي — عادات اليوم</string>
+    <string name="widget_month_goals_name">عاداتي — أهداف الشهر</string>
+    <string name="widget_week_goals_name">عاداتي — أهداف الأسبوع</string>
+    <string name="widget_month_desc">تقويم شهري بشكل تقويم جوجل مع أرقام الأسابيع وتمييز الجمعة</string>
+    <string name="widget_habits_desc">عادات اليوم مقسمة حسب فترات اليوم مع تعليم فوري</string>
+    <string name="widget_month_goals_desc">قائمة مدمجة بأهداف الشهر مع شريط تقدم</string>
+    <string name="widget_week_goals_desc">قائمة مدمجة بأهداف الأسبوع برقم الأسبوع</string>
+</resources>

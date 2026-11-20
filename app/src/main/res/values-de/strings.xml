@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Adaty</string>
+    <string name="widget_month_name">Adaty — Monatskalender</string>
+    <string name="widget_habits_name">Adaty — Heutige Gewohnheiten</string>
+    <string name="widget_month_goals_name">Adaty — Monatsziele</string>
+    <string name="widget_week_goals_name">Adaty — Wochenziele</string>
+    <string name="widget_month_desc">Monatsübersicht mit Kalenderwochen und Freitag-Akzent</string>
+    <string name="widget_habits_desc">Gewohnheiten nach Tagesabschnitt direkt abhaken</string>
+    <string name="widget_month_goals_desc">Kompakte Checkliste deiner Monatsziele</string>
+    <string name="widget_week_goals_desc">Kompakte Checkliste deiner Wochenziele mit KW</string>
+</resources>

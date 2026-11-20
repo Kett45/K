@@ -1,0 +1,6 @@
+{
+  "name": "عاداتي",
+  "description": "تطبيق محلي لمتابعة العادات اليومية والأهداف والمنبهات بدون إنترنت باللغتين العربية والألمانية",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,865 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.AdatyRepository
+import com.example.data.DayCompletionState
+import com.example.data.DaySummary
+import com.example.data.GoalEntity
+import com.example.data.GoalScope
+import com.example.localization.LocalAppStrings
+import com.example.streak.StreakEngine
+import com.example.ui.AdatyUiState
+import com.example.ui.components.CompactDayTimelineHeader
+import com.example.ui.components.CompactGoalsSection
+import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.LocalAdatyColors
+import com.example.util.DateGridHelper
+import com.example.util.DateKey
+import com.example.util.MonthKey
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MonthScreen(
+    uiState: AdatyUiState,
+    onShiftMonth: (Int) -> Unit,
+    onSelectMonth: (MonthKey) -> Unit,
+    onJumpToday: () -> Unit,
+    onOpenDay: (DateKey) -> Unit,
+    onOpenWeek: (String) -> Unit,
+    onOpenAddHabit: () -> Unit,
+    onAddMonthGoal: (String) -> Unit,
+    onToggleGoal: (GoalEntity) -> Unit,
+    onEditGoal: (GoalEntity, String) -> Unit,
+    onDeleteGoal: (GoalEntity) -> Unit,
+    onMoveGoal: (List<GoalEntity>, Int, Int) -> Unit,
+    onCarryOverMonthGoals: (String, String) -> Unit,
+    onOpenStats: () -> Unit = {},
+    onCopyLastMonth: (MonthKey) -> Unit = {}
+) {
+    val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
+    val layoutDirection = LocalLayoutDirection.current
+    val isRtl = layoutDirection == LayoutDirection.Rtl
+
+    val monthKey = uiState.selectedMonth
+    val monthIso = monthKey.toIsoString()
+    val prevMonthIso = monthKey.plusMonths(-1).toIsoString()
+    val today = remember { DateKey.today() }
+    val startIsoDay = uiState.settings.resolvedStartIsoDay()
+
+    val weekRows = remember(monthKey, startIsoDay) {
+        DateGridHelper.buildMonthGrid(monthKey, startIsoDay)
+    }
+    val orderedWeekdays = remember(startIsoDay) {
+        DateGridHelper.orderedIsoDays(startIsoDay)
+    }
+
+    val monthGoals = remember(uiState.goals, monthIso) {
+        uiState.goals.filter { it.scope == GoalScope.MONTH.name && it.periodKey == monthIso }
+    }
+    val prevMonthUnfinished = remember(uiState.goals, prevMonthIso) {
+        uiState.goals.count { it.scope == GoalScope.MONTH.name && it.periodKey == prevMonthIso && !it.done }
+    }
+
+    val summariesByDate = remember(weekRows, uiState.habits, uiState.entriesByDate) {
+        val map = mutableMapOf<String, DaySummary>()
+        for (row in weekRows) {
+            for (d in row.days) {
+                val iso = d.toIsoString()
+                map[iso] = AdatyRepository.computeDaySummary(
+                    dateIso = iso,
+                    allHabits = uiState.habits,
+                    entriesForDate = uiState.entriesByDate[iso].orEmpty()
+                )
+            }
+        }
+        map
+    }
+
+    var showMonthPicker by remember { mutableStateOf(false) }
+    var showCopyLastMonthDialog by remember { mutableStateOf(false) }
+    var dragAccumulated by remember { mutableFloatStateOf(0f) }
+
+    val topActiveStreak = remember(uiState.habits, uiState.entriesByDate, uiState.freezes) {
+        uiState.habits.filter { it.active }.maxOfOrNull { h ->
+            StreakEngine.computeHabitStreakInfo(
+                habit = h,
+                entriesByDate = uiState.entriesByDate,
+                freezes = uiState.freezes,
+                referenceDate = today
+            ).currentStreak
+        } ?: 0
+    }
+    val freezeBudget = remember(monthKey, uiState.habits, uiState.entriesByDate, uiState.freezes, uiState.settings.freezeMode) {
+        StreakEngine.computeFreezeBudget(
+            monthKey = monthKey,
+            habits = uiState.habits,
+            entriesByDate = uiState.entriesByDate,
+            freezes = uiState.freezes,
+            freezeMode = uiState.settings.freezeMode
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // --- Live Clock + Compact Day Timeline Header (Google Calendar style) ---
+        CompactDayTimelineHeader(
+            settings = uiState.settings,
+            slots = uiState.slots
+        )
+
+        // --- Month Header Bar ---
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .clickable { showMonthPicker = true }
+                    .testTag("month_picker_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CalendarMonth,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${strings.monthName(monthKey.month)} ${monthKey.year}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = strings.monthPickerTitle,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(
+                    onClick = onJumpToday,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("month_today_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Today,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.today, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                    onClick = { onShiftMonth(-1) },
+                    modifier = Modifier.testTag("month_prev_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Previous month"
+                    )
+                }
+                IconButton(
+                    onClick = { onShiftMonth(1) },
+                    modifier = Modifier.testTag("month_next_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Next month"
+                    )
+                }
+            }
+        }
+
+        // --- Quick Strip: Top Streak, Freezes, Stats & Copy Last Month ---
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (topActiveStreak > 0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFF6B35).copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = Color(0xFFD84315),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            text = "$topActiveStreak",
+                            fontFamily = FredokaFontFamily,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD84315)
+                        )
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF0288D1).copy(alpha = 0.14f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AcUnit,
+                        contentDescription = null,
+                        tint = Color(0xFF0288D1),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "${freezeBudget.remaining}",
+                        fontFamily = FredokaFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0277BD)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            OutlinedButton(
+                onClick = { showCopyLastMonthDialog = true },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(11.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .testTag("month_copy_last_btn")
+            ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = strings.copyLastMonthButton,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            FilledTonalButton(
+                onClick = onOpenStats,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(11.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .testTag("month_open_stats_btn")
+            ) {
+                Icon(Icons.Filled.Insights, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = strings.statsOpenButton,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // --- Google-Calendar-Style Month Grid ---
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(monthKey, isRtl) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragAccumulated = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragAccumulated += dragAmount },
+                        onDragEnd = {
+                            val threshold = 110f
+                            if (dragAccumulated > threshold) {
+                                onShiftMonth(if (isRtl) 1 else -1)
+                            } else if (dragAccumulated < -threshold) {
+                                onShiftMonth(if (isRtl) -1 else 1)
+                            }
+                            dragAccumulated = 0f
+                        }
+                    )
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Weekday header row — week number always sits on the visual LEFT edge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isRtl) {
+                        WeekColumnHeader(strings.weekShort)
+                    }
+                    orderedWeekdays.forEach { isoDay ->
+                        val isFriday = isoDay == 5
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isFriday) adatyColors.fridayBg else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.weekdayShort(isoDay),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isFriday) adatyColors.fridayText
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 3.dp)
+                            )
+                        }
+                    }
+                    if (isRtl) {
+                        WeekColumnHeader(strings.weekShort)
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                // Calendar Weeks
+                weekRows.forEach { weekRow ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (!isRtl) {
+                            WeekNumberPill(
+                                weekNumber = weekRow.weekNumber,
+                                onClick = { onOpenWeek(weekRow.weekKey) }
+                            )
+                        }
+
+                        weekRow.days.forEach { dateKey ->
+                            val inCurrentMonth = dateKey.month == monthKey.month && dateKey.year == monthKey.year
+                            val summary = summariesByDate[dateKey.toIsoString()]
+                            MonthDayCell(
+                                dateKey = dateKey,
+                                isToday = dateKey == today,
+                                inCurrentMonth = inCurrentMonth,
+                                summary = summary,
+                                onClick = { onOpenDay(dateKey) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (isRtl) {
+                            WeekNumberPill(
+                                weekNumber = weekRow.weekNumber,
+                                onClick = { onOpenWeek(weekRow.weekKey) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Slim Collapsible Month Goals Section ---
+        CompactGoalsSection(
+            title = strings.monthGoals,
+            goals = monthGoals,
+            allGoals = uiState.goals,
+            previousUnfinishedCount = prevMonthUnfinished,
+            collapsible = true,
+            initiallyExpanded = false,
+            onAddGoal = onAddMonthGoal,
+            onToggleGoal = onToggleGoal,
+            onEditGoal = onEditGoal,
+            onDeleteGoal = onDeleteGoal,
+            onMoveGoal = { from, to -> onMoveGoal(monthGoals, from, to) },
+            onCarryOver = { onCarryOverMonthGoals(prevMonthIso, monthIso) },
+            sectionTag = "month_goals_section"
+        )
+
+        // Friendly playful prompt if user hasn't created any habits yet
+        if (uiState.habits.none { it.active }) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_mascot_happy_1795128094284),
+                        contentDescription = strings.appName,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.noHabitsYetTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = strings.noHabitsYetSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = onOpenAddHabit,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .height(36.dp)
+                                .testTag("month_empty_add_habit")
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.addHabit, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(72.dp))
+    }
+
+    // --- Month & Day Picker Sheet (lists months + days with Good/Mixed/Bad marked) ---
+    if (showMonthPicker) {
+        MonthAndDaysPickerSheet(
+            currentMonth = monthKey,
+            uiState = uiState,
+            onSelectMonth = { onSelectMonth(it) },
+            onOpenDay = { date ->
+                showMonthPicker = false
+                onOpenDay(date)
+            },
+            onDismiss = { showMonthPicker = false }
+        )
+    }
+
+    if (showCopyLastMonthDialog) {
+        AlertDialog(
+            onDismissRequest = { showCopyLastMonthDialog = false },
+            title = { Text(strings.copyLastMonthTitle) },
+            text = { Text(strings.copyLastMonthBody) },
+            confirmButton = {
+                Button(onClick = {
+                    onCopyLastMonth(monthKey)
+                    showCopyLastMonthDialog = false
+                }) { Text(strings.confirm) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCopyLastMonthDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun WeekColumnHeader(label: String) {
+    Box(
+        modifier = Modifier.width(34.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun WeekNumberPill(
+    weekNumber: Int,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(34.dp)
+            .height(54.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            .clickable(onClick = onClick)
+            .testTag("week_pill_$weekNumber"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = weekNumber.toString(),
+            fontFamily = FredokaFontFamily,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthDayCell(
+    dateKey: DateKey,
+    isToday: Boolean,
+    inCurrentMonth: Boolean,
+    summary: DaySummary?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val adatyColors = LocalAdatyColors.current
+    val isFriday = dateKey.isFriday()
+
+    val baseBg = when {
+        !inCurrentMonth -> Color.Transparent
+        summary != null && summary.totalHabits > 0 -> when (summary.state) {
+            DayCompletionState.GOOD -> adatyColors.goodDayBg
+            DayCompletionState.MIXED -> adatyColors.mixedDayBg
+            DayCompletionState.BAD -> adatyColors.badDayBg
+            DayCompletionState.EMPTY -> if (isFriday) adatyColors.fridayBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        }
+        isFriday -> adatyColors.fridayBg
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+    }
+
+    val borderColor = when {
+        isToday -> MaterialTheme.colorScheme.primary
+        isFriday && inCurrentMonth -> adatyColors.fridayBorder.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
+
+    val numberColor = when {
+        !inCurrentMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+        isToday -> MaterialTheme.colorScheme.primary
+        isFriday -> adatyColors.fridayText
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(baseBg)
+            .border(
+                width = if (isToday) 2.dp else if (isFriday && inCurrentMonth) 1.dp else 0.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(11.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 3.dp, vertical = 4.dp)
+            .testTag("day_cell_${dateKey.toIsoString()}")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = dateKey.day.toString(),
+                fontFamily = FredokaFontFamily,
+                fontSize = 13.sp,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                color = numberColor
+            )
+
+            // Small habit marks inside the day cell
+            val marks = summary?.habitMarks.orEmpty()
+            if (marks.isNotEmpty() && inCurrentMonth) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    maxItemsInEachRow = 4,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    marks.take(8).forEach { mark ->
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (mark.completed) adatyColors.checkedCellBg
+                                    else Color(mark.colorHex).copy(alpha = 0.32f)
+                                )
+                        )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.height(5.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MonthAndDaysPickerSheet(
+    currentMonth: MonthKey,
+    uiState: AdatyUiState,
+    onSelectMonth: (MonthKey) -> Unit,
+    onOpenDay: (DateKey) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
+    var pickerYear by remember(currentMonth) { mutableStateOf(currentMonth.year) }
+
+    val monthDays = remember(currentMonth) { currentMonth.allDates() }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.monthPickerTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { pickerYear-- }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                    }
+                    Text(
+                        text = pickerYear.toString(),
+                        fontFamily = FredokaFontFamily,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(onClick = { pickerYear++ }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
+                }
+            }
+
+            // 12 Month Pills (3 rows x 4)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (0 until 3).forEach { rowIdx ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        (1..4).forEach { col ->
+                            val m = rowIdx * 4 + col
+                            val selected = currentMonth.year == pickerYear && currentMonth.month == m
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSelectMonth(MonthKey(pickerYear, m)) }
+                            ) {
+                                Text(
+                                    text = strings.monthName(m),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Days of selected month with Good / Mixed / Bad badges
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(monthDays, key = { it.toIsoString() }) { dateKey ->
+                    val iso = dateKey.toIsoString()
+                    val summary = AdatyRepository.computeDaySummary(
+                        dateIso = iso,
+                        allHabits = uiState.habits,
+                        entriesForDate = uiState.entriesByDate[iso].orEmpty()
+                    )
+                    val (badgeBg, badgeFg, badgeText) = when (summary.state) {
+                        DayCompletionState.GOOD -> Triple(adatyColors.goodDayBg, adatyColors.goodDayFg, strings.goodDay)
+                        DayCompletionState.MIXED -> Triple(adatyColors.mixedDayBg, adatyColors.mixedDayFg, strings.mixedDay)
+                        DayCompletionState.BAD -> Triple(adatyColors.badDayBg, adatyColors.badDayFg, strings.badDay)
+                        DayCompletionState.EMPTY -> Triple(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            strings.noHabitsDay
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (dateKey.isFriday()) adatyColors.fridayBg.copy(alpha = 0.6f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenDay(dateKey) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "${dateKey.day}",
+                                    fontFamily = FredokaFontFamily,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (dateKey.isFriday()) adatyColors.fridayText
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.weekdayFull(dateKey.isoDayOfWeek()),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (summary.totalHabits > 0) {
+                                    Text(
+                                        text = "${summary.completedHabits}/${summary.totalHabits}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = badgeBg
+                                ) {
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = badgeFg,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

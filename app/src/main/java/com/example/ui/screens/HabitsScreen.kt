@@ -1,0 +1,400 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.HabitEntity
+import com.example.data.HabitScope
+import com.example.data.HabitType
+import com.example.data.ReminderEntity
+import com.example.localization.LocalAppStrings
+import com.example.ui.AdatyUiState
+import com.example.ui.components.habitIconFor
+import com.example.ui.components.localizedSlotName
+import com.example.ui.theme.FredokaFontFamily
+import com.example.util.formatTimeMinutes
+
+@Composable
+fun HabitsScreen(
+    uiState: AdatyUiState,
+    onAddHabit: () -> Unit,
+    onEditHabit: (HabitEntity) -> Unit,
+    onArchiveHabit: (HabitEntity, Boolean) -> Unit,
+    onDeleteHabit: (HabitEntity) -> Unit,
+    onMoveHabitInSlot: (List<HabitEntity>, Int, Int) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var showArchived by remember { mutableStateOf(false) }
+    var habitPendingDelete by remember { mutableStateOf<HabitEntity?>(null) }
+
+    val filteredHabits = remember(uiState.habits, showArchived) {
+        uiState.habits.filter { it.active != showArchived }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = strings.habitsManagerTitle,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Button(
+                onClick = onAddHabit,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("habits_add_button")
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(strings.addHabit)
+            }
+        }
+
+        // Active / Archived Segmented Tabs
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !showArchived,
+                onClick = { showArchived = false },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+                modifier = Modifier.testTag("habits_tab_active")
+            ) { Text(strings.active) }
+            SegmentedButton(
+                selected = showArchived,
+                onClick = { showArchived = true },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+                modifier = Modifier.testTag("habits_tab_archived")
+            ) { Text(strings.archived) }
+        }
+
+        if (filteredHabits.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_mascot_happy_1795128094284),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(20.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    Text(
+                        text = strings.noHabitsYetTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = strings.noHabitsYetSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            uiState.slots.forEach { slot ->
+                val slotHabits = filteredHabits
+                    .filter { it.slotId == slot.id }
+                    .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+                if (slotHabits.isEmpty()) return@forEach
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = localizedSlotName(slot, strings),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = formatTimeMinutes(slot.timeMinutes),
+                                fontFamily = FredokaFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        slotHabits.forEachIndexed { idx, habit ->
+                            val reminder = uiState.remindersByHabitId[habit.id]
+                            HabitManagerCard(
+                                habit = habit,
+                                reminder = reminder,
+                                canMoveUp = idx > 0,
+                                canMoveDown = idx < slotHabits.lastIndex,
+                                isArchived = showArchived,
+                                onEdit = { onEditHabit(habit) },
+                                onMoveUp = { onMoveHabitInSlot(slotHabits, idx, idx - 1) },
+                                onMoveDown = { onMoveHabitInSlot(slotHabits, idx, idx + 1) },
+                                onToggleArchive = { onArchiveHabit(habit, !showArchived) },
+                                onDelete = { habitPendingDelete = habit }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(72.dp))
+    }
+
+    habitPendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { habitPendingDelete = null },
+            title = { Text(strings.deleteHabitConfirmTitle) },
+            text = { Text("${target.name}\n${strings.deleteHabitConfirmBody}") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteHabit(target)
+                        habitPendingDelete = null
+                    }
+                ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { habitPendingDelete = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HabitManagerCard(
+    habit: HabitEntity,
+    reminder: ReminderEntity?,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    isArchived: Boolean,
+    onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val accent = Color(habit.colorHex)
+    val scopeLabel = when (habit.habitScopeEnum()) {
+        HabitScope.DAY_ONLY -> strings.scopeDayOnly
+        HabitScope.FROM_DATE -> strings.scopeFromDate
+        HabitScope.ALL_MONTH -> strings.scopeAllMonth
+    }
+    val typeLabel = if (habit.habitTypeEnum() == HabitType.NUMBER) strings.habitTypeNumber else strings.habitTypeCheck
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .testTag("habit_manager_card_${habit.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = habitIconFor(habit.iconKey),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = habit.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$typeLabel • $scopeLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (reminder != null && reminder.enabled) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Alarm,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = formatTimeMinutes(reminder.timeMinutes),
+                                fontFamily = FredokaFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Compact Action Row (Reorder, Edit, Archive, Delete)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (canMoveUp) {
+                    IconButton(onClick = onMoveUp, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowUpward,
+                            contentDescription = strings.moveUp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (canMoveDown) {
+                    IconButton(onClick = onMoveDown, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = strings.moveDown,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = strings.edit,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onToggleArchive, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                        contentDescription = if (isArchived) strings.unarchive else strings.archive,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = strings.delete,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,386 @@
+package com.example.streak
+
+import com.example.data.AdatyRepository
+import com.example.data.AppSettings
+import com.example.data.DayEntryEntity
+import com.example.data.FreezeMode
+import com.example.data.HabitEntity
+import com.example.data.StreakFreezeEntity
+import com.example.localization.AppStrings
+import com.example.util.DateKey
+import com.example.util.MonthKey
+
+enum class FlameLevel {
+    NONE,
+    EMBER,     // Restarting after a break (1-2 days) or 1-2 day fresh start
+    SPARK,     // 3-6 days
+    NORMAL,    // 7-13 days
+    BIG,       // 14-29 days
+    BLAZING,   // 30-59 days
+    LEGENDARY  // 60-100+ days
+}
+
+enum class FlameStatus {
+    NONE,
+    ACTIVE,
+    AT_RISK,
+    FROZEN,
+    MELTING,
+    EMBER_RESTART
+}
+
+enum class MascotMood {
+    HIDDEN,
+    HAPPY,
+    PROUD,
+    SLEEPY,
+    WORRIED,
+    FROZEN,
+    MELTING,
+    CELEBRATING
+}
+
+data class HabitStreakInfo(
+    val habitId: Long,
+    val currentStreak: Int,
+    val longestStreak: Int,
+    val level: FlameLevel,
+    val status: FlameStatus,
+    val milestoneToday: Int? = null,
+    val isFrozenToday: Boolean = false,
+    val isFrozenYesterday: Boolean = false
+)
+
+data class FreezeBudget(
+    val totalAllowed: Int,
+    val usedThisMonth: Int,
+    val remaining: Int,
+    val perfectDaysThisMonth: Int,
+    val earnedFromPerfectDays: Int
+)
+
+data class MascotState(
+    val mood: MascotMood,
+    val message: String,
+    val highlightMilestone: Int? = null,
+    val topStreak: Int = 0
+)
+
+object StreakEngine {
+
+    val MILESTONES = listOf(3, 7, 14, 30, 60, 100)
+
+    fun flameLevelFor(streak: Int, isEmberRestart: Boolean = false): FlameLevel = when {
+        streak <= 0 -> FlameLevel.NONE
+        isEmberRestart && streak < 3 -> FlameLevel.EMBER
+        streak < 3 -> FlameLevel.EMBER
+        streak < 7 -> FlameLevel.SPARK
+        streak < 14 -> FlameLevel.NORMAL
+        streak < 30 -> FlameLevel.BIG
+        streak < 60 -> FlameLevel.BLAZING
+        else -> FlameLevel.LEGENDARY
+    }
+
+    fun computeFreezeBudget(
+        monthKey: MonthKey,
+        habits: List<HabitEntity>,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezes: List<StreakFreezeEntity>,
+        freezeMode: FreezeMode
+    ): FreezeBudget {
+        val monthPrefix = monthKey.toIsoString()
+        val today = DateKey.today()
+        val dates = monthKey.allDates().filter { it <= today }
+        var perfectDays = 0
+        for (d in dates) {
+            val iso = d.toIsoString()
+            val summary = AdatyRepository.computeDaySummary(iso, habits, entriesByDate[iso].orEmpty())
+            if (summary.totalHabits > 0 && summary.completedHabits == summary.totalHabits) {
+                perfectDays++
+            }
+        }
+        val earned = perfectDays / 3
+        val used = freezes.count { it.date.startsWith(monthPrefix) }
+        val totalAllowed = when (freezeMode) {
+            FreezeMode.HYBRID -> 2 + earned
+            FreezeMode.MONTHLY_LIMIT -> 3
+            FreezeMode.MANUAL_ONLY -> 2 + earned
+        }
+        return FreezeBudget(
+            totalAllowed = totalAllowed,
+            usedThisMonth = used,
+            remaining = (totalAllowed - used).coerceAtLeast(0),
+            perfectDaysThisMonth = perfectDays,
+            earnedFromPerfectDays = earned
+        )
+    }
+
+    fun computeHabitStreakInfo(
+        habit: HabitEntity,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezes: List<StreakFreezeEntity>,
+        referenceDate: DateKey = DateKey.today(),
+        nowMinutesOfDay: Int = currentMinutesOfDay(),
+        sleepMinutes: Int = 23 * 60
+    ): HabitStreakInfo {
+        val freezeDates = freezes
+            .asSequence()
+            .filter { it.habitId == habit.id }
+            .map { it.date }
+            .toHashSet()
+
+        val todayIso = referenceDate.toIsoString()
+        val yesterdayDate = referenceDate.plusDays(-1)
+        val yesterdayIso = yesterdayDate.toIsoString()
+        val twoDaysAgoIso = referenceDate.plusDays(-2).toIsoString()
+
+        val doneToday = AdatyRepository.isEntryCompleted(habit, entriesByDate[todayIso]?.get(habit.id))
+        val frozenToday = todayIso in freezeDates
+        val doneYesterday = AdatyRepository.isEntryCompleted(habit, entriesByDate[yesterdayIso]?.get(habit.id))
+        val frozenYesterday = yesterdayIso in freezeDates
+
+        // Walk backward to compute current streak
+        var streak = 0
+        var cursor = referenceDate
+        if (!doneToday && !frozenToday) {
+            cursor = yesterdayDate
+        }
+        for (i in 0 until 400) {
+            val iso = cursor.toIsoString()
+            val done = AdatyRepository.isEntryCompleted(habit, entriesByDate[iso]?.get(habit.id))
+            val frozen = iso in freezeDates
+            if (done) {
+                streak++
+                cursor = cursor.plusDays(-1)
+            } else if (frozen) {
+                // Freeze bridges the gap without adding a fake completed day
+                cursor = cursor.plusDays(-1)
+            } else {
+                break
+            }
+        }
+
+        // Longest streak across all recorded history
+        val longest = computeLongestStreak(habit, entriesByDate, freezeDates).coerceAtLeast(streak)
+
+        // Detect ember restart (user had a past streak/completion, missed yesterday, and restarted today)
+        val hadEarlierCompletion = entriesByDate.any { (date, map) ->
+            date <= twoDaysAgoIso && AdatyRepository.isEntryCompleted(habit, map[habit.id])
+        }
+        val isEmberRestart = doneToday && !doneYesterday && !frozenYesterday && hadEarlierCompletion && streak == 1
+
+        // Detect at-risk (today is real today, habit applies, not done yet, streak >= 2, within 4 hours of bedtime or after 18:00)
+        val isRealToday = referenceDate == DateKey.today()
+        val riskStart = (sleepMinutes - 240).coerceAtLeast(17 * 60)
+        val isLateInDay = isRealToday && nowMinutesOfDay >= riskStart
+
+        val status = when {
+            streak == 0 && !frozenToday -> FlameStatus.NONE
+            frozenToday && !doneToday -> FlameStatus.FROZEN
+            doneToday && frozenYesterday -> FlameStatus.MELTING
+            !doneToday && frozenYesterday && streak > 0 -> FlameStatus.FROZEN
+            isEmberRestart -> FlameStatus.EMBER_RESTART
+            !doneToday && streak >= 2 && isLateInDay -> FlameStatus.AT_RISK
+            streak > 0 -> FlameStatus.ACTIVE
+            else -> FlameStatus.NONE
+        }
+
+        val milestoneToday = if (doneToday && streak in MILESTONES) streak else null
+        val level = flameLevelFor(streak, isEmberRestart)
+
+        return HabitStreakInfo(
+            habitId = habit.id,
+            currentStreak = streak,
+            longestStreak = longest,
+            level = level,
+            status = status,
+            milestoneToday = milestoneToday,
+            isFrozenToday = frozenToday,
+            isFrozenYesterday = frozenYesterday
+        )
+    }
+
+    fun computeLongestStreak(
+        habit: HabitEntity,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezeDates: Set<String>
+    ): Int {
+        val completedDates = entriesByDate
+            .filter { (_, map) -> AdatyRepository.isEntryCompleted(habit, map[habit.id]) }
+            .keys
+            .sorted()
+        if (completedDates.isEmpty()) return 0
+
+        val completedSet = completedDates.toHashSet()
+        val start = DateKey.parse(completedDates.first())
+        val end = DateKey.parse(completedDates.last())
+
+        var best = 0
+        var run = 0
+        var cursor = start
+        var safety = 0
+        while (cursor <= end && safety < 2000) {
+            val iso = cursor.toIsoString()
+            when {
+                iso in completedSet -> {
+                    run++
+                    if (run > best) best = run
+                }
+                iso in freezeDates -> {
+                    // Bridge keeps run intact
+                }
+                else -> {
+                    run = 0
+                }
+            }
+            cursor = cursor.plusDays(1)
+            safety++
+        }
+        return best
+    }
+
+    /**
+     * Finds habits whose streak (>= 2 days before yesterday) was missed yesterday,
+     * eligible for automatic freeze protection in HYBRID / MONTHLY_LIMIT modes.
+     */
+    fun findAutoFreezeCandidates(
+        habits: List<HabitEntity>,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezes: List<StreakFreezeEntity>,
+        settings: AppSettings,
+        today: DateKey = DateKey.today()
+    ): List<StreakFreezeEntity> {
+        if (settings.freezeMode == FreezeMode.MANUAL_ONLY) return emptyList()
+
+        val yesterday = today.plusDays(-1)
+        val yesterdayIso = yesterday.toIsoString()
+        val monthKey = MonthKey(yesterday.year, yesterday.month)
+        val budget = computeFreezeBudget(monthKey, habits, entriesByDate, freezes, settings.freezeMode)
+        if (budget.remaining <= 0) return emptyList()
+
+        val existingForYesterday = freezes
+            .filter { it.date == yesterdayIso }
+            .map { it.habitId }
+            .toHashSet()
+
+        // Sort by highest prior streak so the most valuable streak gets protected first
+        val candidates = mutableListOf<Pair<HabitEntity, Int>>()
+        for (habit in habits) {
+            if (!habit.appliesToDate(yesterdayIso)) continue
+            if (habit.id in existingForYesterday) continue
+            val doneYesterday = AdatyRepository.isEntryCompleted(
+                habit,
+                entriesByDate[yesterdayIso]?.get(habit.id)
+            )
+            if (doneYesterday) continue
+
+            // Check streak ending two days ago
+            val priorInfo = computeHabitStreakInfo(
+                habit = habit,
+                entriesByDate = entriesByDate,
+                freezes = freezes,
+                referenceDate = yesterday.plusDays(-1)
+            )
+            if (priorInfo.currentStreak >= 2) {
+                candidates.add(habit to priorInfo.currentStreak)
+            }
+        }
+
+        return candidates
+            .sortedByDescending { it.second }
+            .take(budget.remaining)
+            .map { (habit, _) ->
+                StreakFreezeEntity(
+                    date = yesterdayIso,
+                    habitId = habit.id,
+                    createdAt = System.currentTimeMillis()
+                )
+            }
+    }
+
+    /**
+     * Computes mascot visibility and mood.
+     * Per PRD: mascot disappears completely when nothing notable is happening,
+     * and pops in for celebration, progress, sleepiness near bedtime, worry, or freeze.
+     */
+    fun computeMascotState(
+        dateKey: DateKey,
+        dayTotalHabits: Int,
+        dayCompletedHabits: Int,
+        streakInfos: Map<Long, HabitStreakInfo>,
+        settings: AppSettings,
+        strings: AppStrings,
+        nowMinutesOfDay: Int = currentMinutesOfDay()
+    ): MascotState {
+        if (dayTotalHabits == 0) {
+            return MascotState(MascotMood.HIDDEN, "")
+        }
+
+        val isToday = dateKey == DateKey.today()
+        val topStreak = streakInfos.values.maxOfOrNull { it.currentStreak } ?: 0
+        val milestoneHit = streakInfos.values.mapNotNull { it.milestoneToday }.maxOrNull()
+        val anyFrozen = streakInfos.values.any { it.status == FlameStatus.FROZEN }
+        val anyMelting = streakInfos.values.any { it.status == FlameStatus.MELTING }
+        val anyAtRisk = streakInfos.values.any { it.status == FlameStatus.AT_RISK }
+        val score = dayCompletedHabits.toFloat() / dayTotalHabits.toFloat()
+
+        // Sleep time check (within 90 mins before bedtime)
+        val isoDow = dateKey.isoDayOfWeek()
+        val sleepMin = if (settings.differentSleepPerDay) {
+            settings.perDaySleep[isoDow]?.sleepMinutes ?: settings.defaultSleepMinutes
+        } else {
+            settings.defaultSleepMinutes
+        }
+        val nearBedtime = isToday && nowMinutesOfDay in (sleepMin - 90)..sleepMin
+
+        return when {
+            milestoneHit != null -> MascotState(
+                mood = MascotMood.CELEBRATING,
+                message = "${strings.streakMilestoneTitle} ($milestoneHit ${strings.streakDaysUnit}) 🔥",
+                highlightMilestone = milestoneHit,
+                topStreak = topStreak
+            )
+            score >= 1f -> MascotState(
+                mood = MascotMood.CELEBRATING,
+                message = strings.mascotMsgPerfectDay,
+                topStreak = topStreak
+            )
+            anyMelting -> MascotState(
+                mood = MascotMood.MELTING,
+                message = strings.mascotMsgMelting,
+                topStreak = topStreak
+            )
+            anyFrozen -> MascotState(
+                mood = MascotMood.FROZEN,
+                message = strings.mascotMsgFrozen,
+                topStreak = topStreak
+            )
+            anyAtRisk -> MascotState(
+                mood = MascotMood.WORRIED,
+                message = strings.mascotMsgWorried,
+                topStreak = topStreak
+            )
+            nearBedtime -> MascotState(
+                mood = MascotMood.SLEEPY,
+                message = strings.mascotMsgSleepy,
+                topStreak = topStreak
+            )
+            score >= 0.75f -> MascotState(
+                mood = MascotMood.PROUD,
+                message = strings.mascotMsgProud,
+                topStreak = topStreak
+            )
+            dayCompletedHabits > 0 && isToday -> MascotState(
+                mood = MascotMood.HAPPY,
+                message = strings.mascotMsgHappy,
+                topStreak = topStreak
+            )
+            else -> MascotState(MascotMood.HIDDEN, "", topStreak = topStreak)
+        }
+    }
+
+    private fun currentMinutesOfDay(): Int {
+        val cal = java.util.Calendar.getInstance()
+        return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+    }
+}
