@@ -130,15 +130,7 @@ fun StatsScreen(
         )
     }
 
-    val freezeBudget = remember(monthKey, uiState.habits, uiState.entriesByDate, uiState.freezes, uiState.settings.freezeMode) {
-        StreakEngine.computeFreezeBudget(
-            monthKey = monthKey,
-            habits = uiState.habits,
-            entriesByDate = uiState.entriesByDate,
-            freezes = uiState.freezes,
-            freezeMode = uiState.settings.freezeMode
-        )
-    }
+    val freezeBudget = uiState.selectedMonthFreezeBudget
 
     var selectedBadDay by remember { mutableStateOf<DayStatPoint?>(null) }
     var exportScope by remember { mutableStateOf(ExportScope.MONTH) }
@@ -147,8 +139,8 @@ fun StatsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // --- Header ---
         Row(
@@ -156,39 +148,47 @@ fun StatsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.testTag("stats_back_button")
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("stats_back_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back, modifier = Modifier.size(20.dp))
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.statsTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${strings.monthName(monthKey.month)} ${monthKey.year}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
             Row {
-                IconButton(onClick = { onShiftMonth(-1) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
+                IconButton(onClick = { onShiftMonth(-1) }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month", modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { onShiftMonth(1) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+                IconButton(onClick = { onShiftMonth(1) }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month", modifier = Modifier.size(20.dp))
                 }
             }
         }
 
         // --- Overall Rate Hero Card ---
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth()
@@ -537,11 +537,10 @@ fun StatsScreen(
                             ) {
                                 Text(
                                     text = "🔥 ${h.longestStreak} ${strings.streakDaysUnit}",
-                                    fontFamily = FredokaFontFamily,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFD84315),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }

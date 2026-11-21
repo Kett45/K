@@ -4,12 +4,15 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.Immutable
 import com.example.AdatyApplication
 import com.example.alarm.AlarmScheduler
+import com.example.data.AdatyRepository
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
 import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
+import com.example.data.DaySummary
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
@@ -22,9 +25,14 @@ import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
 import com.example.data.VoiceNoteEntity
 import com.example.export.ExportScope
+import com.example.streak.FreezeBudget
+import com.example.streak.HabitStreakInfo
+import com.example.streak.StreakEngine
+import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
 import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -42,6 +51,7 @@ data class UndoEvent(
     val onUndo: () -> Unit
 )
 
+@Immutable
 data class AdatyUiState(
     val settings: AppSettings = AppSettings(),
     val slots: List<SlotEntity> = emptyList(),
@@ -54,7 +64,12 @@ data class AdatyUiState(
     val freezes: List<StreakFreezeEntity> = emptyList(),
     val selectedMonth: MonthKey = MonthKey.current(),
     val selectedDate: DateKey = DateKey.today(),
-    val selectedWeekKey: String = DateKey.today().toIsoWeekKey()
+    val selectedWeekKey: String = DateKey.today().toIsoWeekKey(),
+    val selectedDayStreaks: Map<Long, HabitStreakInfo> = emptyMap(),
+    val topActiveStreak: Int = 0,
+    val selectedDayFreezeBudget: FreezeBudget = FreezeBudget(0, 0, 0, 0, 0),
+    val selectedMonthFreezeBudget: FreezeBudget = FreezeBudget(0, 0, 0, 0, 0),
+    val monthGridSummaries: Map<String, DaySummary> = emptyMap()
 )
 
 class AdatyViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,7 +97,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             .mapValues { (_, list) -> list.associateBy { it.habitId } }
         val notesMap = notes.associate { it.date to it.text }
         DataBundle(settings, slots, habits, entriesMap, notesMap)
-    }
+    }.flowOn(Dispatchers.Default)
 
     private val metaFlow = combine(
         repo.goalsFlow,
@@ -98,13 +113,66 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             selectedDate = date,
             selectedWeekKey = week
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
     private val mediaAndFreezeFlow = combine(repo.voiceNotesFlow, repo.freezesFlow) { voices, freezes ->
         Pair(voices.groupBy { it.date }, freezes)
-    }
+    }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<AdatyUiState> = combine(dataFlow, metaFlow, mediaAndFreezeFlow) { d, m, (voiceMap, freezes) ->
+        val dateKey = m.selectedDate
+        val dateIso = dateKey.toIsoString()
+        val sleepForDay = if (d.settings.differentSleepPerDay) {
+            d.settings.perDaySleep[dateKey.isoDayOfWeek()]?.sleepMinutes ?: d.settings.defaultSleepMinutes
+        } else {
+            d.settings.defaultSleepMinutes
+        }
+
+        val applicableForDay = d.habits.filter { it.appliesToDate(dateIso) }
+        val dayStreaks = applicableForDay.associate { habit ->
+            habit.id to StreakEngine.computeHabitStreakInfo(
+                habit = habit,
+                entriesByDate = d.entriesByDate,
+                freezes = freezes,
+                referenceDate = dateKey,
+                sleepMinutes = sleepForDay
+            )
+        }
+        val topStreak = dayStreaks.values.maxOfOrNull { it.currentStreak } ?: 0
+
+        val dayMonthKey = MonthKey(dateKey.year, dateKey.month)
+        val dayFreezeBudget = StreakEngine.computeFreezeBudget(
+            monthKey = dayMonthKey,
+            habits = d.habits,
+            entriesByDate = d.entriesByDate,
+            freezes = freezes,
+            freezeMode = d.settings.freezeMode
+        )
+        val monthFreezeBudget = if (m.selectedMonth == dayMonthKey) {
+            dayFreezeBudget
+        } else {
+            StreakEngine.computeFreezeBudget(
+                monthKey = m.selectedMonth,
+                habits = d.habits,
+                entriesByDate = d.entriesByDate,
+                freezes = freezes,
+                freezeMode = d.settings.freezeMode
+            )
+        }
+
+        val weekRows = DateGridHelper.buildMonthGrid(m.selectedMonth, d.settings.resolvedStartIsoDay())
+        val gridSummaries = HashMap<String, DaySummary>(42)
+        for (row in weekRows) {
+            for (day in row.days) {
+                val iso = day.toIsoString()
+                gridSummaries[iso] = AdatyRepository.computeDaySummary(
+                    dateIso = iso,
+                    allHabits = d.habits,
+                    entriesForDate = d.entriesByDate[iso].orEmpty()
+                )
+            }
+        }
+
         AdatyUiState(
             settings = d.settings,
             slots = d.slots,
@@ -117,13 +185,20 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             freezes = freezes,
             selectedMonth = m.selectedMonth,
             selectedDate = m.selectedDate,
-            selectedWeekKey = m.selectedWeekKey
+            selectedWeekKey = m.selectedWeekKey,
+            selectedDayStreaks = dayStreaks,
+            topActiveStreak = topStreak,
+            selectedDayFreezeBudget = dayFreezeBudget,
+            selectedMonthFreezeBudget = monthFreezeBudget,
+            monthGridSummaries = gridSummaries
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AdatyUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AdatyUiState()
+        )
 
     private data class DataBundle(
         val settings: AppSettings,

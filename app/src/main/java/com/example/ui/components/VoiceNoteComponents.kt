@@ -131,20 +131,23 @@ fun TelegramMicButton(
         }
     }
 
-    val pulse = rememberInfiniteTransition(label = "mic_pulse")
-    val pulseScale by pulse.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(tween(480), RepeatMode.Reverse),
-        label = "pulse_scale"
-    )
-
     val isActive = recordingState.isRecording
+    val pulseScale = if (isActive) {
+        val pulse = rememberInfiniteTransition(label = "mic_pulse")
+        pulse.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(tween(480), RepeatMode.Reverse),
+            label = "pulse_scale"
+        ).value
+    } else {
+        1.0f
+    }
     val bgColor = if (isActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
 
     Box(
         modifier = modifier
-            .size(56.dp)
+            .size(48.dp)
             .testTag("telegram_mic_button")
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -240,7 +243,7 @@ fun TelegramMicButton(
         if (isActive) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(48.dp)
                     .scale(pulseScale)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
@@ -248,7 +251,7 @@ fun TelegramMicButton(
         }
         Box(
             modifier = Modifier
-                .size(50.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(bgColor),
             contentAlignment = Alignment.Center
@@ -257,7 +260,7 @@ fun TelegramMicButton(
                 imageVector = Icons.Filled.Mic,
                 contentDescription = strings.voiceHoldReleaseHint,
                 tint = Color.White,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }

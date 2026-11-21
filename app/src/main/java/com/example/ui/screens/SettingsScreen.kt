@@ -199,12 +199,12 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = strings.settingsTitle,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
 
@@ -216,13 +216,13 @@ fun SettingsScreen(
                     onClick = { onSetLanguage(AppLanguage.AR) },
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
                     modifier = Modifier.testTag("settings_lang_ar")
-                ) { Text(strings.languageArabic) }
+                ) { Text(strings.languageArabic, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
                 SegmentedButton(
                     selected = settings.language == AppLanguage.DE,
                     onClick = { onSetLanguage(AppLanguage.DE) },
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
                     modifier = Modifier.testTag("settings_lang_de")
-                ) { Text(strings.languageGerman) }
+                ) { Text(strings.languageGerman, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
             }
         }
 
@@ -234,19 +234,19 @@ fun SettingsScreen(
                     onClick = { onSetThemeMode(ThemeMode.SYSTEM) },
                     shape = SegmentedButtonDefaults.itemShape(0, 3),
                     modifier = Modifier.testTag("settings_theme_system")
-                ) { Text(strings.themeSystem) }
+                ) { Text(strings.themeSystem, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                 SegmentedButton(
                     selected = settings.themeMode == ThemeMode.LIGHT,
                     onClick = { onSetThemeMode(ThemeMode.LIGHT) },
                     shape = SegmentedButtonDefaults.itemShape(1, 3),
                     modifier = Modifier.testTag("settings_theme_light")
-                ) { Text(strings.themeLight) }
+                ) { Text(strings.themeLight, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                 SegmentedButton(
                     selected = settings.themeMode == ThemeMode.DARK,
                     onClick = { onSetThemeMode(ThemeMode.DARK) },
                     shape = SegmentedButtonDefaults.itemShape(2, 3),
                     modifier = Modifier.testTag("settings_theme_dark")
-                ) { Text(strings.themeDark) }
+                ) { Text(strings.themeDark, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
             }
         }
 
@@ -799,7 +799,7 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
@@ -807,20 +807,20 @@ private fun SettingsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
             }

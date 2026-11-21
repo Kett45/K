@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,9 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +53,7 @@ import com.example.data.AppSettings
 import com.example.data.SlotEntity
 import com.example.data.ThemeMode
 import com.example.localization.LocalAppStrings
-import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.DisplayFontFamily
 import com.example.util.DateKey
 import com.example.util.formatTimeMinutes
 import kotlinx.coroutines.delay
@@ -56,7 +62,7 @@ import kotlin.math.roundToInt
 
 /**
  * Returns current minute of day (0..1439) updating ONLY while visible on screen and on resume.
- * Zero background work or battery drain.
+ * Single shared timer in the pinned top bar = zero duplicate timers and zero background battery drain.
  */
 @Composable
 fun rememberCurrentMinuteOfDay(): Int {
@@ -93,10 +99,8 @@ private data class DayTimelineMetrics(
 
 private fun isMinuteInSleep(minute: Int, wakeMin: Int, sleepMin: Int): Boolean {
     return if (sleepMin > wakeMin) {
-        // Normal schedule e.g. wake 06:30 (390), sleep 23:00 (1380): sleep is [0..390) and [1380..1440)
         minute < wakeMin || minute >= sleepMin
     } else if (sleepMin < wakeMin) {
-        // Night-shift schedule e.g. sleep 02:00 (120), wake 10:00 (600): sleep is [120..600)
         minute in sleepMin until wakeMin
     } else {
         false
@@ -157,10 +161,12 @@ private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): Stri
 }
 
 /**
- * Compact header bar for MonthScreen: today's date + live clock + slim day timeline bar with arrow.
+ * Permanently pinned Dark Obsidian 24-Hour Day Timeline Bar sitting at the very top edge
+ * of the entire app across ALL screens (Home, Calendar, Habits, Settings, Week, Stats).
+ * Seamlessly integrates with the phone's status bar and NEVER scrolls away.
  */
 @Composable
-fun CompactDayTimelineHeader(
+fun PinnedDayTimelineBar(
     settings: AppSettings,
     slots: List<SlotEntity>,
     modifier: Modifier = Modifier
@@ -171,92 +177,137 @@ fun CompactDayTimelineHeader(
     val metrics = remember(nowMinutes, today, settings) {
         computeTimelineMetrics(nowMinutes, today, settings)
     }
-    val isDark = when (settings.themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    val barBg = Color(0xFF0A0F1C)
+    val emerald = Color(0xFF34D399)
+    val dividerColor = Color(0xFF1E293B)
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("compact_day_timeline")
+            .background(barBg)
+            .statusBarsPadding()
+            .testTag("pinned_day_timeline_bar")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            // Single sleek info row: Live Clock + Short Date + % Passed & Remaining
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.AccessTime,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = emerald.copy(alpha = 0.16f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AccessTime,
+                                contentDescription = null,
+                                tint = emerald,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = formatTimeMinutes(nowMinutes),
+                                fontFamily = DisplayFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
                     Text(
-                        text = "${strings.weekdayFull(today.isoDayOfWeek())}، ${today.day} ${strings.monthName(today.month)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                        text = "${strings.weekdayShort(today.isoDayOfWeek())}، ${today.day} ${strings.monthName(today.month)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFE2E8F0),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "${metrics.percentFinished}%",
-                        fontFamily = FredokaFontFamily,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.White.copy(alpha = 0.10f)
                     ) {
                         Text(
-                            text = formatTimeMinutes(nowMinutes),
-                            fontFamily = FredokaFontFamily,
-                            style = MaterialTheme.typography.titleSmall,
+                            text = "${metrics.percentFinished}%",
+                            fontFamily = DisplayFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            color = emerald,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
 
+            // Crisp clipped 24h timeline bar — O(1) draw calls with sharp rounded edges
             TimelineTrackCanvas(
                 nowMinutes = nowMinutes,
                 wakeMinutes = metrics.wakeMinutes,
                 sleepMinutes = metrics.sleepMinutes,
                 slots = slots,
                 showArrow = true,
-                isDark = isDark,
-                barHeightDp = 12f
+                darkHeaderStyle = true,
+                barHeightDp = 9f
             )
         }
+
+        HorizontalDivider(thickness = 1.dp, color = dividerColor)
     }
 }
 
 /**
- * Full Day Timeline card shown on DayScreen:
- * - Live clock + today's date
- * - 24h bar: sleep hours dark/black, passed waking hours light grey, remaining waking hours bright & clear
- * - Current-time arrow + % of day finished + time left
- * - Configured Day Slots sitting on the timeline at their times
+ * Legacy helper kept for optional standalone reuse.
+ */
+@Composable
+fun CompactDayTimelineHeader(
+    settings: AppSettings,
+    slots: List<SlotEntity>,
+    modifier: Modifier = Modifier
+) {
+    PinnedDayTimelineBar(
+        settings = settings,
+        slots = slots,
+        modifier = modifier
+    )
+}
+
+/**
+ * Full Day Timeline card (kept available for detail views if needed).
  */
 @Composable
 fun DayTimelineCard(
@@ -285,7 +336,7 @@ fun DayTimelineCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
@@ -295,10 +346,9 @@ fun DayTimelineCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top bar: Title + Live Clock + % Finished + Time Left
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -309,26 +359,26 @@ fun DayTimelineCard(
                         imageVector = Icons.Filled.AccessTime,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = strings.timelineTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(7.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
                             text = formatTimeMinutes(nowMinutes),
-                            fontFamily = FredokaFontFamily,
-                            style = MaterialTheme.typography.labelLarge,
+                            fontFamily = DisplayFontFamily,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -336,7 +386,7 @@ fun DayTimelineCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "${strings.timelinePassedLabel}: ${metrics.percentFinished}%",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -350,33 +400,16 @@ fun DayTimelineCard(
                 }
             }
 
-            // Visual 24-hour shaded timeline + current time arrow + slot dots
             TimelineTrackCanvas(
                 nowMinutes = effectiveMinute,
                 wakeMinutes = metrics.wakeMinutes,
                 sleepMinutes = metrics.sleepMinutes,
                 slots = slots,
                 showArrow = isToday,
-                isDark = isDark,
-                barHeightDp = 18f
+                darkHeaderStyle = isDark,
+                barHeightDp = 14f
             )
 
-            // Hour ticks (00:00, 06:00, 12:00, 18:00, 24:00)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                listOf("00:00", "06:00", "12:00", "18:00", "24:00").forEach { tick ->
-                    Text(
-                        text = tick,
-                        fontFamily = FredokaFontFamily,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Slots & Sleep/Wake Legend Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -391,12 +424,12 @@ fun DayTimelineCard(
                             imageVector = Icons.Filled.WbSunny,
                             contentDescription = null,
                             tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = formatTimeMinutes(metrics.wakeMinutes),
-                            fontFamily = FredokaFontFamily,
+                            fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -406,32 +439,31 @@ fun DayTimelineCard(
                             imageVector = Icons.Filled.Bedtime,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = formatTimeMinutes(metrics.sleepMinutes),
-                            fontFamily = FredokaFontFamily,
+                            fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                // Compact Slot Badges
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     slots.take(3).forEach { slot ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(7.dp)
+                                    .size(6.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.secondary)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = formatTimeMinutes(slot.timeMinutes),
-                                fontFamily = FredokaFontFamily,
+                                fontFamily = DisplayFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -443,6 +475,10 @@ fun DayTimelineCard(
     }
 }
 
+/**
+ * High-performance O(1) 24-hour bar with exact rounded-capsule clipping (zero square corners bleeding out!).
+ * Draws at most 4 analytic segments instead of 144 loop iterations.
+ */
 @Composable
 private fun TimelineTrackCanvas(
     nowMinutes: Int,
@@ -450,87 +486,117 @@ private fun TimelineTrackCanvas(
     sleepMinutes: Int,
     slots: List<SlotEntity>,
     showArrow: Boolean,
-    isDark: Boolean,
+    darkHeaderStyle: Boolean,
     barHeightDp: Float
 ) {
-    val sleepColor = if (isDark) Color(0xFF050608) else Color(0xFF181A20)
-    val passedColor = if (isDark) Color(0xFF474E5E) else Color(0xFFD1D5DB)
-    val awakeBrightColor = if (isDark) Color(0xFF3A4D3E) else Color(0xFFFFF4D6)
-    val arrowColor = MaterialTheme.colorScheme.primary
-    val slotDotColor = MaterialTheme.colorScheme.secondary
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val sleepColor = if (darkHeaderStyle) Color(0xFF172033) else Color(0xFF1E293B)
+    val passedColor = if (darkHeaderStyle) Color(0xFF475569) else Color(0xFFCBD5E1)
+    val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF10B981).copy(alpha = 0.55f) else Color(0xFFD1FAE5)
+    val arrowColor = if (darkHeaderStyle) Color(0xFF34D399) else MaterialTheme.colorScheme.primary
+    val slotDotColor = if (darkHeaderStyle) Color(0xFF93C5FD) else MaterialTheme.colorScheme.secondary
+    val outlineColor = if (darkHeaderStyle) Color(0xFF334155) else MaterialTheme.colorScheme.outlineVariant
 
-    val totalHeight = (barHeightDp + 14f).dp
+    val totalHeight = (barHeightDp + 10f).dp
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(totalHeight)
     ) {
-        val barTop = 10.dp.toPx()
+        val barTop = 7.dp.toPx()
         val barHeight = barHeightDp.dp.toPx()
         val totalWidth = size.width
-        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+        val radius = barHeight / 2f
+        val corner = CornerRadius(radius, radius)
 
-        // Base bright waking layer
-        drawRoundRect(
-            color = awakeBrightColor,
-            topLeft = Offset(0f, barTop),
-            size = Size(totalWidth, barHeight),
-            cornerRadius = corner
-        )
+        fun xOf(minute: Int): Float = (minute.coerceIn(0, 1440) / 1440f) * totalWidth
 
-        // Shade passed waking minutes (light grey) and sleep hours (dark/black) in 96 x 15-min slices
-        // so both normal and midnight-crossing sleep schedules render smoothly and accurately
-        val slices = 144 // 10-minute resolution
-        val sliceW = totalWidth / slices.toFloat()
-        for (i in 0 until slices) {
-            val midMin = i * 10 + 5
-            val inSleep = isMinuteInSleep(midMin, wakeMinutes, sleepMinutes)
-            val color = when {
-                inSleep -> sleepColor
-                midMin < nowMinutes -> passedColor
-                else -> null
-            }
-            if (color != null) {
-                drawRect(
-                    color = color,
-                    topLeft = Offset(i * sliceW, barTop),
-                    size = Size(sliceW + 0.6f, barHeight)
+        val capsulePath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    rect = Rect(0f, barTop, totalWidth, barTop + barHeight),
+                    cornerRadius = corner
                 )
+            )
+        }
+
+        clipPath(capsulePath) {
+            // 1. Base bright remaining waking hours layer
+            drawRect(
+                color = awakeRemainingColor,
+                topLeft = Offset(0f, barTop),
+                size = Size(totalWidth, barHeight)
+            )
+
+            // 2. Passed portion up to nowMinutes
+            val nowX = xOf(nowMinutes)
+            if (nowX > 0f) {
+                drawRect(
+                    color = passedColor,
+                    topLeft = Offset(0f, barTop),
+                    size = Size(nowX, barHeight)
+                )
+            }
+
+            // 3. Sleep intervals (always darker than waking hours)
+            if (sleepMinutes > wakeMinutes) {
+                // Normal schedule: [0..wakeMinutes) and [sleepMinutes..1440]
+                val wakeX = xOf(wakeMinutes)
+                val sleepX = xOf(sleepMinutes)
+                if (wakeX > 0f) {
+                    drawRect(
+                        color = sleepColor,
+                        topLeft = Offset(0f, barTop),
+                        size = Size(wakeX, barHeight)
+                    )
+                }
+                if (sleepX < totalWidth) {
+                    drawRect(
+                        color = sleepColor,
+                        topLeft = Offset(sleepX, barTop),
+                        size = Size(totalWidth - sleepX, barHeight)
+                    )
+                }
+            } else if (sleepMinutes < wakeMinutes) {
+                // Night-shift schedule: [sleepMinutes..wakeMinutes)
+                val sleepX = xOf(sleepMinutes)
+                val wakeX = xOf(wakeMinutes)
+                if (wakeX > sleepX) {
+                    drawRect(
+                        color = sleepColor,
+                        topLeft = Offset(sleepX, barTop),
+                        size = Size(wakeX - sleepX, barHeight)
+                    )
+                }
             }
         }
 
-        // Subtle outer border
+        // Crisp subtle border around capsule
         drawRoundRect(
             color = outlineColor,
             topLeft = Offset(0f, barTop),
             size = Size(totalWidth, barHeight),
             cornerRadius = corner,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+            style = Stroke(width = 1.dp.toPx())
         )
 
-        // Slot markers on the timeline
+        // Subtle slot dots on the timeline
+        val dotRadius = (barHeight * 0.28f).coerceIn(2.dp.toPx(), 3.dp.toPx())
         slots.forEach { slot ->
-            val x = (slot.timeMinutes.coerceIn(0, 1440) / 1440f) * totalWidth
-            drawCircle(
-                color = Color.White,
-                radius = 4.2.dp.toPx(),
-                center = Offset(x, barTop + barHeight / 2f)
-            )
+            val x = xOf(slot.timeMinutes).coerceIn(radius, (totalWidth - radius).coerceAtLeast(radius))
             drawCircle(
                 color = slotDotColor,
-                radius = 3.dp.toPx(),
+                radius = dotRadius,
                 center = Offset(x, barTop + barHeight / 2f)
             )
         }
 
-        // Current-time Arrow indicator
+        // Crisp current-time arrow indicator
         if (showArrow) {
-            val arrowX = (nowMinutes.coerceIn(0, 1440) / 1440f) * totalWidth
-            val triHalf = 5.5.dp.toPx()
+            val arrowX = xOf(nowMinutes).coerceIn(4.dp.toPx(), (totalWidth - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
+            val triHalf = 4.dp.toPx()
             val triPath = Path().apply {
-                moveTo(arrowX, barTop + 1.dp.toPx())
+                moveTo(arrowX, barTop + 0.5.dp.toPx())
                 lineTo(arrowX - triHalf, 1.dp.toPx())
                 lineTo(arrowX + triHalf, 1.dp.toPx())
                 close()
@@ -539,8 +605,8 @@ private fun TimelineTrackCanvas(
             drawLine(
                 color = arrowColor,
                 start = Offset(arrowX, barTop),
-                end = Offset(arrowX, barTop + barHeight + 3.dp.toPx()),
-                strokeWidth = 2.5.dp.toPx()
+                end = Offset(arrowX, barTop + barHeight + 2.dp.toPx()),
+                strokeWidth = 2.dp.toPx()
             )
         }
     }

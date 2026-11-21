@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
@@ -59,12 +60,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -209,7 +207,7 @@ fun FlexibleGoalsHub(
         modifier = modifier
             .fillMaxWidth()
             .testTag("flexible_goals_hub"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -217,19 +215,22 @@ fun FlexibleGoalsHub(
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            // --- Executive Header ---
+            // --- Compact Mobile Header ---
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -237,16 +238,18 @@ fun FlexibleGoalsHub(
                             imageVector = Icons.Filled.Flag,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = strings.goalsHubTitle,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = formatPeriodLabel(
@@ -259,25 +262,31 @@ fun FlexibleGoalsHub(
                                 strings = strings
                             ),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
+                Spacer(modifier = Modifier.width(6.dp))
+
                 FilledTonalButton(
                     onClick = { showCreateSheet = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(32.dp)
                         .testTag("goals_hub_add_detailed_btn")
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = strings.addDetailedGoal,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -287,8 +296,8 @@ fun FlexibleGoalsHub(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 scopes.forEach { scope ->
@@ -313,11 +322,11 @@ fun FlexibleGoalsHub(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = if (selected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 selectedScope = scope
                                 selectedCustomCategory = null
@@ -325,14 +334,16 @@ fun FlexibleGoalsHub(
                             .testTag("goal_scope_tab_${scope.name.lowercase()}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = scopeShortLabel(scope, strings),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary
                                 else MaterialTheme.colorScheme.onSurface
                             )
@@ -342,6 +353,8 @@ fun FlexibleGoalsHub(
                                     fontFamily = DisplayFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                                     else adatyColors.emeraldAccent
                                 )
@@ -351,7 +364,7 @@ fun FlexibleGoalsHub(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(7.dp))
 
             // --- Period Stepper + Progress Bar Row ---
             Row(
@@ -540,13 +553,13 @@ fun FlexibleGoalsHub(
                 }
             }
 
-            // Goals List
+            // Goals List (SwipeToDismissBox removed to prevent vertical scroll hijacking on mobile!)
             if (visibleGoals.isEmpty()) {
                 Text(
                     text = strings.goalsEmptyHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             } else {
                 visibleGoals.forEachIndexed { index, goal ->
@@ -557,56 +570,26 @@ fun FlexibleGoalsHub(
                         goal.parentGoalId?.let { pid -> allGoals.firstOrNull { it.id == pid } }
                     }
 
-                    val dismissState = rememberSwipeToDismissBoxState(
-                        confirmValueChange = { value ->
-                            if (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd) {
-                                onDeleteGoal(goal)
-                                true
-                            } else false
+                    FlexibleGoalRow(
+                        goal = goal,
+                        today = today,
+                        childrenDone = children.count { it.done },
+                        childrenTotal = children.size,
+                        parentLabel = parentGoal?.text,
+                        onToggle = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleGoal(goal)
+                        },
+                        onOpenMenu = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menuGoal = goal
                         }
                     )
-
-                    SwipeToDismissBox(
-                        state = dismissState,
-                        backgroundContent = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f))
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = strings.delete,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    ) {
-                        FlexibleGoalRow(
-                            goal = goal,
-                            today = today,
-                            childrenDone = children.count { it.done },
-                            childrenTotal = children.size,
-                            parentLabel = parentGoal?.text,
-                            onToggle = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleGoal(goal)
-                            },
-                            onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuGoal = goal
-                            }
-                        )
-                    }
 
                     if (index < visibleGoals.lastIndex) {
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.padding(horizontal = 14.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }
                 }
@@ -836,7 +819,7 @@ private fun FlexibleGoalRow(
     childrenTotal: Int,
     parentLabel: String?,
     onToggle: () -> Unit,
-    onLongPress: () -> Unit
+    onOpenMenu: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
@@ -862,19 +845,19 @@ private fun FlexibleGoalRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .background(MaterialTheme.colorScheme.surface)
             .combinedClickable(
                 onClick = onToggle,
-                onLongClick = onLongPress
+                onLongClick = onOpenMenu
             )
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
             .testTag("goal_row_${goal.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(21.dp)
+                .size(20.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(boxBg)
                 .border(1.5.dp, boxBorder, RoundedCornerShape(6.dp)),
@@ -885,12 +868,12 @@ private fun FlexibleGoalRow(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Column(
             modifier = Modifier.weight(1f),
@@ -1002,9 +985,21 @@ private fun FlexibleGoalRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
+        }
+
+        IconButton(
+            onClick = onOpenMenu,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = strings.edit,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

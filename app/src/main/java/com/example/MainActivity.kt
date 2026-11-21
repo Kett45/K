@@ -3,17 +3,17 @@ package com.example
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -74,6 +74,7 @@ import com.example.localization.stringsFor
 import com.example.ui.AdatyViewModel
 import com.example.ui.components.HabitEditorSheet
 import com.example.ui.components.OnboardingGuideDialog
+import com.example.ui.components.PinnedDayTimelineBar
 import com.example.ui.components.TelegramMicButton
 import com.example.ui.components.VoiceRecordingOverlayBar
 import com.example.ui.screens.DayScreen
@@ -114,7 +115,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         parseIntentDeepLink(intent)
 
         setContent {
@@ -305,6 +308,13 @@ fun AdatyAppRoot(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    // Permanently pinned Dark 24h Day Timeline Bar across ALL screens
+                    PinnedDayTimelineBar(
+                        settings = uiState.settings,
+                        slots = uiState.slots
+                    )
+                },
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 floatingActionButton = {
                     if (!recordingState.isRecording && (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)) {
@@ -314,20 +324,23 @@ fun AdatyAppRoot(
                                 preselectedSlotId = uiState.slots.firstOrNull()?.id
                                 showHabitEditor = true
                             },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.testTag("fab_add_habit")
+                            modifier = Modifier
+                                .size(50.dp)
+                                .testTag("fab_add_habit")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
-                                contentDescription = strings.addHabit
+                                contentDescription = strings.addHabit,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 },
                 bottomBar = {
-                    // Fixed-height NavigationBar ONLY — VoiceRecordingOverlayBar floats separately above it
+                    // Compact fixed-height mobile NavigationBar — VoiceRecordingOverlayBar floats separately above it
                     // so pressing & holding the Mic NEVER shifts layout height or interrupts touch gestures!
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -340,24 +353,29 @@ fun AdatyAppRoot(
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                    if (currentRoute != tab.route) {
+                                        navController.navigate(tab.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                saveState = true
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = true
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
                                     }
                                 },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
+                                        contentDescription = tab.label,
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 },
                                 label = {
                                     Text(
                                         text = tab.label,
+                                        style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
@@ -367,7 +385,7 @@ fun AdatyAppRoot(
                             // Center Hold-to-Record Mic button in the bottom bar
                             if (idx == 1) {
                                 Box(
-                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 2.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     TelegramMicButton(
@@ -396,11 +414,14 @@ fun AdatyAppRoot(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .statusBarsPadding()
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = AdatyRoutes.DAY
+                        startDestination = AdatyRoutes.DAY,
+                        enterTransition = { fadeIn(animationSpec = tween(100)) },
+                        exitTransition = { fadeOut(animationSpec = tween(80)) },
+                        popEnterTransition = { fadeIn(animationSpec = tween(100)) },
+                        popExitTransition = { fadeOut(animationSpec = tween(80)) }
                     ) {
                         composable(AdatyRoutes.MONTH) {
                             MonthScreen(

@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -15,6 +16,7 @@ val CairoFontFamily = FontFamily(
     Font(R.font.cairo, FontWeight.Bold)
 )
 
+// Use ONLY for pure ASCII digits/time strings (e.g. "07:30", "85%", "3/5") — never mixed Arabic text!
 val DisplayFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal),
     Font(R.font.plus_jakarta_sans, FontWeight.Medium),
@@ -22,82 +24,97 @@ val DisplayFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
-// Backwards-compatible alias so all numeric displays across the app immediately use Plus Jakarta Sans
+// Backwards-compatible alias for pure numeric badges across screens
 val FredokaFontFamily: FontFamily = DisplayFontFamily
 
+private val NoFontPadding = PlatformTextStyle(includeFontPadding = false)
+
+// Calibrated mobile-first typography using unified Cairo for crisp Arabic & German rendering
 val AdatyTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = DisplayFontFamily,
+        fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.25).sp,
+        platformStyle = NoFontPadding
     ),
     headlineMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 23.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.25).sp
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.15).sp,
+        platformStyle = NoFontPadding
     ),
     headlineSmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 26.sp
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
+        platformStyle = NoFontPadding
     ),
     titleLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 25.sp
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        platformStyle = NoFontPadding
     ),
     titleMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.5.sp,
-        lineHeight = 22.sp
+        fontSize = 14.5.sp,
+        lineHeight = 20.sp,
+        platformStyle = NoFontPadding
     ),
     titleSmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        platformStyle = NoFontPadding
     ),
     bodyLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        platformStyle = NoFontPadding
     ),
     bodyMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        platformStyle = NoFontPadding
     ),
     bodySmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        platformStyle = NoFontPadding
     ),
     labelLarge = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
+        platformStyle = NoFontPadding
     ),
     labelMedium = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        platformStyle = NoFontPadding
     ),
     labelSmall = TextStyle(
         fontFamily = CairoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        platformStyle = NoFontPadding
     )
 )

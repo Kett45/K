@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,9 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -90,100 +91,112 @@ fun WeekScreen(
         uiState.goals.filter { it.scope == GoalScope.MONTH.name && it.periodKey == parentMonthKey }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("week_back_button")
+        item(key = "week_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = strings.back
-                    )
-                }
-                Column {
-                    Text(
-                        text = "${strings.weekTitlePrefix} $weekNumber — $weekYear",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val first = weekDays.first()
-                    val last = weekDays.last()
-                    Text(
-                        text = "${first.day} ${strings.monthName(first.month)} – ${last.day} ${strings.monthName(last.month)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (weekGoals.isNotEmpty()) {
-                    val doneCount = weekGoals.count { it.done }
-                    val ratio = doneCount.toFloat() / weekGoals.size.toFloat()
-                    Box(
+                    IconButton(
+                        onClick = onBack,
                         modifier = Modifier
-                            .size(38.dp)
-                            .padding(end = 2.dp),
-                        contentAlignment = Alignment.Center
+                            .size(36.dp)
+                            .testTag("week_back_button")
                     ) {
-                        CircularProgressIndicator(
-                            progress = { ratio },
-                            modifier = Modifier.fillMaxSize(),
-                            strokeWidth = 3.5.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.back,
+                            modifier = Modifier.size(20.dp)
                         )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "$doneCount/${weekGoals.size}",
-                            fontFamily = FredokaFontFamily,
+                            text = "${strings.weekTitlePrefix} $weekNumber — $weekYear",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val first = weekDays.first()
+                        val last = weekDays.last()
+                        Text(
+                            text = "${first.day} ${strings.monthName(first.month)} – ${last.day} ${strings.monthName(last.month)}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                IconButton(onClick = { onSelectWeek(prevWeekKey) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous week")
-                }
-                IconButton(onClick = { onSelectWeek(nextWeekKey) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next week")
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (weekGoals.isNotEmpty()) {
+                        val doneCount = weekGoals.count { it.done }
+                        val ratio = doneCount.toFloat() / weekGoals.size.toFloat()
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .padding(end = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                progress = { ratio },
+                                modifier = Modifier.fillMaxSize(),
+                                strokeWidth = 3.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Text(
+                                text = "$doneCount/${weekGoals.size}",
+                                fontFamily = FredokaFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onSelectWeek(prevWeekKey) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous week", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { onSelectWeek(nextWeekKey) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next week", modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
 
         // Week Goals at Top (linkable to Month goals)
-        CompactGoalsSection(
-            title = strings.weekGoals,
-            goals = weekGoals,
-            allGoals = uiState.goals,
-            availableParentGoals = monthGoalsForLinking,
-            previousUnfinishedCount = prevWeekUnfinished,
-            collapsible = false,
-            initiallyExpanded = true,
-            onAddGoal = onAddWeekGoal,
-            onToggleGoal = onToggleGoal,
-            onEditGoal = onEditGoal,
-            onDeleteGoal = onDeleteGoal,
-            onMoveGoal = { from, to -> onMoveGoal(weekGoals, from, to) },
-            onLinkGoal = onLinkGoal,
-            onCarryOver = { onCarryOverWeekGoals(prevWeekKey, weekKey) },
-            sectionTag = "week_goals_section"
-        )
+        item(key = "week_goals_section") {
+            CompactGoalsSection(
+                title = strings.weekGoals,
+                goals = weekGoals,
+                allGoals = uiState.goals,
+                availableParentGoals = monthGoalsForLinking,
+                previousUnfinishedCount = prevWeekUnfinished,
+                collapsible = false,
+                initiallyExpanded = true,
+                onAddGoal = onAddWeekGoal,
+                onToggleGoal = onToggleGoal,
+                onEditGoal = onEditGoal,
+                onDeleteGoal = onDeleteGoal,
+                onMoveGoal = { from, to -> onMoveGoal(weekGoals, from, to) },
+                onLinkGoal = onLinkGoal,
+                onCarryOver = { onCarryOverWeekGoals(prevWeekKey, weekKey) },
+                sectionTag = "week_goals_section"
+            )
+        }
 
         // 7 Days Below
-        weekDays.forEach { dateKey ->
+        items(items = weekDays, key = { it.toIsoString() }) { dateKey ->
             val iso = dateKey.toIsoString()
             val summary = AdatyRepository.computeDaySummary(
                 dateIso = iso,
@@ -312,7 +325,5 @@ fun WeekScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(72.dp))
     }
 }
