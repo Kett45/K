@@ -51,16 +51,16 @@ fun habitIconFor(key: String): ImageVector =
     HabitIconCatalog.firstOrNull { it.key == key }?.icon ?: Icons.Filled.Star
 
 val HabitColorPalette: List<Long> = listOf(
-    0xFFFF6B35, // Sunrise Coral
-    0xFF0EA5E9, // Sky Teal
-    0xFF16A34A, // Fresh Mint
-    0xFFF59E0B, // Sunny Gold
-    0xFF8B5CF6, // Vivid Violet
-    0xFFEC4899, // Playful Pink
-    0xFF14B8A6, // Ocean Aqua
-    0xFFE11D48, // Berry Red
-    0xFF3B82F6, // Royal Blue
-    0xFF84CC16  // Lime Spark
+    0xFF1E3A8A, // Royal Navy
+    0xFF059669, // Executive Emerald
+    0xFF2563EB, // Sapphire Blue
+    0xFF0D9488, // Deep Teal
+    0xFF4F46E5, // Indigo
+    0xFFD97706, // Refined Amber
+    0xFF0284C7, // Steel Sky
+    0xFF7C3AED, // Royal Violet
+    0xFFDC2626, // Crimson Accent
+    0xFF475569  // Slate Charcoal
 )
 
 fun Color.Companion.fromHexLong(hex: Long): Color = Color(hex)

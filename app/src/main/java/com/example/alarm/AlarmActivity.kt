@@ -78,7 +78,7 @@ import com.example.localization.stringsFor
 import com.example.ui.theme.AdatyTheme
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.MintSuccess
-import com.example.ui.theme.SunriseCoral
+import com.example.ui.theme.NavyPrimaryLight
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
@@ -317,7 +317,7 @@ private fun AlarmFullScreenContent(
                         .size(92.dp)
                         .scale(ringScale)
                         .clip(CircleShape)
-                        .background(SunriseCoral.copy(alpha = 0.92f)),
+                        .background(NavyPrimaryLight.copy(alpha = 0.92f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

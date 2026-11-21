@@ -11,6 +11,18 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
 
     fun toMonthKey(): String = String.format(Locale.US, "%04d-%02d", year, month)
 
+    fun quarterNumber(): Int = ((month - 1) / 3) + 1
+
+    fun toQuarterKey(): String = String.format(Locale.US, "%04d-Q%d", year, quarterNumber())
+
+    fun toYearKey(): String = String.format(Locale.US, "%04d", year)
+
+    fun daysUntil(other: DateKey): Int {
+        val msPerDay = 86_400_000L
+        val diff = other.toCalendar().timeInMillis - this.toCalendar().timeInMillis
+        return kotlin.math.round(diff.toDouble() / msPerDay.toDouble()).toInt()
+    }
+
     fun toCalendar(): Calendar = Calendar.getInstance().apply {
         clear()
         set(year, month - 1, day, 0, 0, 0)
@@ -198,6 +210,27 @@ object DateGridHelper {
 
     fun weekYearFromKey(weekKey: String): Int =
         weekKey.substringBefore("-W").toIntOrNull() ?: DateKey.today().year
+
+    fun shiftQuarterKey(quarterKey: String, deltaQuarters: Int): String {
+        val parts = quarterKey.split("-Q")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: DateKey.today().year
+        val q = (parts.getOrNull(1)?.toIntOrNull() ?: DateKey.today().quarterNumber()).coerceIn(1, 4)
+        val total = y * 4 + (q - 1) + deltaQuarters
+        val newYear = Math.floorDiv(total, 4)
+        val newQuarter = Math.floorMod(total, 4) + 1
+        return String.format(Locale.US, "%04d-Q%d", newYear, newQuarter)
+    }
+
+    fun shiftYearKey(yearKey: String, deltaYears: Int): String {
+        val y = yearKey.toIntOrNull() ?: DateKey.today().year
+        return String.format(Locale.US, "%04d", y + deltaYears)
+    }
+
+    fun quarterNumberFromKey(quarterKey: String): Int =
+        quarterKey.substringAfter("-Q").toIntOrNull()?.coerceIn(1, 4) ?: DateKey.today().quarterNumber()
+
+    fun quarterYearFromKey(quarterKey: String): Int =
+        quarterKey.substringBefore("-Q").toIntOrNull() ?: DateKey.today().year
 }
 
 fun formatTimeMinutes(minutes: Int): String {

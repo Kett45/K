@@ -380,6 +380,9 @@ private class GoalsRemoteViewsFactory(
                     WidgetStateStore.getWeekOffset(context, appWidgetId)
                 )
                 GoalScope.DAY -> DateKey.today().toIsoString()
+                GoalScope.QUARTER -> DateKey.today().toQuarterKey()
+                GoalScope.YEAR -> DateKey.today().toYearKey()
+                GoalScope.CUSTOM -> "custom"
             }
             goals = db.goalDao().getForPeriod(scope.name, periodKey)
         }

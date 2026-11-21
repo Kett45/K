@@ -25,7 +25,7 @@ enum class HabitType { CHECK, NUMBER }
 
 enum class HabitScope { DAY_ONLY, FROM_DATE, ALL_MONTH }
 
-enum class GoalScope { MONTH, WEEK, DAY }
+enum class GoalScope { MONTH, WEEK, DAY, QUARTER, YEAR, CUSTOM }
 
 enum class AlarmSoundType { SYSTEM, FILE, RECORDING }
 
@@ -49,7 +49,7 @@ data class HabitEntity(
     val name: String,
     val type: String = HabitType.CHECK.name, // CHECK | NUMBER
     val iconKey: String = "star",
-    val colorHex: Long = 0xFFFF6B35,
+    val colorHex: Long = 0xFF2563EB,
     val slotId: Long,
     val sortOrder: Int = 0,
     val active: Boolean = true, // false = archived
@@ -121,14 +121,16 @@ data class DayNoteEntity(
 )
 data class GoalEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val scope: String, // MONTH | WEEK | DAY
-    val periodKey: String, // 2026-12 | 2026-W49 | 2026-12-08
+    val scope: String, // DAY | WEEK | MONTH | QUARTER | YEAR | CUSTOM
+    val periodKey: String, // 2026-12-08 | 2026-W49 | 2026-12 | 2026-Q4 | 2026 | custom
     val text: String,
     val done: Boolean = false,
     val sortOrder: Int = 0,
     val parentGoalId: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val carriedOverFrom: String? = null
+    val carriedOverFrom: String? = null,
+    val category: String? = null, // Optional project/area tag (e.g. Health, Work, Finance)
+    val targetDate: String? = null // Optional deadline YYYY-MM-DD
 ) {
     fun goalScopeEnum(): GoalScope =
         runCatching { GoalScope.valueOf(scope) }.getOrDefault(GoalScope.DAY)

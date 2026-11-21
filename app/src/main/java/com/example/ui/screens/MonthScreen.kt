@@ -296,7 +296,7 @@ fun MonthScreen(
             if (topActiveStreak > 0) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFFF6B35).copy(alpha = 0.16f)
+                    color = adatyColors.mixedDayBg
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -305,23 +305,23 @@ fun MonthScreen(
                         Icon(
                             imageVector = Icons.Filled.LocalFireDepartment,
                             contentDescription = null,
-                            tint = Color(0xFFD84315),
+                            tint = adatyColors.mixedDayFg,
                             modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(2.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "$topActiveStreak",
                             fontFamily = FredokaFontFamily,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFD84315)
+                            color = adatyColors.mixedDayFg
                         )
                     }
                 }
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF0288D1).copy(alpha = 0.14f)
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -330,7 +330,7 @@ fun MonthScreen(
                     Icon(
                         imageVector = Icons.Filled.AcUnit,
                         contentDescription = null,
-                        tint = Color(0xFF0288D1),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
@@ -339,7 +339,7 @@ fun MonthScreen(
                         fontFamily = FredokaFontFamily,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0277BD)
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }

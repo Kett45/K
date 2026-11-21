@@ -25,7 +25,12 @@ data class AdatyExtendedColors(
     val badDayFg: Color,
     val checkedCellBg: Color,
     val checkedCellFg: Color,
-    val subtleCard: Color
+    val subtleCard: Color,
+    val heroStart: Color,
+    val heroEnd: Color,
+    val heroGlow: Color,
+    val emeraldAccent: Color,
+    val emeraldSoft: Color
 )
 
 private val LightExtendedColors = AdatyExtendedColors(
@@ -38,9 +43,14 @@ private val LightExtendedColors = AdatyExtendedColors(
     mixedDayFg = Color(0xFFB45309),
     badDayBg = CoralBadSoft,
     badDayFg = CoralBad,
-    checkedCellBg = CheckedBlackBgLight,
-    checkedCellFg = CheckedBlackFgLight,
-    subtleCard = WarmSurfaceSubtle
+    checkedCellBg = CheckedCellBgLight,
+    checkedCellFg = CheckedCellFgLight,
+    subtleCard = PorcelainSubtle,
+    heroStart = HeroNavyStartLight,
+    heroEnd = HeroNavyEndLight,
+    heroGlow = HeroEmeraldGlowLight,
+    emeraldAccent = EmeraldAccentLight,
+    emeraldSoft = EmeraldSoftLight
 )
 
 private val DarkExtendedColors = AdatyExtendedColors(
@@ -48,70 +58,83 @@ private val DarkExtendedColors = AdatyExtendedColors(
     fridayBorder = FridayGoldBorderDark,
     fridayText = FridayGoldTextDark,
     goodDayBg = MintSuccessDark,
-    goodDayFg = Color(0xFF4ADE80),
+    goodDayFg = EmeraldAccentDark,
     mixedDayBg = AmberMixedDark,
     mixedDayFg = Color(0xFFFBBF24),
     badDayBg = CoralBadDark,
-    badDayFg = Color(0xFFFB7185),
-    checkedCellBg = CheckedBlackBgDark,
-    checkedCellFg = CheckedBlackFgDark,
-    subtleCard = NightSurfaceElevated
+    badDayFg = Color(0xFFF87171),
+    checkedCellBg = CheckedCellBgDark,
+    checkedCellFg = CheckedCellFgDark,
+    subtleCard = ObsidianElevated,
+    heroStart = HeroNavyStartDark,
+    heroEnd = HeroNavyEndDark,
+    heroGlow = HeroEmeraldGlowDark,
+    emeraldAccent = EmeraldAccentDark,
+    emeraldSoft = EmeraldContainerDark
 )
 
 val LocalAdatyColors = staticCompositionLocalOf { LightExtendedColors }
 
 private val AdatyLightColorScheme = lightColorScheme(
-    primary = SunriseCoral,
+    primary = NavyPrimaryLight,
     onPrimary = Color.White,
-    primaryContainer = SunriseCoralSoft,
-    onPrimaryContainer = SunriseCoralDeep,
-    secondary = SkyTeal,
+    primaryContainer = NavyContainerLight,
+    onPrimaryContainer = NavyOnContainerLight,
+    secondary = EmeraldAccentLight,
     onSecondary = Color.White,
-    secondaryContainer = SkyTealSoft,
-    onSecondaryContainer = Color(0xFF0369A1),
-    tertiary = MintSuccess,
+    secondaryContainer = EmeraldSoftLight,
+    onSecondaryContainer = EmeraldOnContainerLight,
+    tertiary = Color(0xFF0284C7),
     onTertiary = Color.White,
-    background = WarmCreamBg,
-    onBackground = InkDark,
-    surface = WarmSurfaceCard,
-    onSurface = InkDark,
-    surfaceVariant = WarmSurfaceSubtle,
-    onSurfaceVariant = InkMuted,
-    outline = WarmOutline,
-    outlineVariant = Color(0xFFEDE5DA),
+    tertiaryContainer = Color(0xFFE0F2FE),
+    onTertiaryContainer = Color(0xFF075985),
+    background = PorcelainBg,
+    onBackground = SlateInk,
+    surface = PorcelainSurface,
+    onSurface = SlateInk,
+    surfaceVariant = PorcelainSubtle,
+    onSurfaceVariant = SlateMuted,
+    outline = PorcelainOutline,
+    outlineVariant = PorcelainOutlineSubtle,
     error = CoralBad,
-    onError = Color.White
+    onError = Color.White,
+    errorContainer = CoralBadSoft,
+    onErrorContainer = Color(0xFF991B1B)
 )
 
 private val AdatyDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFFF8254),
-    onPrimary = Color(0xFF2B0D00),
-    primaryContainer = Color(0xFF5A220D),
-    onPrimaryContainer = Color(0xFFFFDBCE),
-    secondary = Color(0xFF38BDF8),
-    onSecondary = Color(0xFF002438),
-    secondaryContainer = Color(0xFF0C4A6E),
-    onSecondaryContainer = Color(0xFFE0F2FE),
-    tertiary = Color(0xFF4ADE80),
-    onTertiary = Color(0xFF052E16),
-    background = NightBg,
-    onBackground = SnowLight,
-    surface = NightSurface,
-    onSurface = SnowLight,
-    surfaceVariant = NightSurfaceElevated,
-    onSurfaceVariant = SnowMuted,
-    outline = NightOutline,
-    outlineVariant = Color(0xFF2A2E3B),
-    error = Color(0xFFFB7185),
-    onError = Color(0xFF4C0519)
+    primary = SapphirePrimaryDark,
+    onPrimary = SapphireOnPrimaryDark,
+    primaryContainer = SapphireContainerDark,
+    onPrimaryContainer = SapphireOnContainerDark,
+    secondary = EmeraldAccentDark,
+    onSecondary = EmeraldOnSecondaryDark,
+    secondaryContainer = EmeraldContainerDark,
+    onSecondaryContainer = EmeraldOnContainerDark,
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF082F49),
+    tertiaryContainer = Color(0xFF0C4A6E),
+    onTertiaryContainer = Color(0xFFE0F2FE),
+    background = ObsidianBg,
+    onBackground = FrostLight,
+    surface = ObsidianSurface,
+    onSurface = FrostLight,
+    surfaceVariant = ObsidianElevated,
+    onSurfaceVariant = FrostMuted,
+    outline = ObsidianOutline,
+    outlineVariant = ObsidianOutlineSubtle,
+    error = Color(0xFFF87171),
+    onError = Color(0xFF450A0A),
+    errorContainer = CoralBadDark,
+    onErrorContainer = Color(0xFFFECACA)
 )
 
 private val AdatyShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable

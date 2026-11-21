@@ -757,6 +757,8 @@ object ExportBackupManager {
                 if (g.parentGoalId != null) put("parentGoalId", g.parentGoalId)
                 put("createdAt", g.createdAt)
                 if (g.carriedOverFrom != null) put("carriedOverFrom", g.carriedOverFrom)
+                if (g.category != null) put("category", g.category)
+                if (g.targetDate != null) put("targetDate", g.targetDate)
             })
         }
     }
@@ -774,7 +776,9 @@ object ExportBackupManager {
                 sortOrder = o.optInt("sortOrder", i),
                 parentGoalId = if (o.has("parentGoalId") && !o.isNull("parentGoalId")) o.getLong("parentGoalId") else null,
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                carriedOverFrom = if (o.has("carriedOverFrom") && !o.isNull("carriedOverFrom")) o.getString("carriedOverFrom") else null
+                carriedOverFrom = if (o.has("carriedOverFrom") && !o.isNull("carriedOverFrom")) o.getString("carriedOverFrom") else null,
+                category = if (o.has("category") && !o.isNull("category")) o.getString("category") else null,
+                targetDate = if (o.has("targetDate") && !o.isNull("targetDate")) o.getString("targetDate") else null
             )
         }
     }

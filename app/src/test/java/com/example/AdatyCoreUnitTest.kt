@@ -167,4 +167,22 @@ class AdatyCoreUnitTest {
         assertNotNull(next)
         assertTrue(next!! > now + 60_000L)
     }
+
+    @Test
+    fun `flexible goals date helpers compute quarters, years, and countdown days accurately`() {
+        val nov = DateKey(2026, 11, 21)
+        assertEquals(4, nov.quarterNumber())
+        assertEquals("2026-Q4", nov.toQuarterKey())
+        assertEquals("2026", nov.toYearKey())
+
+        assertEquals("2027-Q1", DateGridHelper.shiftQuarterKey("2026-Q4", 1))
+        assertEquals("2026-Q3", DateGridHelper.shiftQuarterKey("2026-Q4", -1))
+        assertEquals("2025-Q4", DateGridHelper.shiftQuarterKey("2026-Q1", -1))
+        assertEquals("2027", DateGridHelper.shiftYearKey("2026", 1))
+        assertEquals("2025", DateGridHelper.shiftYearKey("2026", -1))
+
+        assertEquals(14, nov.daysUntil(nov.plusDays(14)))
+        assertEquals(-5, nov.daysUntil(nov.plusDays(-5)))
+        assertEquals(0, nov.daysUntil(nov))
+    }
 }

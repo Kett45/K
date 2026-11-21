@@ -275,7 +275,14 @@ class AdatyRepository(
     }
 
     // --- Goals ---
-    suspend fun addGoal(scope: GoalScope, periodKey: String, text: String, parentGoalId: Long? = null): Long {
+    suspend fun addGoal(
+        scope: GoalScope,
+        periodKey: String,
+        text: String,
+        parentGoalId: Long? = null,
+        category: String? = null,
+        targetDate: String? = null
+    ): Long {
         val existing = db.goalDao().getForPeriod(scope.name, periodKey)
         val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
         val id = db.goalDao().insert(
@@ -285,7 +292,9 @@ class AdatyRepository(
                 text = text.trim(),
                 done = false,
                 sortOrder = nextOrder,
-                parentGoalId = parentGoalId
+                parentGoalId = parentGoalId,
+                category = category?.trim()?.takeIf { it.isNotEmpty() },
+                targetDate = targetDate?.trim()?.takeIf { it.isNotEmpty() }
             )
         )
         WidgetUpdater.refreshAll(context)
@@ -339,7 +348,9 @@ class AdatyRepository(
                     done = false,
                     sortOrder = nextOrder++,
                     parentGoalId = goal.parentGoalId,
-                    carriedOverFrom = fromPeriodKey
+                    carriedOverFrom = fromPeriodKey,
+                    category = goal.category,
+                    targetDate = goal.targetDate
                 )
             )
             added++

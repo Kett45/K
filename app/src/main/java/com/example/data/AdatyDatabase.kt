@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VoiceNoteEntity::class,
         StreakFreezeEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -71,6 +71,13 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `goals` ADD COLUMN `category` TEXT")
+                db.execSQL("ALTER TABLE `goals` ADD COLUMN `targetDate` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -78,7 +85,7 @@ abstract class AdatyDatabase : RoomDatabase() {
                     AdatyDatabase::class.java,
                     "adaty_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

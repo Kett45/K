@@ -2,52 +2,80 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Brand & Playful Accents
-val SunriseCoral = Color(0xFFFF6B35)
-val SunriseCoralDeep = Color(0xFFD94E1F)
-val SunriseCoralSoft = Color(0xFFFFE5DA)
+// --- Executive Navy & Emerald Palette ---
 
-val SkyTeal = Color(0xFF0EA5E9)
-val SkyTealSoft = Color(0xFFE0F2FE)
+// Primary Royal Navy / Sapphire
+val NavyPrimaryLight = Color(0xFF1E3A8A)
+val NavyPrimaryDeep = Color(0xFF172554)
+val NavyContainerLight = Color(0xFFDBEAFE)
+val NavyOnContainerLight = Color(0xFF1E3A8A)
 
-val MintSuccess = Color(0xFF16A34A)
-val MintSuccessSoft = Color(0xFFDCFCE7)
-val MintSuccessDark = Color(0xFF14532D)
+val SapphirePrimaryDark = Color(0xFF60A5FA)
+val SapphireOnPrimaryDark = Color(0xFF0A192F)
+val SapphireContainerDark = Color(0xFF1E3A5F)
+val SapphireOnContainerDark = Color(0xFFDBEAFE)
 
-val AmberMixed = Color(0xFFF59E0B)
+// Secondary Emerald Accent (Completion, Growth, Momentum)
+val EmeraldAccentLight = Color(0xFF059669)
+val EmeraldSoftLight = Color(0xFFD1FAE5)
+val EmeraldOnContainerLight = Color(0xFF065F46)
+
+val EmeraldAccentDark = Color(0xFF34D399)
+val EmeraldOnSecondaryDark = Color(0xFF022C22)
+val EmeraldContainerDark = Color(0xFF064E3B)
+val EmeraldOnContainerDark = Color(0xFFA7F3D0)
+
+// Hero Executive Gradient Tokens
+val HeroNavyStartLight = Color(0xFF0F172A)
+val HeroNavyEndLight = Color(0xFF1E3A8A)
+val HeroEmeraldGlowLight = Color(0xFF0D9488)
+
+val HeroNavyStartDark = Color(0xFF0F1B33)
+val HeroNavyEndDark = Color(0xFF1B3459)
+val HeroEmeraldGlowDark = Color(0xFF0F766E)
+
+// Semantic Status Colors (Refined, High-Contrast)
+val MintSuccess = Color(0xFF059669)
+val MintSuccessSoft = Color(0xFFD1FAE5)
+val MintSuccessDark = Color(0xFF0B3B2C)
+
+val AmberMixed = Color(0xFFD97706)
 val AmberMixedSoft = Color(0xFFFEF3C7)
-val AmberMixedDark = Color(0xFF78350F)
+val AmberMixedDark = Color(0xFF452408)
 
-val CoralBad = Color(0xFFE11D48)
-val CoralBadSoft = Color(0xFFFFE4E6)
-val CoralBadDark = Color(0xFF881337)
+val CoralBad = Color(0xFFDC2626)
+val CoralBadSoft = Color(0xFFFEE2E2)
+val CoralBadDark = Color(0xFF4C121D)
 
-// Friday special accent (inspired by the printed sheet's yellow Friday)
-val FridayGoldLight = Color(0xFFFFF3BF)
-val FridayGoldBorderLight = Color(0xFFF59F00)
-val FridayGoldTextLight = Color(0xFF9C5700)
+// Friday Refined Gold Accent
+val FridayGoldLight = Color(0xFFFEF9E7)
+val FridayGoldBorderLight = Color(0xFFD99B26)
+val FridayGoldTextLight = Color(0xFF925E0A)
 
-val FridayGoldDark = Color(0xFF3D2E05)
-val FridayGoldBorderDark = Color(0xFFFFCA3A)
-val FridayGoldTextDark = Color(0xFFFFDF73)
+val FridayGoldDark = Color(0xFF2B2310)
+val FridayGoldBorderDark = Color(0xFFEAB308)
+val FridayGoldTextDark = Color(0xFFFDE047)
 
-// Surfaces & Neutrals
-val WarmCreamBg = Color(0xFFFFFBF5)
-val WarmSurfaceCard = Color(0xFFFFFFFF)
-val WarmSurfaceSubtle = Color(0xFFF6EFE6)
-val WarmOutline = Color(0xFFE7DDD0)
-val InkDark = Color(0xFF1A1B20)
-val InkMuted = Color(0xFF6B6E7A)
+// Crisp Porcelain Surfaces (Light)
+val PorcelainBg = Color(0xFFF5F7FB)
+val PorcelainSurface = Color(0xFFFFFFFF)
+val PorcelainSubtle = Color(0xFFEEF2F7)
+val PorcelainOutline = Color(0xFFCBD5E1)
+val PorcelainOutlineSubtle = Color(0xFFE2E8F0)
+val SlateInk = Color(0xFF0F172A)
+val SlateMuted = Color(0xFF475569)
 
-val NightBg = Color(0xFF111318)
-val NightSurface = Color(0xFF1A1D24)
-val NightSurfaceElevated = Color(0xFF232732)
-val NightOutline = Color(0xFF333846)
-val SnowLight = Color(0xFFF5F6FA)
-val SnowMuted = Color(0xFF9EA4B5)
+// Deep Obsidian Navy Surfaces (Dark)
+val ObsidianBg = Color(0xFF0A0F1C)
+val ObsidianSurface = Color(0xFF121A2B)
+val ObsidianElevated = Color(0xFF1B263B)
+val ObsidianOutline = Color(0xFF334155)
+val ObsidianOutlineSubtle = Color(0xFF1F2D46)
+val FrostLight = Color(0xFFF8FAFC)
+val FrostMuted = Color(0xFF94A3B8)
 
-// Checked Habit Cell (PRD: "cell fills black with a check")
-val CheckedBlackBgLight = Color(0xFF111318)
-val CheckedBlackFgLight = Color(0xFFFFFFFF)
-val CheckedBlackBgDark = Color(0xFF050608)
-val CheckedBlackFgDark = Color(0xFFFFFFFF)
+// Checked Habit Cell — Sleek Navy/Emerald Executive Completion
+val CheckedCellBgLight = Color(0xFF0F172A)
+val CheckedCellFgLight = Color(0xFFFFFFFF)
+val CheckedCellBgDark = Color(0xFF065F46)
+val CheckedCellFgDark = Color(0xFFECFDF5)

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -60,6 +59,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,7 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.VoiceNoteEntity
 import com.example.localization.LocalAppStrings
-import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
 import com.example.voice.VoiceRecordingService
 import com.example.voice.VoiceRecordingState
@@ -95,12 +97,12 @@ fun formatDurationMs(durationMs: Long): String {
 }
 
 /**
- * Telegram-style Mic button sitting inside the bottom bar:
- * - Hold = record
- * - Release = stop & save to today
- * - Slide up while holding = lock hands-free recording
- * - Slide sideways while holding = cancel & discard
- * - Very short tap (<350ms) = friendly hint only, nothing saved
+ * Rock-solid Hold-to-Record Mic button sitting in the bottom bar:
+ * - Press & Hold = immediately starts recording (zero layout shift!)
+ * - Lift finger = immediately stops & saves to today's voice notes!
+ * - Slide sideways (>96dp) while holding = cancels & discards cleanly
+ * - Brief tap (<250ms) = friendly hold-and-release hint only, nothing saved
+ * - Stable pointerInput(Unit) + try/finally guarantees recording NEVER gets stuck!
  */
 @Composable
 fun TelegramMicButton(
@@ -114,24 +116,26 @@ fun TelegramMicButton(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
-    val lockThresholdPx = with(density) { 68.dp.toPx() }
-    val cancelThresholdPx = with(density) { 86.dp.toPx() }
+    val currentStrings by rememberUpdatedState(strings)
+    val currentOnShowHint by rememberUpdatedState(onShowHint)
+    val currentOnDragProgress by rememberUpdatedState(onDragProgress)
+    val cancelThresholdPx = with(density) { 96.dp.toPx() }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted) {
-            onShowHint(strings.micPermissionNeeded)
+            currentOnShowHint(currentStrings.micPermissionNeeded)
         } else {
-            onShowHint(strings.voiceHoldToRecordHint)
+            currentOnShowHint(currentStrings.voiceHoldReleaseHint)
         }
     }
 
     val pulse = rememberInfiniteTransition(label = "mic_pulse")
     val pulseScale by pulse.animateFloat(
         initialValue = 1.0f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(tween(480), RepeatMode.Reverse),
         label = "pulse_scale"
     )
 
@@ -140,26 +144,13 @@ fun TelegramMicButton(
 
     Box(
         modifier = modifier
-            .size(54.dp)
-            .scale(if (isActive) pulseScale else 1f)
-            .clip(CircleShape)
-            .background(bgColor)
-            .pointerInput(strings, recordingState.isLocked) {
+            .size(56.dp)
+            .testTag("telegram_mic_button")
+            .pointerInput(Unit) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    down.consume()
                     val downTime = System.currentTimeMillis()
-
-                    // If already locked recording, tapping mic stops and saves!
-                    if (VoiceRecordingService.state.value.isLocked) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            if (event.changes.all { !it.pressed }) break
-                        }
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        VoiceRecordingService.stopAndSave(context)
-                        onShowHint(strings.voiceSavedMessage)
-                        return@awaitEachGesture
-                    }
 
                     val hasMic = ContextCompat.checkSelfPermission(
                         context,
@@ -167,81 +158,114 @@ fun TelegramMicButton(
                     ) == PackageManager.PERMISSION_GRANTED
                     if (!hasMic) {
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.changes.all { !it.pressed }) break
                         }
                         micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         return@awaitEachGesture
                     }
 
-                    var started = false
-                    var locked = false
+                    // If an earlier recording somehow remained active, stop it cleanly first
+                    if (VoiceRecordingService.state.value.isRecording) {
+                        VoiceRecordingService.stopAndSave(context)
+                        currentOnShowHint(currentStrings.voiceSavedMessage)
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.all { !it.pressed }) break
+                        }
+                        return@awaitEachGesture
+                    }
+
                     var cancelled = false
+                    var finishedCleanly = false
                     var totalDx = 0f
                     var totalDy = 0f
 
-                    // Start recording immediately on touch-down (if released < 350ms, cancel & show hint)
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     VoiceRecordingService.start(context, DateKey.today().toIsoString())
-                    started = true
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                        if (change == null || !change.pressed) {
-                            break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) {
+                                break
+                            }
+                            change.consume()
+                            val delta = change.position - change.previousPosition
+                            totalDx += delta.x
+                            totalDy += delta.y
+                            currentOnDragProgress(totalDx, totalDy)
+
+                            if (!cancelled && abs(totalDx) > cancelThresholdPx) {
+                                cancelled = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                VoiceRecordingService.cancel(context)
+                                currentOnDragProgress(0f, 0f)
+                                currentOnShowHint(currentStrings.voiceCancelledMessage)
+                                finishedCleanly = true
+                                break
+                            }
                         }
-                        val delta = change.position - change.previousPosition
-                        totalDx += delta.x
-                        totalDy += delta.y
-                        onDragProgress(totalDx, totalDy)
 
-                        if (!locked && !cancelled && totalDy < -lockThresholdPx) {
-                            locked = true
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            VoiceRecordingService.lock(context)
-                            onDragProgress(0f, 0f)
-                            break
+                        if (!cancelled) {
+                            val heldMs = System.currentTimeMillis() - downTime
+                            if (heldMs < 250L) {
+                                VoiceRecordingService.cancel(context)
+                                currentOnShowHint(currentStrings.voiceHoldReleaseHint)
+                            } else {
+                                VoiceRecordingService.stopAndSave(context)
+                                currentOnShowHint(currentStrings.voiceSavedMessage)
+                            }
+                            finishedCleanly = true
                         }
-
-                        if (!locked && !cancelled && abs(totalDx) > cancelThresholdPx) {
-                            cancelled = true
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            VoiceRecordingService.cancel(context)
-                            onDragProgress(0f, 0f)
-                            onShowHint(strings.voiceCancelledMessage)
-                            break
-                        }
-                    }
-
-                    onDragProgress(0f, 0f)
-
-                    if (started && !locked && !cancelled) {
-                        val heldMs = System.currentTimeMillis() - downTime
-                        if (heldMs < 380L) {
-                            VoiceRecordingService.cancel(context)
-                            onShowHint(strings.voiceHoldToRecordHint)
-                        } else {
-                            VoiceRecordingService.stopAndSave(context)
-                            onShowHint(strings.voiceSavedMessage)
+                    } finally {
+                        currentOnDragProgress(0f, 0f)
+                        // Guarantee recording stops cleanly even if pointer gesture gets interrupted by OS
+                        if (!finishedCleanly && VoiceRecordingService.state.value.isRecording) {
+                            val heldMs = System.currentTimeMillis() - downTime
+                            if (heldMs >= 450L && !cancelled) {
+                                VoiceRecordingService.stopAndSave(context)
+                                currentOnShowHint(currentStrings.voiceSavedMessage)
+                            } else {
+                                VoiceRecordingService.cancel(context)
+                            }
                         }
                     }
                 }
-            }
-            .testTag("telegram_mic_button"),
+            },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (recordingState.isLocked) Icons.Filled.Check else Icons.Filled.Mic,
-            contentDescription = strings.voiceHoldToRecordHint,
-            tint = Color.White,
-            modifier = Modifier.size(26.dp)
-        )
+        // Outer glow halo while actively recording (visual-only, never shifts hit box!)
+        if (isActive) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .scale(pulseScale)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(50.dp)
+                .clip(CircleShape)
+                .background(bgColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = strings.voiceHoldReleaseHint,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
     }
 }
 
 /**
- * Floating recording bar displayed above the bottom navigation while recording (held or locked).
+ * Floating recording bar displayed as an OVERLAY above the bottom navigation
+ * (never changes bottomBar height, preventing touch interruption!).
  */
 @Composable
 fun VoiceRecordingOverlayBar(
@@ -253,20 +277,22 @@ fun VoiceRecordingOverlayBar(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
+
     AnimatedVisibility(
         visible = recordingState.isRecording,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically { it / 2 } + fadeIn(),
+        exit = slideOutVertically { it / 2 } + fadeOut(),
         modifier = modifier
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
                 .testTag("voice_recording_overlay")
         ) {
             Column(
@@ -290,7 +316,7 @@ fun VoiceRecordingOverlayBar(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = formatDurationMs(recordingState.elapsedMs),
-                            fontFamily = FredokaFontFamily,
+                            fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error
@@ -313,74 +339,55 @@ fun VoiceRecordingOverlayBar(
                                     .width(3.dp)
                                     .height((6f + amp * 20f).dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
+                                    .background(adatyColors.emeraldAccent)
                             )
                         }
                     }
 
-                    if (recordingState.isLocked) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilledIconButton(
-                                onClick = onCancel,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("voice_locked_cancel_btn")
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = strings.voiceCancelRecording)
-                            }
-                            FilledIconButton(
-                                onClick = onStopAndSave,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("voice_locked_save_btn")
-                            ) {
-                                Icon(Icons.Filled.Check, contentDescription = strings.voiceStopAndSave)
-                            }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledIconButton(
+                            onClick = onCancel,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("voice_locked_cancel_btn")
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.voiceCancelRecording, modifier = Modifier.size(16.dp))
                         }
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = strings.voiceSlideUpToLock,
-                            tint = if (dragY < -30f) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        FilledIconButton(
+                            onClick = onStopAndSave,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = adatyColors.emeraldAccent,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("voice_locked_save_btn")
+                        ) {
+                            Icon(Icons.Filled.Check, contentDescription = strings.voiceStopAndSave, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
 
-                // Gesture hints when holding (not yet locked)
-                if (!recordingState.isLocked) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "← ${strings.voiceSlideToCancel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (abs(dragX) > 30f) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "↑ ${strings.voiceSlideUpToLock}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (dragY < -25f) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = strings.voiceLockedRecording,
+                        text = strings.voiceRecordingReleaseNow,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = adatyColors.emeraldAccent,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "← ${strings.voiceSlideToCancel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (abs(dragX) > 35f) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -438,7 +445,7 @@ fun DayVoiceNotesSection(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
@@ -448,7 +455,7 @@ fun DayVoiceNotesSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -470,7 +477,7 @@ fun DayVoiceNotesSection(
                 val isPlayingThis = playingId == note.id
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -530,7 +537,7 @@ fun DayVoiceNotesSection(
                                     } else {
                                         formatDurationMs(note.durationMs)
                                     },
-                                    fontFamily = FredokaFontFamily,
+                                    fontFamily = DisplayFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -578,7 +585,6 @@ fun DayVoiceNotesSection(
         }
     }
 
-    // Rename Dialog
     renamingNote?.let { target ->
         AlertDialog(
             onDismissRequest = { renamingNote = null },
@@ -605,7 +611,6 @@ fun DayVoiceNotesSection(
         )
     }
 
-    // Delete Confirmation Dialog
     deletingNote?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingNote = null },

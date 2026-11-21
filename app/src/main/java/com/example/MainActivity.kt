@@ -19,12 +19,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -168,7 +168,7 @@ fun AdatyAppRoot(
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.MONTH
+    val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -267,18 +267,18 @@ fun AdatyAppRoot(
     val tabs = remember(strings) {
         listOf(
             BottomTab(
+                route = AdatyRoutes.DAY,
+                label = strings.navHome,
+                selectedIcon = Icons.Filled.Home,
+                unselectedIcon = Icons.Outlined.Home,
+                testTag = "nav_day"
+            ),
+            BottomTab(
                 route = AdatyRoutes.MONTH,
-                label = strings.navMonth,
+                label = strings.navCalendar,
                 selectedIcon = Icons.Filled.CalendarMonth,
                 unselectedIcon = Icons.Outlined.CalendarMonth,
                 testTag = "nav_month"
-            ),
-            BottomTab(
-                route = AdatyRoutes.DAY,
-                label = strings.navDay,
-                selectedIcon = Icons.Filled.Today,
-                unselectedIcon = Icons.Outlined.Today,
-                testTag = "nav_day"
             ),
             BottomTab(
                 route = AdatyRoutes.HABITS,
@@ -327,87 +327,65 @@ fun AdatyAppRoot(
                     }
                 },
                 bottomBar = {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        VoiceRecordingOverlayBar(
-                            recordingState = recordingState,
-                            dragX = micDragX,
-                            dragY = micDragY,
-                            onStopAndSave = {
-                                VoiceRecordingService.stopAndSave(context)
-                                coroutineScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        message = strings.voiceSavedMessage,
-                                        duration = SnackbarDuration.Short
-                                    )
-                                }
-                            },
-                            onCancel = {
-                                VoiceRecordingService.cancel(context)
-                                coroutineScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        message = strings.voiceCancelledMessage,
-                                        duration = SnackbarDuration.Short
-                                    )
-                                }
-                            }
-                        )
-
-                        NavigationBar {
-                            tabs.forEachIndexed { idx, tab ->
-                                val selected = currentRoute == tab.route ||
-                                    ((currentRoute == AdatyRoutes.WEEK || currentRoute == AdatyRoutes.STATS) && tab.route == AdatyRoutes.MONTH)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
+                    // Fixed-height NavigationBar ONLY — VoiceRecordingOverlayBar floats separately above it
+                    // so pressing & holding the Mic NEVER shifts layout height or interrupts touch gestures!
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp
+                    ) {
+                        tabs.forEachIndexed { idx, tab ->
+                            val selected = currentRoute == tab.route ||
+                                (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
+                                (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
                                         }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
-
-                                // Center Telegram-style Mic button in the bottom bar!
-                                if (idx == 1) {
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 4.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        TelegramMicButton(
-                                            recordingState = recordingState,
-                                            onShowHint = { msg ->
-                                                coroutineScope.launch {
-                                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                                    snackbarHostState.showSnackbar(
-                                                        message = msg,
-                                                        duration = SnackbarDuration.Short
-                                                    )
-                                                }
-                                            },
-                                            onDragProgress = { dx, dy ->
-                                                micDragX = dx
-                                                micDragY = dy
-                                            }
-                                        )
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+
+                            // Center Hold-to-Record Mic button in the bottom bar
+                            if (idx == 1) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    TelegramMicButton(
+                                        recordingState = recordingState,
+                                        onShowHint = { msg ->
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    message = msg,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
+                                        },
+                                        onDragProgress = { dx, dy ->
+                                            micDragX = dx
+                                            micDragY = dy
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -422,7 +400,7 @@ fun AdatyAppRoot(
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = AdatyRoutes.MONTH
+                        startDestination = AdatyRoutes.DAY
                     ) {
                         composable(AdatyRoutes.MONTH) {
                             MonthScreen(
@@ -579,15 +557,18 @@ fun AdatyAppRoot(
                                 onSaveNote = { dateIso, text -> viewModel.saveDayNote(dateIso, text) },
                                 onRenameVoiceNote = { note, title -> viewModel.renameVoiceNote(note, title) },
                                 onDeleteVoiceNote = { note -> viewModel.deleteVoiceNote(note) },
-                                onAddDayGoal = { text ->
+                                onAddGoal = { scope, periodKey, text, parentId, category, targetDate ->
                                     viewModel.addGoal(
-                                        scope = GoalScope.DAY,
-                                        periodKey = uiState.selectedDate.toIsoString(),
-                                        text = text
+                                        scope = scope,
+                                        periodKey = periodKey,
+                                        text = text,
+                                        parentGoalId = parentId,
+                                        category = category,
+                                        targetDate = targetDate
                                     )
                                 },
                                 onToggleGoal = { viewModel.toggleGoal(it) },
-                                onEditGoal = { goal, text -> viewModel.updateGoalText(goal, text) },
+                                onUpdateGoal = { goal -> viewModel.updateGoal(goal) },
                                 onDeleteGoal = { goal ->
                                     viewModel.deleteGoalWithUndo(
                                         goal = goal,
@@ -597,15 +578,19 @@ fun AdatyAppRoot(
                                 },
                                 onMoveGoal = { list, from, to -> viewModel.moveGoal(list, from, to) },
                                 onLinkGoal = { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) },
-                                onAddWeekGoal = { weekKey, text ->
-                                    viewModel.addGoal(
-                                        scope = GoalScope.WEEK,
-                                        periodKey = weekKey,
-                                        text = text
-                                    )
+                                onCarryOverGoals = { scope, fromKey, toKey ->
+                                    viewModel.carryOverGoals(scope, fromKey, toKey)
                                 },
-                                onCarryOverWeekGoals = { fromWeek, toWeek ->
-                                    viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek)
+                                onOpenWeek = { wk ->
+                                    viewModel.selectWeek(wk)
+                                    navController.navigate(AdatyRoutes.WEEK) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onOpenStats = {
+                                    navController.navigate(AdatyRoutes.STATS) {
+                                        launchSingleTop = true
+                                    }
                                 },
                                 onManualFreeze = { dateIso, habitId ->
                                     viewModel.applyManualFreeze(
@@ -684,6 +669,34 @@ fun AdatyAppRoot(
                             )
                         }
                     }
+
+                    // Floating Voice Recording Overlay Bar — sits cleanly above bottom bar with ZERO layout shift!
+                    VoiceRecordingOverlayBar(
+                        recordingState = recordingState,
+                        dragX = micDragX,
+                        dragY = micDragY,
+                        onStopAndSave = {
+                            VoiceRecordingService.stopAndSave(context)
+                            coroutineScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = strings.voiceSavedMessage,
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                        },
+                        onCancel = {
+                            VoiceRecordingService.cancel(context)
+                            coroutineScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = strings.voiceCancelledMessage,
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
                 }
             }
 

@@ -8,6 +8,8 @@ interface AppStrings {
     val appName: String
 
     // Navigation
+    val navHome: String
+    val navCalendar: String
     val navMonth: String
     val navDay: String
     val navHabits: String
@@ -45,6 +47,26 @@ interface AppStrings {
     val monthGoals: String
     val weekGoals: String
     val dayGoals: String
+    val quarterGoals: String
+    val yearGoals: String
+    val customGoals: String
+    val quarterShort: String
+    val goalsHubTitle: String
+    val addDetailedGoal: String
+    val goalScopeLabel: String
+    val goalCategoryLabel: String
+    val goalCategoryPlaceholder: String
+    val goalCategoryPresets: List<String>
+    val goalDeadlineLabel: String
+    val goalDeadlinePreset14d: String
+    val goalDeadlinePreset1m: String
+    val goalDeadlinePreset3m: String
+    val goalDeadlinePreset6m: String
+    val goalDeadlinePreset1y: String
+    val goalDaysLeftPrefix: String
+    val goalOverdueLabel: String
+    val goalDueTodayLabel: String
+    val todayHabitsSectionTitle: String
     val goalsEmptyHint: String
     val addGoalPlaceholder: String
     val carryOverBannerTitle: String
@@ -188,6 +210,8 @@ interface AppStrings {
 
     // Part 2: Voice notes
     val voiceHoldToRecordHint: String
+    val voiceHoldReleaseHint: String
+    val voiceRecordingReleaseNow: String
     val voiceSlideToCancel: String
     val voiceSlideUpToLock: String
     val voiceLockedRecording: String
@@ -329,6 +353,8 @@ interface AppStrings {
 object ArabicStrings : AppStrings {
     override val language = AppLanguage.AR
     override val appName = "عاداتي"
+    override val navHome = "الرئيسية"
+    override val navCalendar = "التقويم"
     override val navMonth = "الشهر"
     override val navDay = "اليوم"
     override val navHabits = "العادات"
@@ -362,6 +388,26 @@ object ArabicStrings : AppStrings {
     override val monthGoals = "أهداف الشهر"
     override val weekGoals = "أهداف الأسبوع"
     override val dayGoals = "أهداف اليوم"
+    override val quarterGoals = "3 شهور"
+    override val yearGoals = "السنة"
+    override val customGoals = "مخصص"
+    override val quarterShort = "ر"
+    override val goalsHubTitle = "مركز الأهداف"
+    override val addDetailedGoal = "هدف مفصّل"
+    override val goalScopeLabel = "مدة الهدف"
+    override val goalCategoryLabel = "المجال أو المشروع (اختياري)"
+    override val goalCategoryPlaceholder = "مثال: صحة، عمل، تعلم، مالي..."
+    override val goalCategoryPresets = listOf("صحة", "عمل", "تعلم", "مالي", "شخصي")
+    override val goalDeadlineLabel = "تاريخ الاستهداف (اختياري)"
+    override val goalDeadlinePreset14d = "+14 يوم"
+    override val goalDeadlinePreset1m = "+شهر"
+    override val goalDeadlinePreset3m = "+3 شهور"
+    override val goalDeadlinePreset6m = "+6 شهور"
+    override val goalDeadlinePreset1y = "+سنة"
+    override val goalDaysLeftPrefix = "باقي"
+    override val goalOverdueLabel = "فات موعده"
+    override val goalDueTodayLabel = "اليوم"
+    override val todayHabitsSectionTitle = "عادات اليوم"
     override val goalsEmptyHint = "لا توجد أهداف بعد — اكتب هدفاً واضغط إدخال"
     override val addGoalPlaceholder = "أضف هدفاً سريعاً..."
     override val carryOverBannerTitle = "يوجد أهداف غير مكتملة من الفترة السابقة"
@@ -488,7 +534,9 @@ object ArabicStrings : AppStrings {
     override val statusActionNeeded = "يحتاج تفعيل"
     override val grantButton = "تفعيل"
     override val openSettingsButton = "فتح الإعداد"
-    override val voiceHoldToRecordHint = "اضغط مع الاستمرار للتسجيل الصوتي"
+    override val voiceHoldToRecordHint = "اضغط باستمرار للتسجيل — ارفع إيدك للحفظ"
+    override val voiceHoldReleaseHint = "اضغط باستمرار للتسجيل — ارفع إيدك للحفظ"
+    override val voiceRecordingReleaseNow = "جاري التسجيل... ارفع إيدك للحفظ"
     override val voiceSlideToCancel = "اسحب للجنب للإلغاء"
     override val voiceSlideUpToLock = "اسحب لفوق لقفل التسجيل"
     override val voiceLockedRecording = "جاري التسجيل (مقفول)..."
@@ -612,6 +660,8 @@ object ArabicStrings : AppStrings {
 object GermanStrings : AppStrings {
     override val language = AppLanguage.DE
     override val appName = "Adaty"
+    override val navHome = "Start"
+    override val navCalendar = "Kalender"
     override val navMonth = "Monat"
     override val navDay = "Tag"
     override val navHabits = "Gewohnheiten"
@@ -645,6 +695,26 @@ object GermanStrings : AppStrings {
     override val monthGoals = "Monatsziele"
     override val weekGoals = "Wochenziele"
     override val dayGoals = "Tagesziele"
+    override val quarterGoals = "3 Monate"
+    override val yearGoals = "Jahr"
+    override val customGoals = "Eigene"
+    override val quarterShort = "Q"
+    override val goalsHubTitle = "Ziele-Hub"
+    override val addDetailedGoal = "Neues Ziel"
+    override val goalScopeLabel = "Zeitraum"
+    override val goalCategoryLabel = "Bereich / Projekt (optional)"
+    override val goalCategoryPlaceholder = "z. B. Gesundheit, Arbeit, Lernen..."
+    override val goalCategoryPresets = listOf("Gesundheit", "Arbeit", "Lernen", "Finanzen", "Persönlich")
+    override val goalDeadlineLabel = "Zieldatum (optional)"
+    override val goalDeadlinePreset14d = "+14 Tage"
+    override val goalDeadlinePreset1m = "+1 Monat"
+    override val goalDeadlinePreset3m = "+3 Monate"
+    override val goalDeadlinePreset6m = "+6 Monate"
+    override val goalDeadlinePreset1y = "+1 Jahr"
+    override val goalDaysLeftPrefix = "Noch"
+    override val goalOverdueLabel = "Überfällig"
+    override val goalDueTodayLabel = "Heute fällig"
+    override val todayHabitsSectionTitle = "Heutige Gewohnheiten"
     override val goalsEmptyHint = "Noch keine Ziele — tippe eins ein und drücke Enter"
     override val addGoalPlaceholder = "Schnell Ziel hinzufügen..."
     override val carryOverBannerTitle = "Offene Ziele aus dem vorherigen Zeitraum"
@@ -771,7 +841,9 @@ object GermanStrings : AppStrings {
     override val statusActionNeeded = "Einrichten"
     override val grantButton = "Erlauben"
     override val openSettingsButton = "Öffnen"
-    override val voiceHoldToRecordHint = "Zum Aufnehmen gedrückt halten"
+    override val voiceHoldToRecordHint = "Gedrückt halten — loslassen zum Speichern"
+    override val voiceHoldReleaseHint = "Gedrückt halten — loslassen zum Speichern"
+    override val voiceRecordingReleaseNow = "Aufnahme läuft… loslassen zum Speichern"
     override val voiceSlideToCancel = "Zum Abbrechen wischen"
     override val voiceSlideUpToLock = "Nach oben für Sperre"
     override val voiceLockedRecording = "Aufnahme gesperrt..."

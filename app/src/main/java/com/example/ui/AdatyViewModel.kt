@@ -248,10 +248,17 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Goals ---
-    fun addGoal(scope: GoalScope, periodKey: String, text: String, parentGoalId: Long? = null) {
+    fun addGoal(
+        scope: GoalScope,
+        periodKey: String,
+        text: String,
+        parentGoalId: Long? = null,
+        category: String? = null,
+        targetDate: String? = null
+    ) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            repo.addGoal(scope, periodKey, text, parentGoalId)
+            repo.addGoal(scope, periodKey, text, parentGoalId, category, targetDate)
         }
     }
 
@@ -265,6 +272,19 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         if (newText.isBlank()) return
         viewModelScope.launch {
             repo.updateGoal(goal.copy(text = newText.trim()))
+        }
+    }
+
+    fun updateGoal(goal: GoalEntity) {
+        if (goal.text.isBlank()) return
+        viewModelScope.launch {
+            repo.updateGoal(
+                goal.copy(
+                    text = goal.text.trim(),
+                    category = goal.category?.trim()?.takeIf { it.isNotEmpty() },
+                    targetDate = goal.targetDate?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
         }
     }
 
