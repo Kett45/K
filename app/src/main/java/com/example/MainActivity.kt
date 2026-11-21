@@ -467,6 +467,17 @@ fun AdatyAppRoot(
                                 onCarryOverMonthGoals = { fromMonth, toMonth ->
                                     viewModel.carryOverGoals(GoalScope.MONTH, fromMonth, toMonth)
                                 },
+                                onAddWeekGoal = { weekKey, text ->
+                                    viewModel.addGoal(
+                                        scope = GoalScope.WEEK,
+                                        periodKey = weekKey,
+                                        text = text
+                                    )
+                                },
+                                onLinkGoal = { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) },
+                                onCarryOverWeekGoals = { fromWeek, toWeek ->
+                                    viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek)
+                                },
                                 onOpenStats = {
                                     navController.navigate(AdatyRoutes.STATS) {
                                         launchSingleTop = true
@@ -586,6 +597,16 @@ fun AdatyAppRoot(
                                 },
                                 onMoveGoal = { list, from, to -> viewModel.moveGoal(list, from, to) },
                                 onLinkGoal = { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) },
+                                onAddWeekGoal = { weekKey, text ->
+                                    viewModel.addGoal(
+                                        scope = GoalScope.WEEK,
+                                        periodKey = weekKey,
+                                        text = text
+                                    )
+                                },
+                                onCarryOverWeekGoals = { fromWeek, toWeek ->
+                                    viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek)
+                                },
                                 onManualFreeze = { dateIso, habitId ->
                                     viewModel.applyManualFreeze(
                                         dateIso = dateIso,

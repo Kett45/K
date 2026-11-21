@@ -91,6 +91,7 @@ import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LocalAdatyColors
+import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
 import com.example.util.formatNumberClean
@@ -116,6 +117,8 @@ fun DayScreen(
     onDeleteGoal: (GoalEntity) -> Unit,
     onMoveGoal: (List<GoalEntity>, Int, Int) -> Unit,
     onLinkGoal: (GoalEntity, Long?) -> Unit,
+    onAddWeekGoal: (String, String) -> Unit = { _, _ -> },
+    onCarryOverWeekGoals: (String, String) -> Unit = { _, _ -> },
     onManualFreeze: (String, Long) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
@@ -138,6 +141,15 @@ fun DayScreen(
     }
     val weekGoalsForLinking = remember(uiState.goals, weekKey) {
         uiState.goals.filter { it.scope == GoalScope.WEEK.name && it.periodKey == weekKey }
+    }
+    val weekNumber = remember(weekKey) { DateGridHelper.weekNumberFromKey(weekKey) }
+    val prevWeekKey = remember(weekKey) { DateGridHelper.shiftWeekKey(weekKey, -1) }
+    val prevWeekUnfinished = remember(uiState.goals, prevWeekKey) {
+        uiState.goals.count { it.scope == GoalScope.WEEK.name && it.periodKey == prevWeekKey && !it.done }
+    }
+    val currentMonthKey = remember(dateKey) { dateKey.toMonthKey() }
+    val monthGoalsForLinking = remember(uiState.goals, currentMonthKey) {
+        uiState.goals.filter { it.scope == GoalScope.MONTH.name && it.periodKey == currentMonthKey }
     }
 
     val applicableHabits = remember(dateIso, uiState.habits) {
@@ -519,6 +531,25 @@ fun DayScreen(
                 sectionTag = "day_goals_section"
             )
         }
+
+        // --- Slim Collapsible This Week's Goals Section ---
+        CompactGoalsSection(
+            title = "${strings.thisWeekGoals} (${strings.weekShort} $weekNumber)",
+            goals = weekGoalsForLinking,
+            allGoals = uiState.goals,
+            availableParentGoals = monthGoalsForLinking,
+            previousUnfinishedCount = prevWeekUnfinished,
+            collapsible = true,
+            initiallyExpanded = false,
+            onAddGoal = { text -> onAddWeekGoal(weekKey, text) },
+            onToggleGoal = onToggleGoal,
+            onEditGoal = onEditGoal,
+            onDeleteGoal = onDeleteGoal,
+            onMoveGoal = { from, to -> onMoveGoal(weekGoalsForLinking, from, to) },
+            onLinkGoal = onLinkGoal,
+            onCarryOver = { onCarryOverWeekGoals(prevWeekKey, weekKey) },
+            sectionTag = "day_week_goals_section"
+        )
 
         // --- Day Note Card ---
         Surface(

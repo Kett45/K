@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -104,6 +106,9 @@ fun MonthScreen(
     onDeleteGoal: (GoalEntity) -> Unit,
     onMoveGoal: (List<GoalEntity>, Int, Int) -> Unit,
     onCarryOverMonthGoals: (String, String) -> Unit,
+    onAddWeekGoal: (String, String) -> Unit = { _, _ -> },
+    onLinkGoal: (GoalEntity, Long?) -> Unit = { _, _ -> },
+    onCarryOverWeekGoals: (String, String) -> Unit = { _, _ -> },
     onOpenStats: () -> Unit = {},
     onCopyLastMonth: (MonthKey) -> Unit = {}
 ) {
@@ -130,6 +135,27 @@ fun MonthScreen(
     }
     val prevMonthUnfinished = remember(uiState.goals, prevMonthIso) {
         uiState.goals.count { it.scope == GoalScope.MONTH.name && it.periodKey == prevMonthIso && !it.done }
+    }
+
+    val defaultWeekKeyInMonth = remember(weekRows, today) {
+        weekRows.firstOrNull { row -> row.days.contains(today) }?.weekKey
+            ?: weekRows.firstOrNull()?.weekKey
+            ?: today.toIsoWeekKey()
+    }
+    var selectedWeekKeyInMonth by remember(monthKey, weekRows) {
+        mutableStateOf(defaultWeekKeyInMonth)
+    }
+    val selectedWeekRow = remember(weekRows, selectedWeekKeyInMonth) {
+        weekRows.firstOrNull { it.weekKey == selectedWeekKeyInMonth } ?: weekRows.firstOrNull()
+    }
+    val activeWeekKey = selectedWeekRow?.weekKey ?: defaultWeekKeyInMonth
+    val activeWeekNumber = selectedWeekRow?.weekNumber ?: DateGridHelper.weekNumberFromKey(activeWeekKey)
+    val prevActiveWeekKey = remember(activeWeekKey) { DateGridHelper.shiftWeekKey(activeWeekKey, -1) }
+    val selectedWeekGoals = remember(uiState.goals, activeWeekKey) {
+        uiState.goals.filter { it.scope == GoalScope.WEEK.name && it.periodKey == activeWeekKey }
+    }
+    val prevSelectedWeekUnfinished = remember(uiState.goals, prevActiveWeekKey) {
+        uiState.goals.count { it.scope == GoalScope.WEEK.name && it.periodKey == prevActiveWeekKey && !it.done }
     }
 
     val summariesByDate = remember(weekRows, uiState.habits, uiState.entriesByDate) {
@@ -458,6 +484,138 @@ fun MonthScreen(
                 }
             }
         }
+
+        // --- Dedicated Week Goals Section (Switchable by week right on the Month screen) ---
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("month_week_selector_card")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.DateRange,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${strings.weekGoals} • ${strings.weekTitlePrefix} $activeWeekNumber",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    TextButton(
+                        onClick = { onOpenWeek(activeWeekKey) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("month_open_selected_week_btn")
+                    ) {
+                        Text(
+                            text = strings.openWeekDetails,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = strings.openWeekDetails,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                // Horizontal week pills for every week in this month
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    weekRows.forEach { row ->
+                        val isSelected = row.weekKey == activeWeekKey
+                        val wkGoalsCount = uiState.goals.count {
+                            it.scope == GoalScope.WEEK.name && it.periodKey == row.weekKey
+                        }
+                        val wkDoneCount = uiState.goals.count {
+                            it.scope == GoalScope.WEEK.name && it.periodKey == row.weekKey && it.done
+                        }
+                        val containsToday = row.days.contains(today)
+                        Surface(
+                            shape = RoundedCornerShape(11.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            border = if (!isSelected && containsToday) BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                            ) else null,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(11.dp))
+                                .clickable { selectedWeekKeyInMonth = row.weekKey }
+                                .testTag("month_week_chip_${row.weekNumber}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${strings.weekShort} ${row.weekNumber}",
+                                    fontFamily = FredokaFontFamily,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (wkGoalsCount > 0) {
+                                    Text(
+                                        text = "$wkDoneCount/$wkGoalsCount",
+                                        fontFamily = FredokaFontFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                                        else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        CompactGoalsSection(
+            title = "${strings.weekGoals} (${strings.weekShort} $activeWeekNumber)",
+            goals = selectedWeekGoals,
+            allGoals = uiState.goals,
+            availableParentGoals = monthGoals,
+            previousUnfinishedCount = prevSelectedWeekUnfinished,
+            collapsible = true,
+            initiallyExpanded = true,
+            onAddGoal = { text -> onAddWeekGoal(activeWeekKey, text) },
+            onToggleGoal = onToggleGoal,
+            onEditGoal = onEditGoal,
+            onDeleteGoal = onDeleteGoal,
+            onMoveGoal = { from, to -> onMoveGoal(selectedWeekGoals, from, to) },
+            onLinkGoal = onLinkGoal,
+            onCarryOver = { onCarryOverWeekGoals(prevActiveWeekKey, activeWeekKey) },
+            sectionTag = "month_week_goals_section"
+        )
 
         // --- Slim Collapsible Month Goals Section ---
         CompactGoalsSection(

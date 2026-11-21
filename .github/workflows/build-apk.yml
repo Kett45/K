@@ -92,15 +92,3 @@ jobs:
             - **Deutsch:** Tippe unten auf **`Adaty.apk`**, um die signierte App direkt auf dein Android-Handy herunterzuladen und zu installieren (Updates behalten alle Daten).
           files: |
             Adaty.apk
-
-      - name: Wire exact repository download link into README.md
-        continue-on-error: true
-        run: |
-          if grep -q "OWNER/REPO" README.md; then
-            sed -i "s|OWNER/REPO|${{ github.repository }}|g" README.md
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add README.md
-            git commit -m "Link direct Adaty.apk download in README [skip ci]"
-            git push
-          fi

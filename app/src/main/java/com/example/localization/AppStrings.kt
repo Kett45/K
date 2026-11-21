@@ -59,6 +59,8 @@ interface AppStrings {
 
     // Week Screen
     val weekTitlePrefix: String
+    val thisWeekGoals: String
+    val openWeekDetails: String
     val back: String
     val habitsDoneOf: String
 
@@ -372,6 +374,8 @@ object ArabicStrings : AppStrings {
     override val goalDeletedUndo = "تم حذف الهدف"
     override val goalOptions = "خيارات الهدف"
     override val weekTitlePrefix = "أسبوع"
+    override val thisWeekGoals = "أهداف هذا الأسبوع"
+    override val openWeekDetails = "تفاصيل الأسبوع"
     override val back = "رجوع"
     override val habitsDoneOf = "من"
     override val dayScoreLabel = "إنجاز اليوم"
@@ -653,6 +657,8 @@ object GermanStrings : AppStrings {
     override val goalDeletedUndo = "Ziel gelöscht"
     override val goalOptions = "Ziel-Optionen"
     override val weekTitlePrefix = "KW"
+    override val thisWeekGoals = "Ziele dieser Woche"
+    override val openWeekDetails = "Woche öffnen"
     override val back = "Zurück"
     override val habitsDoneOf = "von"
     override val dayScoreLabel = "Tagesscore"
