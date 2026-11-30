@@ -2,14 +2,19 @@ package com.example
 
 import com.example.alarm.AlarmScheduler
 import com.example.data.AppLanguage
+import com.example.data.AppSettings
 import com.example.data.DayEntryEntity
+import com.example.data.DisplayScalePreset
+import com.example.data.DisplayScaleResolver
 import com.example.data.FreezeMode
 import com.example.data.HabitEntity
 import com.example.data.HabitScope
 import com.example.data.HabitType
 import com.example.data.ReminderEntity
+import com.example.data.ScreenSizeTier
 import com.example.data.SlotEntity
 import com.example.data.StreakFreezeEntity
+import com.example.data.UiVisibilitySettings
 import com.example.localization.stringsFor
 import com.example.stats.StatsEngine
 import com.example.streak.FlameLevel
@@ -19,6 +24,7 @@ import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -184,5 +190,125 @@ class AdatyCoreUnitTest {
         assertEquals(14, nov.daysUntil(nov.plusDays(14)))
         assertEquals(-5, nov.daysUntil(nov.plusDays(-5)))
         assertEquals(0, nov.daysUntil(nov))
+    }
+
+    @Test
+    fun `display scale resolver auto detects screen tiers and clamps custom scales safely`() {
+        val narrow = DisplayScaleResolver.resolve(340f, AppSettings(displayScalePreset = DisplayScalePreset.AUTO))
+        assertEquals(ScreenSizeTier.NARROW_PHONE, narrow.screenTier)
+        assertEquals(0.92f, narrow.uiScale, 0.001f)
+        assertEquals(0.95f, narrow.fontScale, 0.001f)
+
+        val standard = DisplayScaleResolver.resolve(390f, AppSettings(displayScalePreset = DisplayScalePreset.AUTO))
+        assertEquals(ScreenSizeTier.STANDARD_PHONE, standard.screenTier)
+        assertEquals(1.00f, standard.uiScale, 0.001f)
+        assertEquals(1.00f, standard.fontScale, 0.001f)
+
+        val large = DisplayScaleResolver.resolve(460f, AppSettings(displayScalePreset = DisplayScalePreset.AUTO))
+        assertEquals(ScreenSizeTier.LARGE_PHONE, large.screenTier)
+        assertTrue(large.uiScale > 1.0f)
+
+        val tablet = DisplayScaleResolver.resolve(720f, AppSettings(displayScalePreset = DisplayScalePreset.AUTO))
+        assertEquals(ScreenSizeTier.TABLET, tablet.screenTier)
+        assertEquals(1.12f, tablet.uiScale, 0.001f)
+
+        val lowVision = DisplayScaleResolver.resolve(390f, AppSettings(displayScalePreset = DisplayScalePreset.LOW_VISION))
+        assertEquals(1.20f, lowVision.uiScale, 0.001f)
+        assertEquals(1.40f, lowVision.fontScale, 0.001f)
+
+        val clamped = DisplayScaleResolver.resolve(
+            390f,
+            AppSettings(
+                displayScalePreset = DisplayScalePreset.CUSTOM,
+                customUiScale = 5.0f,
+                customFontScale = 0.1f
+            )
+        )
+        assertEquals(DisplayScaleResolver.MAX_UI_SCALE, clamped.uiScale, 0.001f)
+        assertEquals(DisplayScaleResolver.MIN_FONT_SCALE, clamped.fontScale, 0.001f)
+    }
+
+    @Test
+    fun `ui visibility settings default to compact clean layout and detect all visible`() {
+        val defaults = UiVisibilitySettings()
+        assertFalse(defaults.showDayHeroCard)
+        assertFalse(defaults.showMascotCard)
+        assertFalse(defaults.showStreaksAndFreezes)
+        assertTrue(defaults.showGoalsSection)
+        assertFalse(defaults.allVisible)
+
+        val fullVisible = defaults.copy(
+            showDayHeroCard = true,
+            showMascotCard = true,
+            showStreaksAndFreezes = true
+        )
+        assertTrue(fullVisible.allVisible)
+    }
+
+    @Test
+    fun `clock math computes next alarm trigger and skipNext accurately`() {
+        val now = 1_750_000_000_000L
+        val baseAlarm = com.example.data.ClockAlarmEntity(
+            timeMinutes = 7 * 60 + 30,
+            daysOfWeekMask = ReminderEntity.ALL_DAYS_MASK,
+            enabled = true,
+            skipNext = false
+        )
+        val normalTrigger = com.example.clock.ClockMath.computeNextClockAlarmTriggerMillis(
+            alarm = baseAlarm,
+            nowMillis = now
+        )
+        val skippedTrigger = com.example.clock.ClockMath.computeNextClockAlarmTriggerMillis(
+            alarm = baseAlarm.copy(skipNext = true),
+            nowMillis = now
+        )
+
+        assertNotNull(normalTrigger)
+        assertNotNull(skippedTrigger)
+        assertTrue(normalTrigger!! > now)
+        assertTrue(skippedTrigger!! > normalTrigger)
+        assertEquals(24 * 3600_000L, skippedTrigger - normalTrigger)
+    }
+
+    @Test
+    fun `clock math formats stopwatch, timer, and identifies fastest and slowest laps`() {
+        assertEquals("01:05.42", com.example.clock.ClockMath.formatStopwatchMs(65_420L))
+        assertEquals("05:00", com.example.clock.ClockMath.formatTimerMs(300_000L))
+
+        val laps = listOf(
+            com.example.data.StopwatchLap(lapNumber = 1, lapSplitMs = 12_000L, totalElapsedMs = 12_000L),
+            com.example.data.StopwatchLap(lapNumber = 2, lapSplitMs = 9_500L, totalElapsedMs = 21_500L),
+            com.example.data.StopwatchLap(lapNumber = 3, lapSplitMs = 15_200L, totalElapsedMs = 36_700L)
+        )
+        val (fastest, slowest) = com.example.clock.ClockMath.findFastestAndSlowestLap(laps)
+        assertEquals(2, fastest)
+        assertEquals(3, slowest)
+    }
+
+    @Test
+    fun `world city catalog searches offline cities and computes 24h snapshot`() {
+        val cairoMatches = com.example.clock.WorldCityCatalog.search("القاهرة")
+        assertTrue(cairoMatches.isNotEmpty())
+        val snapshot = com.example.clock.WorldCityCatalog.computeSnapshot("Africa/Cairo", 1_750_000_000_000L)
+        assertEquals(5, snapshot.time24h.length)
+        assertTrue(snapshot.utcOffsetLabel.startsWith("UTC"))
+    }
+
+    @Test
+    fun `timer entity stores custom voice recording sound and calculates effective remaining time`() {
+        val now = 1_750_000_000_000L
+        val timer = com.example.data.TimerEntity(
+            id = 7L,
+            label = "مذاكرة",
+            totalDurationMs = 15 * 60_000L,
+            remainingMs = 15 * 60_000L,
+            endAtEpochMs = now + 10 * 60_000L,
+            isRunning = true,
+            soundType = com.example.data.AlarmSoundType.RECORDING.name,
+            soundUri = "/data/user/0/com.example/files/alarm_audio/timer_voice.m4a"
+        )
+        assertEquals(com.example.data.AlarmSoundType.RECORDING, timer.soundTypeEnum())
+        assertEquals(10 * 60_000L, timer.effectiveRemainingMs(now))
+        assertEquals(com.example.ui.clock.ClockSubTab.TIMER, com.example.ui.clock.ClockSubTab.entries.first())
     }
 }

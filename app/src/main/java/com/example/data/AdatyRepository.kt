@@ -44,6 +44,9 @@ class AdatyRepository(
     val voiceNotesFlow: Flow<List<VoiceNoteEntity>> = db.voiceNoteDao().observeAll()
     val freezesFlow: Flow<List<StreakFreezeEntity>> = db.streakFreezeDao().observeAll()
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
+    val clock: ClockRepository = ClockRepository(context, db, settingsStore)
+
+    suspend fun ensureDefaultTimerPresets() = clock.ensureDefaultTimerPresets()
 
     suspend fun ensureDefaultSlots() {
         if (db.slotDao().count() == 0) {

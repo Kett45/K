@@ -32,9 +32,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,11 +74,12 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
+import com.example.data.ClockAlertKind
 import com.example.data.SettingsStore
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
 import com.example.ui.theme.AdatyTheme
-import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.MintSuccess
 import com.example.ui.theme.NavyPrimaryLight
 import kotlinx.coroutines.delay
@@ -88,26 +91,42 @@ import java.util.Locale
 class AlarmActivity : ComponentActivity() {
 
     private data class AlarmPayload(
+        val alertKind: ClockAlertKind = ClockAlertKind.HABIT_REMINDER,
         val reminderId: Long = -1L,
+        val clockAlarmId: Long = -1L,
+        val timerId: Long = -1L,
         val habitId: Long = -1L,
         val habitName: String = "",
+        val emoji: String = "⏰",
         val soundType: String = "SYSTEM",
         val soundUri: String? = null,
         val bgImageUri: String? = null,
+        val vibrate: Boolean = true,
+        val gradualVolume: Boolean = false,
         val snoozeMinutes: Int = 10,
+        val snoozeMaxCount: Int = 0,
+        val snoozeUsedCount: Int = 0,
         val isTest: Boolean = false
     )
 
     private var payloadState by mutableStateOf(AlarmPayload())
 
     private fun extractPayload(src: Intent?): AlarmPayload = AlarmPayload(
+        alertKind = ClockAlertKind.fromName(src?.getStringExtra(AlarmScheduler.EXTRA_ALERT_KIND)),
         reminderId = src?.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, -1L) ?: -1L,
+        clockAlarmId = src?.getLongExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, -1L) ?: -1L,
+        timerId = src?.getLongExtra(AlarmScheduler.EXTRA_TIMER_ID, -1L) ?: -1L,
         habitId = src?.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, -1L) ?: -1L,
         habitName = src?.getStringExtra(AlarmScheduler.EXTRA_HABIT_NAME).orEmpty(),
+        emoji = src?.getStringExtra(AlarmScheduler.EXTRA_EMOJI).orEmpty(),
         soundType = src?.getStringExtra(AlarmScheduler.EXTRA_SOUND_TYPE) ?: "SYSTEM",
         soundUri = src?.getStringExtra(AlarmScheduler.EXTRA_SOUND_URI),
         bgImageUri = src?.getStringExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI),
+        vibrate = src?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true,
+        gradualVolume = src?.getBooleanExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, false) ?: false,
         snoozeMinutes = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, 10) ?: 10,
+        snoozeMaxCount = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, 0) ?: 0,
+        snoozeUsedCount = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0) ?: 0,
         isTest = src?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false
     )
 
@@ -173,10 +192,24 @@ class AlarmActivity : ComponentActivity() {
                 LocalLayoutDirection provides direction
             ) {
                 AdatyTheme(themeMode = settings.themeMode) {
+                    val title = when (payload.alertKind) {
+                        ClockAlertKind.TIMER -> payload.habitName.ifBlank { strings.clockTimerFinishedTitle }
+                        ClockAlertKind.CLOCK_ALARM -> payload.habitName.ifBlank { strings.clockTabAlarms }
+                        ClockAlertKind.HABIT_REMINDER -> payload.habitName.ifBlank { strings.alarmTitleFallback }
+                    }
+                    val canSnooze = payload.alertKind != ClockAlertKind.TIMER &&
+                        (payload.snoozeMaxCount == 0 || payload.snoozeUsedCount < payload.snoozeMaxCount)
+                    val showHabitDone = payload.alertKind == ClockAlertKind.HABIT_REMINDER ||
+                        (payload.alertKind == ClockAlertKind.CLOCK_ALARM && payload.habitId > 0L)
+
                     AlarmFullScreenContent(
-                        habitName = payload.habitName.ifBlank { strings.alarmTitleFallback },
+                        alertKind = payload.alertKind,
+                        title = title,
+                        emoji = payload.emoji,
                         bgImageUri = payload.bgImageUri,
                         snoozeMinutes = payload.snoozeMinutes,
+                        canSnooze = canSnooze,
+                        showHabitDone = showHabitDone,
                         onDone = {
                             runCatching {
                                 startService(Intent(this, AlarmRingingService::class.java).apply {
@@ -191,13 +224,29 @@ class AlarmActivity : ComponentActivity() {
                             runCatching {
                                 startService(Intent(this, AlarmRingingService::class.java).apply {
                                     action = AlarmRingingService.ACTION_SNOOZE
+                                    putExtra(AlarmScheduler.EXTRA_ALERT_KIND, payload.alertKind.name)
                                     putExtra(AlarmScheduler.EXTRA_REMINDER_ID, payload.reminderId)
+                                    putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, payload.clockAlarmId)
                                     putExtra(AlarmScheduler.EXTRA_HABIT_ID, payload.habitId)
                                     putExtra(AlarmScheduler.EXTRA_HABIT_NAME, payload.habitName)
+                                    putExtra(AlarmScheduler.EXTRA_EMOJI, payload.emoji)
                                     putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, payload.soundType)
                                     putExtra(AlarmScheduler.EXTRA_SOUND_URI, payload.soundUri)
                                     putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, payload.bgImageUri)
+                                    putExtra(AlarmScheduler.EXTRA_VIBRATE, payload.vibrate)
+                                    putExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, payload.gradualVolume)
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, payload.snoozeMinutes)
+                                    putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, payload.snoozeMaxCount)
+                                    putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, payload.snoozeUsedCount)
+                                })
+                            }
+                            finish()
+                        },
+                        onTimerPlusOne = {
+                            runCatching {
+                                startService(Intent(this, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_TIMER_PLUS_ONE
+                                    putExtra(AlarmScheduler.EXTRA_TIMER_ID, payload.timerId)
                                 })
                             }
                             finish()
@@ -217,11 +266,16 @@ class AlarmActivity : ComponentActivity() {
 
 @Composable
 private fun AlarmFullScreenContent(
-    habitName: String,
+    alertKind: ClockAlertKind,
+    title: String,
+    emoji: String,
     bgImageUri: String?,
     snoozeMinutes: Int,
+    canSnooze: Boolean,
+    showHabitDone: Boolean,
     onDone: () -> Unit,
     onSnooze: () -> Unit,
+    onTimerPlusOne: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -247,6 +301,12 @@ private fun AlarmFullScreenContent(
         bgImageUri?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
     }
 
+    val subtitleText = when (alertKind) {
+        ClockAlertKind.TIMER -> strings.clockTabTimer
+        ClockAlertKind.CLOCK_ALARM -> strings.clockTabAlarms
+        ClockAlertKind.HABIT_REMINDER -> strings.alarmRingingSubtitle
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (customFile != null) {
             AsyncImage(
@@ -264,7 +324,6 @@ private fun AlarmFullScreenContent(
             )
         }
 
-        // Rich readable scrim over background image
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -293,7 +352,7 @@ private fun AlarmFullScreenContent(
                     color = Color.White.copy(alpha = 0.18f)
                 ) {
                     Text(
-                        text = strings.alarmRingingSubtitle,
+                        text = subtitleText,
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -304,7 +363,7 @@ private fun AlarmFullScreenContent(
 
                 Text(
                     text = currentClock,
-                    fontFamily = FredokaFontFamily,
+                    fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 68.sp,
                     color = Color.White
@@ -320,18 +379,33 @@ private fun AlarmFullScreenContent(
                         .background(NavyPrimaryLight.copy(alpha = 0.92f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Alarm,
-                        contentDescription = strings.alarmRingingSubtitle,
-                        tint = Color.White,
-                        modifier = Modifier.size(46.dp)
-                    )
+                    when {
+                        alertKind == ClockAlertKind.CLOCK_ALARM && emoji.isNotBlank() -> {
+                            Text(text = emoji, fontSize = 42.sp)
+                        }
+                        alertKind == ClockAlertKind.TIMER -> {
+                            Icon(
+                                imageVector = Icons.Filled.HourglassBottom,
+                                contentDescription = subtitleText,
+                                tint = Color.White,
+                                modifier = Modifier.size(46.dp)
+                            )
+                        }
+                        else -> {
+                            Icon(
+                                imageVector = Icons.Filled.Alarm,
+                                contentDescription = subtitleText,
+                                tint = Color.White,
+                                modifier = Modifier.size(46.dp)
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = habitName,
+                    text = title,
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     textAlign = TextAlign.Center,
@@ -343,41 +417,38 @@ private fun AlarmFullScreenContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(
-                    onClick = onDone,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp)
-                        .testTag("alarm_done_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MintSuccess,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = strings.alarmActionDone,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onSnooze,
+                if (alertKind == ClockAlertKind.TIMER) {
+                    Button(
+                        onClick = onDismiss,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .height(58.dp)
+                            .testTag("alarm_dismiss_button"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MintSuccess,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = strings.alarmActionDismiss,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onTimerPlusOne,
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .height(54.dp)
-                            .testTag("alarm_snooze_button"),
+                            .testTag("timer_plus_one_button"),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = Color.White.copy(alpha = 0.22f),
@@ -385,38 +456,123 @@ private fun AlarmFullScreenContent(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Snooze,
+                            imageVector = Icons.Filled.Add,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.size(6.dp))
                         Text(
-                            text = "${strings.alarmActionSnooze} (${snoozeMinutes}${strings.minutesShort})",
+                            text = strings.clockTimerPlusOneMin,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
+                } else {
+                    if (showHabitDone) {
+                        Button(
+                            onClick = onDone,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(58.dp)
+                                .testTag("alarm_done_button"),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MintSuccess,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = strings.alarmActionDone,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
 
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                            .testTag("alarm_dismiss_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color.White
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text(
-                            text = strings.alarmActionDismiss,
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        if (canSnooze) {
+                            FilledTonalButton(
+                                onClick = onSnooze,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("alarm_snooze_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color.White.copy(alpha = 0.22f),
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Snooze,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = "${strings.alarmActionSnooze} (${snoozeMinutes}${strings.minutesShort})",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
+                        if (showHabitDone) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("alarm_dismiss_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = strings.alarmActionDismiss,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("alarm_dismiss_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MintSuccess,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = strings.alarmActionDismiss,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }

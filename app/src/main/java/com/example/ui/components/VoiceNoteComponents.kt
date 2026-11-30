@@ -145,9 +145,9 @@ fun TelegramMicButton(
     }
     val bgColor = if (isActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
 
-    Box(
+    Column(
         modifier = modifier
-            .size(48.dp)
+            .height(56.dp)
             .testTag("telegram_mic_button")
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -237,32 +237,51 @@ fun TelegramMicButton(
                     }
                 }
             },
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        // Outer glow halo while actively recording (visual-only, never shifts hit box!)
-        if (isActive) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .scale(pulseScale)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
-            )
-        }
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(bgColor),
+                .width(48.dp)
+                .height(32.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Filled.Mic,
-                contentDescription = strings.voiceHoldReleaseHint,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .width(48.dp)
+                        .height(32.dp)
+                        .scale(pulseScale)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(46.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(bgColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Mic,
+                    contentDescription = strings.voiceHoldReleaseHint,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = strings.soundRecording,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = bgColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -450,7 +469,7 @@ fun DayVoiceNotesSection(
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 0.5.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("day_voice_notes_section")

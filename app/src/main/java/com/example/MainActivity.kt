@@ -1,40 +1,63 @@
 package com.example
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,16 +67,33 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -61,7 +101,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.example.data.AppLanguage
+import com.example.data.DisplayScaleResolver
 import com.example.data.GoalScope
 import com.example.data.HabitEntity
 import android.content.ClipData
@@ -72,6 +115,8 @@ import com.example.export.ExportScope
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
 import com.example.ui.AdatyViewModel
+import com.example.ui.ClockViewModel
+import com.example.ui.clock.ClockHubScreen
 import com.example.ui.components.HabitEditorSheet
 import com.example.ui.components.OnboardingGuideDialog
 import com.example.ui.components.PinnedDayTimelineBar
@@ -96,6 +141,7 @@ object AdatyRoutes {
     const val WEEK = "week"
     const val DAY = "day"
     const val HABITS = "habits"
+    const val CLOCK = "clock"
     const val SETTINGS = "settings"
     const val STATS = "stats"
 }
@@ -106,6 +152,7 @@ data class PendingDeepLink(
     val weekKey: String? = null,
     val monthIso: String? = null,
     val openAddHabit: Boolean = false,
+    val openAddAlarm: Boolean = false,
     val id: Long = System.nanoTime()
 )
 
@@ -118,6 +165,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        applyImmersiveFullScreen()
         parseIntentDeepLink(intent)
 
         setContent {
@@ -131,10 +184,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveFullScreen()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         parseIntentDeepLink(intent)
+    }
+
+    private fun applyImmersiveFullScreen() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun parseIntentDeepLink(intent: Intent?) {
@@ -144,7 +211,8 @@ class MainActivity : ComponentActivity() {
             dateIso = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_DATE),
             weekKey = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_WEEK),
             monthIso = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_MONTH),
-            openAddHabit = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_HABIT, false)
+            openAddHabit = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_HABIT, false),
+            openAddAlarm = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_ALARM, false)
         )
     }
 }
@@ -181,6 +249,7 @@ fun AdatyAppRoot(
     var preselectedSlotId by remember { mutableStateOf<Long?>(null) }
     var showGuideManually by remember { mutableStateOf(false) }
     var onboardingDismissedThisSession by remember { mutableStateOf(false) }
+    var openAddAlarmFromWidget by remember { mutableStateOf(false) }
 
     var micDragX by remember { mutableFloatStateOf(0f) }
     var micDragY by remember { mutableFloatStateOf(0f) }
@@ -230,7 +299,11 @@ fun AdatyAppRoot(
         val route = when (link.target) {
             WidgetDeepLink.TARGET_DAY -> AdatyRoutes.DAY
             WidgetDeepLink.TARGET_WEEK -> AdatyRoutes.WEEK
+            WidgetDeepLink.TARGET_CLOCK -> AdatyRoutes.CLOCK
             else -> AdatyRoutes.MONTH
+        }
+        if (link.openAddAlarm) {
+            openAddAlarmFromWidget = true
         }
         navController.navigate(route) {
             launchSingleTop = true
@@ -291,6 +364,13 @@ fun AdatyAppRoot(
                 testTag = "nav_habits"
             ),
             BottomTab(
+                route = AdatyRoutes.CLOCK,
+                label = strings.clockHubTitle,
+                selectedIcon = Icons.Filled.Alarm,
+                unselectedIcon = Icons.Outlined.Alarm,
+                testTag = "nav_clock"
+            ),
+            BottomTab(
                 route = AdatyRoutes.SETTINGS,
                 label = strings.navSettings,
                 selectedIcon = Icons.Filled.Settings,
@@ -300,124 +380,143 @@ fun AdatyAppRoot(
         )
     }
 
-    CompositionLocalProvider(
-        LocalAppStrings provides strings,
-        LocalLayoutDirection provides direction
-    ) {
-        AdatyTheme(themeMode = uiState.settings.themeMode) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    // Permanently pinned Dark 24h Day Timeline Bar across ALL screens
-                    PinnedDayTimelineBar(
-                        settings = uiState.settings,
-                        slots = uiState.slots
-                    )
-                },
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                floatingActionButton = {
-                    if (!recordingState.isRecording && (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)) {
-                        FloatingActionButton(
-                            onClick = {
-                                editingHabit = null
-                                preselectedSlotId = uiState.slots.firstOrNull()?.id
-                                showHabitEditor = true
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .testTag("fab_add_habit")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = strings.addHabit,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                },
-                bottomBar = {
-                    // Compact fixed-height mobile NavigationBar — VoiceRecordingOverlayBar floats separately above it
-                    // so pressing & holding the Mic NEVER shifts layout height or interrupts touch gestures!
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp
-                    ) {
-                        tabs.forEachIndexed { idx, tab ->
-                            val selected = currentRoute == tab.route ||
-                                (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                                (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    if (currentRoute != tab.route) {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag(tab.testTag)
-                            )
+    val visibility = uiState.settings.visibility
 
-                            // Center Hold-to-Record Mic button in the bottom bar
-                            if (idx == 1) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 2.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    TelegramMicButton(
-                                        recordingState = recordingState,
-                                        onShowHint = { msg ->
-                                            coroutineScope.launch {
-                                                snackbarHostState.currentSnackbarData?.dismiss()
-                                                snackbarHostState.showSnackbar(
-                                                    message = msg,
-                                                    duration = SnackbarDuration.Short
-                                                )
-                                            }
-                                        },
-                                        onDragProgress = { dx, dy ->
-                                            micDragX = dx
-                                            micDragY = dy
-                                        }
-                                    )
-                                }
-                            }
-                        }
+    // Smart top notification pill appears ONLY on the Home screen (DAY) and is completely hidden elsewhere
+    val isHomeScreen = currentRoute == AdatyRoutes.DAY
+    val showSmartTopTimeline = visibility.showTopTimelineBar && isHomeScreen
+
+    // Auto-hide bars on downward scroll, reappear immediately on upward scroll or route change
+    var barsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(currentRoute, recordingState.isRecording) {
+        barsVisible = true
+    }
+
+    val isRecordingState by rememberUpdatedState(recordingState.isRecording)
+    val barsScrollConnection = remember {
+        var scrollAcc = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (isRecordingState) {
+                    barsVisible = true
+                    scrollAcc = 0f
+                    return Offset.Zero
+                }
+                val dy = available.y
+                if (dy < -1f) {
+                    if (scrollAcc > 0f) scrollAcc = 0f
+                    scrollAcc += dy
+                    if (scrollAcc < -32f && barsVisible) {
+                        barsVisible = false
+                        scrollAcc = 0f
+                    }
+                } else if (dy > 1f) {
+                    if (scrollAcc < 0f) scrollAcc = 0f
+                    scrollAcc += dy
+                    if (scrollAcc > 14f && !barsVisible) {
+                        barsVisible = true
+                        scrollAcc = 0f
                     }
                 }
-            ) { innerPadding ->
+                return Offset.Zero
+            }
+        }
+    }
+
+    val activeTabIndex = remember(currentRoute, tabs) {
+        val resolvedRoute = when (currentRoute) {
+            AdatyRoutes.WEEK -> AdatyRoutes.MONTH
+            AdatyRoutes.STATS -> AdatyRoutes.DAY
+            else -> currentRoute
+        }
+        tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(0)
+    }
+
+    val navigateToTab: (String) -> Unit = { targetRoute ->
+        if (currentRoute != targetRoute) {
+            barsVisible = true
+            navController.navigate(targetRoute) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val baseDensity = LocalDensity.current
+        val screenWidthDp = maxWidth.value
+        val resolvedScale = remember(screenWidthDp, uiState.settings) {
+            DisplayScaleResolver.resolve(screenWidthDp, uiState.settings)
+        }
+        val scaledDensity = remember(baseDensity, resolvedScale) {
+            Density(
+                density = baseDensity.density * resolvedScale.uiScale,
+                fontScale = (baseDensity.fontScale * resolvedScale.fontScale).coerceIn(0.75f, 1.85f)
+            )
+        }
+
+        CompositionLocalProvider(
+            LocalDensity provides scaledDensity,
+            LocalAppStrings provides strings,
+            LocalLayoutDirection provides direction
+        ) {
+            val haptic = LocalHapticFeedback.current
+            val clockViewModel: ClockViewModel = viewModel()
+            val showBottomBar = barsVisible || recordingState.isRecording
+            val fabBottomPadding by animateDpAsState(
+                targetValue = if (showBottomBar) 88.dp else 20.dp,
+                animationSpec = tween(180),
+                label = "fab_bottom_pad"
+            )
+            var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
+            val swipeThresholdPx = with(scaledDensity) { 46.dp.toPx() }
+            val currentTabIndexState by rememberUpdatedState(activeTabIndex)
+            val currentTabsState by rememberUpdatedState(tabs)
+            val currentDirState by rememberUpdatedState(direction)
+            val currentNavigateToTab by rememberUpdatedState(navigateToTab)
+
+            // Live Chrome-style target tab preview while swiping horizontally on the bottom bar (derivedStateOf prevents root recomposition on every drag pixel!)
+            val swipeStep by remember(swipeThresholdPx, direction) {
+                androidx.compose.runtime.derivedStateOf {
+                    val drag = bottomSwipeDragPx
+                    if (abs(drag) < swipeThresholdPx * 0.45f) 0
+                    else if (direction == LayoutDirection.Rtl) {
+                        if (drag > 0f) 1 else -1
+                    } else {
+                        if (drag < 0f) 1 else -1
+                    }
+                }
+            }
+            val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
+                if (swipeStep == 0) null
+                else tabs.getOrNull(activeTabIndex + swipeStep)
+            }
+
+            AdatyTheme(themeMode = uiState.settings.themeMode) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    snackbarHost = {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier.padding(bottom = fabBottomPadding)
+                        )
+                    }
+                ) { innerPadding ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
                         .padding(innerPadding)
+                        .nestedScroll(barsScrollConnection)
                 ) {
                     NavHost(
                         navController = navController,
                         startDestination = AdatyRoutes.DAY,
+                        modifier = Modifier.fillMaxSize(),
                         enterTransition = { fadeIn(animationSpec = tween(100)) },
                         exitTransition = { fadeOut(animationSpec = tween(80)) },
                         popEnterTransition = { fadeIn(animationSpec = tween(100)) },
@@ -613,6 +712,11 @@ fun AdatyAppRoot(
                                         launchSingleTop = true
                                     }
                                 },
+                                onOpenClock = {
+                                    navController.navigate(AdatyRoutes.CLOCK) {
+                                        launchSingleTop = true
+                                    }
+                                },
                                 onManualFreeze = { dateIso, habitId ->
                                     viewModel.applyManualFreeze(
                                         dateIso = dateIso,
@@ -645,11 +749,28 @@ fun AdatyAppRoot(
                             )
                         }
 
+                        composable(AdatyRoutes.CLOCK) {
+                            val clockViewModel: ClockViewModel = viewModel()
+                            ClockHubScreen(
+                                clockViewModel = clockViewModel,
+                                initialOpenAddAlarm = openAddAlarmFromWidget,
+                                onAddAlarmConsumed = { openAddAlarmFromWidget = false }
+                            )
+                        }
+
                         composable(AdatyRoutes.SETTINGS) {
                             SettingsScreen(
                                 uiState = uiState,
+                                screenWidthDp = screenWidthDp,
+                                baseDensity = baseDensity,
                                 onSetLanguage = { viewModel.setLanguage(it) },
                                 onSetThemeMode = { viewModel.setThemeMode(it) },
+                                onSetDisplayScalePreset = { viewModel.setDisplayScalePreset(it, screenWidthDp) },
+                                onSetCustomUiScale = { ui, font -> viewModel.setCustomUiScale(ui, font) },
+                                onSetCustomFontScale = { font, ui -> viewModel.setCustomFontScale(font, ui) },
+                                onResetDisplayScaleToAuto = { viewModel.resetDisplayScaleToAuto() },
+                                onUpdateVisibility = { viewModel.updateVisibility(it) },
+                                onShowAllElements = { viewModel.showAllElements() },
                                 onSetFirstDayMode = { viewModel.setFirstDayMode(it) },
                                 onSetDayGoalsPosition = { viewModel.setDayGoalsPosition(it) },
                                 onSetDefaultSleepWake = { s, w -> viewModel.setDefaultSleepWake(s, w) },
@@ -686,12 +807,65 @@ fun AdatyAppRoot(
                                         errorMsg = strings.backupErrorMsg
                                     )
                                 },
+                                onSetClockFaceStyle = { style -> viewModel.setClockFaceStyle(style) },
+                                onOpenClock = {
+                                    navController.navigate(AdatyRoutes.CLOCK) {
+                                        launchSingleTop = true
+                                    }
+                                },
                                 onOpenGuide = { showGuideManually = true }
                             )
                         }
                     }
 
-                    // Floating Voice Recording Overlay Bar — sits cleanly above bottom bar with ZERO layout shift!
+                    // 1. Floating Smart-Notification Top Day Timeline Pill (Home screen ONLY, hides smoothly on downward scroll)
+                    AnimatedVisibility(
+                        visible = showSmartTopTimeline && barsVisible,
+                        enter = slideInVertically(animationSpec = tween(220)) { -it } + fadeIn(tween(180)),
+                        exit = slideOutVertically(animationSpec = tween(200)) { -it } + fadeOut(tween(150)),
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    ) {
+                        PinnedDayTimelineBar(
+                            settings = uiState.settings,
+                            slots = uiState.slots,
+                            onOpenClock = { navigateToTab(AdatyRoutes.CLOCK) }
+                        )
+                    }
+
+                    // 2. Floating Add Habit FAB (rides smoothly above the auto-hiding bottom bar)
+                    if (
+                        visibility.showFloatingAddButton &&
+                        !recordingState.isRecording &&
+                        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
+                    ) {
+                        FloatingActionButton(
+                            onClick = {
+                                editingHabit = null
+                                preselectedSlotId = uiState.slots.firstOrNull()?.id
+                                showHabitEditor = true
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            elevation = FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 2.dp,
+                                pressedElevation = 4.dp
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = fabBottomPadding)
+                                .size(52.dp)
+                                .testTag("fab_add_habit")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = strings.addHabit,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    // 3. Floating Voice Recording Overlay Bar — sits cleanly above bottom dock with ZERO layout shift!
                     VoiceRecordingOverlayBar(
                         recordingState = recordingState,
                         dragX = micDragX,
@@ -716,8 +890,232 @@ fun AdatyAppRoot(
                                 )
                             }
                         },
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = if (showBottomBar) 74.dp else 12.dp)
                     )
+
+                    // 4. Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
+                    AnimatedVisibility(
+                        visible = swipePreviewTab != null && showBottomBar,
+                        enter = fadeIn(tween(100)),
+                        exit = fadeOut(tween(120)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 90.dp)
+                    ) {
+                        swipePreviewTab?.let { target ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = 4.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = target.selectedIcon,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = target.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Subtle Bottom Handle when bottom bar is auto-hidden (tap or swipe up to summon immediately)
+                    if (!showBottomBar) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(0.45f)
+                                .height(36.dp)
+                                .clickable { barsVisible = true }
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures { _, dragAmount ->
+                                        if (dragAmount < -6f) {
+                                            barsVisible = true
+                                        }
+                                    }
+                                }
+                                .testTag("bottom_bar_summon_handle"),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(bottom = 6.dp)
+                                    .width(48.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
+                            )
+                        }
+                    }
+
+                    // 6. Floating Auto-Hiding Bottom Navigation Bar with Chrome-Style Horizontal Swipe Gesture
+                    AnimatedVisibility(
+                        visible = showBottomBar,
+                        enter = slideInVertically(animationSpec = tween(200)) { it } + fadeIn(tween(160)),
+                        exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(tween(140)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 4.dp,
+                            border = BorderStroke(
+                                width = 0.7.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset { IntOffset((bottomSwipeDragPx * 0.22f).roundToInt(), 0) }
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { bottomSwipeDragPx = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            bottomSwipeDragPx = (bottomSwipeDragPx + dragAmount)
+                                                .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
+                                        },
+                                        onDragCancel = { bottomSwipeDragPx = 0f },
+                                        onDragEnd = {
+                                            val drag = bottomSwipeDragPx
+                                            bottomSwipeDragPx = 0f
+                                            if (abs(drag) >= swipeThresholdPx) {
+                                                val step = if (currentDirState == LayoutDirection.Rtl) {
+                                                    if (drag > 0f) 1 else -1
+                                                } else {
+                                                    if (drag < 0f) 1 else -1
+                                                }
+                                                val targetIdx = (currentTabIndexState + step)
+                                                    .coerceIn(0, currentTabsState.lastIndex)
+                                                if (targetIdx != currentTabIndexState) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    currentNavigateToTab(currentTabsState[targetIdx].route)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                                .testTag("chrome_swipe_bottom_bar")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                // Subtle Chrome-like horizontal swipe bar indicator at top center
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 5.dp, bottom = 1.dp)
+                                        .width(28.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.20f))
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(62.dp)
+                                        .padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    tabs.forEachIndexed { idx, tab ->
+                                        val selected = currentRoute == tab.route ||
+                                            (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
+                                            (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(54.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { navigateToTab(tab.route) }
+                                                .testTag(tab.testTag),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(46.dp)
+                                                    .height(30.dp)
+                                                    .clip(RoundedCornerShape(15.dp))
+                                                    .background(
+                                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                                        else Color.Transparent
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tab.label,
+                                                    tint = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) {
+                                                    FontWeight.SemiBold
+                                                } else {
+                                                    FontWeight.Normal
+                                                },
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        // Center Hold-to-Record Mic button in the bottom bar on the exact same icon & label level
+                                        if (idx == 1 && (visibility.showBottomMicButton || recordingState.isRecording)) {
+                                            TelegramMicButton(
+                                                recordingState = recordingState,
+                                                onShowHint = { msg ->
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        snackbarHostState.showSnackbar(
+                                                            message = msg,
+                                                            duration = SnackbarDuration.Short
+                                                        )
+                                                    }
+                                                },
+                                                onDragProgress = { dx, dy ->
+                                                    micDragX = dx
+                                                    micDragY = dy
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -748,14 +1146,15 @@ fun AdatyAppRoot(
             // First-run onboarding guide (once when slots loaded and not completed yet) or reopened from Settings
             val showOnboarding = showGuideManually ||
                 (!onboardingDismissedThisSession && uiState.slots.isNotEmpty() && !uiState.settings.onboardingCompleted)
-            if (showOnboarding) {
-                OnboardingGuideDialog(
-                    onFinish = {
-                        showGuideManually = false
-                        onboardingDismissedThisSession = true
-                        viewModel.setOnboardingCompleted(true)
-                    }
-                )
+                if (showOnboarding) {
+                    OnboardingGuideDialog(
+                        onFinish = {
+                            showGuideManually = false
+                            onboardingDismissedThisSession = true
+                            viewModel.setOnboardingCompleted(true)
+                        }
+                    )
+                }
             }
         }
     }

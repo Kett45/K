@@ -160,14 +160,16 @@ fun MonthScreen(
     val topActiveStreak = uiState.topActiveStreak
     val freezeBudget = uiState.selectedMonthFreezeBudget
 
+    val vis = uiState.settings.visibility
+
     var showMonthPicker by remember { mutableStateOf(false) }
     var showCopyLastMonthDialog by remember { mutableStateOf(false) }
     var dragAccumulated by remember { mutableFloatStateOf(0f) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // --- Month Header Bar ---
         item(key = "month_header") {
@@ -177,9 +179,9 @@ fun MonthScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 0.5.dp,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clickable { showMonthPicker = true }
@@ -266,60 +268,63 @@ fun MonthScreen(
         }
 
         // --- Quick Strip: Top Streak, Freezes, Stats & Copy Last Month ---
+        if (vis.showMonthQuickStrip) {
         item(key = "month_quick_strip") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (topActiveStreak > 0) {
+            if (vis.showStreaksAndFreezes) {
+                if (topActiveStreak > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = adatyColors.mixedDayBg
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = adatyColors.mixedDayFg,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "$topActiveStreak",
+                                fontFamily = DisplayFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = adatyColors.mixedDayFg
+                            )
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = adatyColors.mixedDayBg
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.LocalFireDepartment,
+                            imageVector = Icons.Filled.AcUnit,
                             contentDescription = null,
-                            tint = adatyColors.mixedDayFg,
-                            modifier = Modifier.size(15.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "$topActiveStreak",
+                            text = "${freezeBudget.remaining}",
                             fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = adatyColors.mixedDayFg
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
-                }
-            }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AcUnit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = "${freezeBudget.remaining}",
-                        fontFamily = DisplayFontFamily,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
                 }
             }
 
@@ -361,6 +366,7 @@ fun MonthScreen(
                     softWrap = false
                 )
             }
+        }
         }
         }
 
@@ -471,7 +477,8 @@ fun MonthScreen(
         }
         }
 
-        // --- Dedicated Week Goals Section (Switchable by week right on the Month screen) ---
+        // --- Dedicated Week Goals & Month Goals Sections (visibility-controlled) ---
+        if (vis.showGoalsSection) {
         item(key = "month_week_selector") {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -527,6 +534,21 @@ fun MonthScreen(
                     }
                 }
 
+                // Precompute week goal counts once per goals/weekRows change
+                val weekGoalStats = remember(uiState.goals, weekRows) {
+                    weekRows.associate { row ->
+                        var total = 0
+                        var done = 0
+                        for (g in uiState.goals) {
+                            if (g.scope == GoalScope.WEEK.name && g.periodKey == row.weekKey) {
+                                total++
+                                if (g.done) done++
+                            }
+                        }
+                        row.weekKey to (total to done)
+                    }
+                }
+
                 // Horizontal week pills for every week in this month
                 Row(
                     modifier = Modifier
@@ -537,12 +559,7 @@ fun MonthScreen(
                 ) {
                     weekRows.forEach { row ->
                         val isSelected = row.weekKey == activeWeekKey
-                        val wkGoalsCount = uiState.goals.count {
-                            it.scope == GoalScope.WEEK.name && it.periodKey == row.weekKey
-                        }
-                        val wkDoneCount = uiState.goals.count {
-                            it.scope == GoalScope.WEEK.name && it.periodKey == row.weekKey && it.done
-                        }
+                        val (wkGoalsCount, wkDoneCount) = weekGoalStats[row.weekKey] ?: (0 to 0)
                         val containsToday = row.days.contains(today)
                         Surface(
                             shape = RoundedCornerShape(11.dp),
@@ -625,6 +642,7 @@ fun MonthScreen(
             onCarryOver = { onCarryOverMonthGoals(prevMonthIso, monthIso) },
             sectionTag = "month_goals_section"
         )
+        }
         }
 
         // Friendly playful prompt if user hasn't created any habits yet

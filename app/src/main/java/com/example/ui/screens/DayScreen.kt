@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,6 +124,7 @@ fun DayScreen(
     onCarryOverGoals: (GoalScope, String, String) -> Unit,
     onOpenWeek: (String) -> Unit = {},
     onOpenStats: () -> Unit = {},
+    onOpenClock: () -> Unit = {},
     onManualFreeze: (String, Long) -> Unit = { _, _ -> }
 ) {
     val strings = LocalAppStrings.current
@@ -212,34 +214,288 @@ fun DayScreen(
     }
 
     val dayVoiceNotes = uiState.voiceNotesByDate[dateIso].orEmpty()
+    val vis = uiState.settings.visibility
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 84.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (vis.showTopTimelineBar) 82.dp else 14.dp,
+                bottom = 104.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // --- Compact Mobile Executive Hero Header Card ---
-            item(key = "home_hero_card") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Transparent,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(heroGradient)
-                        .testTag("home_hero_card")
-                ) {
-                    Column(
+            // --- Soft Warm Paper Hero Summary Card (no heavy dark gradient blocks!) ---
+            if (vis.showDayHeroCard) {
+                item(key = "home_hero_card") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.Transparent,
+                        shadowElevation = 1.dp,
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(heroGradient)
+                            .testTag("home_hero_card")
                     ) {
-                        // Top Row: Date Switcher + Compact Actions (never collides on 360dp phones!)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            // Top Row: Date Switcher + Calm Pill Actions
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    IconButton(
+                                        onClick = { onShiftDate(-1) },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .testTag("day_prev_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = "Prev day",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = strings.weekdayFull(dateKey.isoDayOfWeek()),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isFriday) adatyColors.fridayText else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${dateKey.day} ${strings.monthName(dateKey.month)} ${dateKey.year}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onShiftDate(1) },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .testTag("day_next_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Next day",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (dateKey != today) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                            onClick = onJumpToday,
+                                            modifier = Modifier.testTag("day_today_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Today,
+                                                    contentDescription = strings.today,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = strings.today,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                        onClick = onOpenStats,
+                                        modifier = Modifier.testTag("home_open_stats_btn")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Insights,
+                                                contentDescription = strings.statsOpenButton,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.statsOpenButton,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Calm Score Ring + Metrics Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { animatedScore },
+                                        modifier = Modifier.fillMaxSize(),
+                                        strokeWidth = 5.5.dp,
+                                        strokeCap = StrokeCap.Round,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                    )
+                                    Text(
+                                        text = "${(animatedScore * 100).roundToInt()}%",
+                                        fontFamily = DisplayFontFamily,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (summary.totalHabits > 0) {
+                                            "${summary.completedHabits} ${strings.habitsDoneOf} ${summary.totalHabits}"
+                                        } else {
+                                            strings.noHabitsDay
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (vis.showStreaksAndFreezes) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (topActiveStreak > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = adatyColors.mixedDayBg
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.LocalFireDepartment,
+                                                            contentDescription = null,
+                                                            tint = adatyColors.mixedDayFg,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        Text(
+                                                            text = "$topActiveStreak ${strings.streakDaysUnit}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = adatyColors.mixedDayFg,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.AcUnit,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                    Text(
+                                                        text = "${freezeBudget.remaining}",
+                                                        fontFamily = DisplayFontFamily,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Sleek single-row Date + Completion + Clock + Stats Header Bar (borderless soft depth)
+                item(key = "day_compact_date_bar") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 0.5.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("day_compact_date_bar")
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -256,31 +512,18 @@ fun DayScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                         contentDescription = "Prev day",
-                                        tint = Color.White.copy(alpha = 0.9f),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .padding(horizontal = 2.dp)
-                                ) {
-                                    Text(
-                                        text = strings.weekdayFull(dateKey.isoDayOfWeek()),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isFriday) Color(0xFFFDE047) else Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${dateKey.day} ${strings.monthName(dateKey.month)} ${dateKey.year}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "${strings.weekdayShort(dateKey.isoDayOfWeek())}، ${dateKey.day} ${strings.monthName(dateKey.month)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isFriday) adatyColors.fridayText else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
                                 IconButton(
                                     onClick = { onShiftDate(1) },
                                     modifier = Modifier
@@ -290,179 +533,70 @@ fun DayScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = "Next day",
-                                        tint = Color.White.copy(alpha = 0.9f),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
+                                if (summary.totalHabits > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = adatyColors.emeraldSoft
+                                    ) {
+                                        Text(
+                                            text = "${summary.completedHabits}/${summary.totalHabits} • ${(summary.score * 100).roundToInt()}%",
+                                            fontFamily = DisplayFontFamily,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = adatyColors.emeraldAccent,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
-
-                            Spacer(modifier = Modifier.width(4.dp))
-
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 if (dateKey != today) {
                                     Surface(
-                                        shape = RoundedCornerShape(9.dp),
-                                        color = Color.White.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
                                         onClick = onJumpToday,
                                         modifier = Modifier.testTag("day_today_button")
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Today,
-                                                contentDescription = strings.today,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = strings.today,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    onClick = onOpenStats,
-                                    modifier = Modifier.testTag("home_open_stats_btn")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Insights,
-                                            contentDescription = strings.statsOpenButton,
-                                            tint = Color(0xFF34D399),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = strings.statsOpenButton,
+                                            text = strings.today,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
-                            }
-                        }
-
-                        // Compact Score Ring + Metrics Row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.size(52.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    progress = { animatedScore },
-                                    modifier = Modifier.fillMaxSize(),
-                                    strokeWidth = 5.dp,
-                                    strokeCap = StrokeCap.Round,
-                                    color = Color(0xFF34D399),
-                                    trackColor = Color.White.copy(alpha = 0.18f)
-                                )
-                                Text(
-                                    text = "${(animatedScore * 100).roundToInt()}%",
-                                    fontFamily = DisplayFontFamily,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (summary.totalHabits > 0) {
-                                        "${summary.completedHabits} ${strings.habitsDoneOf} ${summary.totalHabits}"
-                                    } else {
-                                        strings.noHabitsDay
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                IconButton(
+                                    onClick = onOpenClock,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("home_open_clock_btn")
                                 ) {
-                                    if (topActiveStreak > 0) {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = Color.White.copy(alpha = 0.14f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.LocalFireDepartment,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFFFBBF24),
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                                Text(
-                                                    text = "$topActiveStreak ${strings.streakDaysUnit}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = Color.White.copy(alpha = 0.14f)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.AcUnit,
-                                                contentDescription = null,
-                                                tint = Color(0xFF7DD3FC),
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = "${freezeBudget.remaining}",
-                                                fontFamily = DisplayFontFamily,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.Alarm,
+                                        contentDescription = strings.clockHubTitle,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onOpenStats,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("home_open_stats_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Insights,
+                                        contentDescription = strings.statsOpenButton,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -470,8 +604,8 @@ fun DayScreen(
                 }
             }
 
-            // --- Mascot Companion (only rendered when active) ---
-            if (mascotState.mood != MascotMood.HIDDEN) {
+            // --- Mascot Companion (only rendered when enabled & active) ---
+            if (vis.showMascotCard && mascotState.mood != MascotMood.HIDDEN) {
                 item(key = "mascot_card") {
                     MascotCompanionCard(
                         mascotState = mascotState,
@@ -522,9 +656,9 @@ fun DayScreen(
             if (applicableHabits.isEmpty()) {
                 item(key = "habits_empty_card") {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 0.5.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -577,17 +711,16 @@ fun DayScreen(
                     val slotHabits = habitsBySlot[slot.id].orEmpty()
 
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 0.5.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -599,37 +732,37 @@ fun DayScreen(
                                         imageVector = Icons.Filled.Schedule,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = localizedSlotName(slot, strings),
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                     ) {
                                         Text(
                                             text = formatTimeMinutes(slot.timeMinutes),
                                             fontFamily = DisplayFontFamily,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
                                 IconButton(
                                     onClick = { onOpenAddHabitForDay(slot.id) },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Add,
                                         contentDescription = strings.addHabitToDay,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(17.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -639,7 +772,7 @@ fun DayScreen(
                                     text = strings.noHabitsDay,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             } else {
                                 slotHabits.forEach { habit ->
@@ -650,7 +783,7 @@ fun DayScreen(
                                         habit = habit,
                                         entry = entry,
                                         reminder = reminder,
-                                        streakInfo = streakInfo,
+                                        streakInfo = if (vis.showStreaksAndFreezes) streakInfo else null,
                                         onTap = {
                                             view.playSoundEffect(SoundEffectConstants.CLICK)
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -667,103 +800,89 @@ fun DayScreen(
                         }
                     }
                 }
-
-                item(key = "add_habit_btn") {
-                    OutlinedButton(
-                        onClick = { onOpenAddHabitForDay(uiState.slots.firstOrNull()?.id) },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp)
-                            .testTag("day_add_habit_button")
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = strings.addHabitToDay,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
             }
 
             // --- Section 2: Unified Multi-Horizon Flexible Goals Hub ---
-            item(key = "flexible_goals_hub") {
-                FlexibleGoalsHub(
-                    referenceDate = dateKey,
-                    allGoals = uiState.goals,
-                    onAddGoal = onAddGoal,
-                    onToggleGoal = onToggleGoal,
-                    onUpdateGoal = onUpdateGoal,
-                    onDeleteGoal = onDeleteGoal,
-                    onMoveGoal = onMoveGoal,
-                    onLinkGoal = onLinkGoal,
-                    onCarryOver = onCarryOverGoals,
-                    onOpenWeek = onOpenWeek
-                )
+            if (vis.showGoalsSection) {
+                item(key = "flexible_goals_hub") {
+                    FlexibleGoalsHub(
+                        referenceDate = dateKey,
+                        allGoals = uiState.goals,
+                        onAddGoal = onAddGoal,
+                        onToggleGoal = onToggleGoal,
+                        onUpdateGoal = onUpdateGoal,
+                        onDeleteGoal = onDeleteGoal,
+                        onMoveGoal = onMoveGoal,
+                        onLinkGoal = onLinkGoal,
+                        onCarryOver = onCarryOverGoals,
+                        onOpenWeek = onOpenWeek
+                    )
+                }
             }
 
             // --- Section 3: Day Note Card ---
-            item(key = "day_note_card") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+            if (vis.showDayNoteCard) {
+                item(key = "day_note_card") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 0.5.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.EditNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = strings.dayNoteTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        OutlinedTextField(
-                            value = noteDraft,
-                            onValueChange = {
-                                noteDraft = it
-                                onSaveNote(dateIso, it)
-                            },
-                            placeholder = {
-                                Text(
-                                    text = strings.dayNotePlaceholder,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            },
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            minLines = 2,
-                            maxLines = 4,
-                            shape = RoundedCornerShape(12.dp),
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("day_note_input")
-                        )
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.EditNote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = strings.dayNoteTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedTextField(
+                                value = noteDraft,
+                                onValueChange = {
+                                    noteDraft = it
+                                    onSaveNote(dateIso, it)
+                                },
+                                placeholder = {
+                                    Text(
+                                        text = strings.dayNotePlaceholder,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                },
+                                textStyle = MaterialTheme.typography.bodyMedium,
+                                minLines = 2,
+                                maxLines = 4,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("day_note_input")
+                            )
+                        }
                     }
                 }
             }
 
             // --- Section 4: Per-Day Voice Recordings ---
-            item(key = "day_voice_notes") {
-                DayVoiceNotesSection(
-                    voiceNotes = dayVoiceNotes,
-                    onRename = onRenameVoiceNote,
-                    onDelete = onDeleteVoiceNote
-                )
+            if (vis.showVoiceNotesSection) {
+                item(key = "day_voice_notes") {
+                    DayVoiceNotesSection(
+                        voiceNotes = dayVoiceNotes,
+                        onRename = onRenameVoiceNote,
+                        onDelete = onDeleteVoiceNote
+                    )
+                }
             }
         }
 
@@ -797,18 +916,18 @@ private fun DayHabitItemRow(
     val accent = Color(habit.colorHex)
 
     val bgColor by animateColorAsState(
-        targetValue = if (completed) adatyColors.checkedCellBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        animationSpec = tween(140),
+        targetValue = if (completed) adatyColors.checkedCellBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        animationSpec = tween(160),
         label = "habit_cell_bg"
     )
     val contentColor = if (completed) adatyColors.checkedCellFg else MaterialTheme.colorScheme.onSurface
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = bgColor,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = onTap,
                 onLongClick = onLongPress
@@ -818,31 +937,37 @@ private fun DayHabitItemRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (completed) Color(0xFF34D399).copy(alpha = 0.22f) else accent.copy(alpha = 0.14f)),
+                    .background(
+                        if (completed) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else accent.copy(alpha = 0.12f)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = habitIconFor(habit.iconKey),
                     contentDescription = null,
-                    tint = if (completed) Color(0xFF34D399) else accent,
+                    tint = if (completed) MaterialTheme.colorScheme.primary else accent,
                     modifier = Modifier.size(18.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = habit.name,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -852,30 +977,28 @@ private fun DayHabitItemRow(
                         Icon(
                             imageVector = Icons.Filled.Alarm,
                             contentDescription = null,
-                            tint = if (completed) Color.White.copy(alpha = 0.72f)
-                            else MaterialTheme.colorScheme.primary,
+                            tint = contentColor.copy(alpha = 0.65f),
                             modifier = Modifier.size(11.dp)
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = formatTimeMinutes(reminder.timeMinutes),
                             fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (completed) Color.White.copy(alpha = 0.72f)
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = contentColor.copy(alpha = 0.65f)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             if (streakInfo != null && (streakInfo.currentStreak > 0 || streakInfo.isFrozenToday)) {
                 AnimatedFlameBadge(
                     info = streakInfo,
-                    onDarkBackground = completed
+                    onDarkBackground = adatyColors.isDark
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             }
 
             if (habit.habitTypeEnum() == HabitType.NUMBER) {
@@ -885,26 +1008,26 @@ private fun DayHabitItemRow(
                     habit.targetValue?.let { append("/${formatNumberClean(it)}") }
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (completed) Color(0xFF34D399).copy(alpha = 0.25f) else accent.copy(alpha = 0.14f)
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (completed) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else accent.copy(alpha = 0.12f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = if (completed) Icons.Filled.Check else Icons.Filled.Numbers,
                             contentDescription = null,
-                            tint = if (completed) Color(0xFF34D399) else accent,
+                            tint = if (completed) MaterialTheme.colorScheme.primary else accent,
                             modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = badgeText,
                             fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (completed) Color.White else accent,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (completed) MaterialTheme.colorScheme.primary else accent,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -913,16 +1036,23 @@ private fun DayHabitItemRow(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
-                        .background(if (completed) Color(0xFF10B981) else MaterialTheme.colorScheme.surface),
+                        .background(if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                        .then(
+                            if (!completed) Modifier.border(
+                                width = 1.5.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                                shape = CircleShape
+                            ) else Modifier
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (completed) {
                         Icon(
                             imageVector = Icons.Filled.Check,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(15.dp)
                         )
                     }

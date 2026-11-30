@@ -5,11 +5,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.adatySettingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "adaty_settings"
@@ -29,6 +33,27 @@ class SettingsStore(private val context: Context) {
         val NIGHTLY_SUMMARY_ENABLED = booleanPreferencesKey("nightly_summary_enabled")
         val NIGHTLY_SUMMARY_MIN = intPreferencesKey("nightly_summary_min")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+
+        val DISPLAY_SCALE_PRESET = stringPreferencesKey("display_scale_preset")
+        val CUSTOM_UI_SCALE = floatPreferencesKey("custom_ui_scale")
+        val CUSTOM_FONT_SCALE = floatPreferencesKey("custom_font_scale")
+        val CLOCK_FACE_STYLE = stringPreferencesKey("clock_face_style")
+
+        val SHOW_TOP_TIMELINE_BAR = booleanPreferencesKey("vis_show_top_timeline_bar")
+        val SHOW_DAY_HERO_CARD = booleanPreferencesKey("vis_show_day_hero_card")
+        val SHOW_MASCOT_CARD = booleanPreferencesKey("vis_show_mascot_card")
+        val SHOW_STREAKS_FREEZES = booleanPreferencesKey("vis_show_streaks_freezes")
+        val SHOW_GOALS_SECTION = booleanPreferencesKey("vis_show_goals_section")
+        val SHOW_DAY_NOTE_CARD = booleanPreferencesKey("vis_show_day_note_card")
+        val SHOW_VOICE_NOTES_SECTION = booleanPreferencesKey("vis_show_voice_notes_section")
+        val SHOW_BOTTOM_MIC_BUTTON = booleanPreferencesKey("vis_show_bottom_mic_button")
+        val SHOW_MONTH_QUICK_STRIP = booleanPreferencesKey("vis_show_month_quick_strip")
+        val SHOW_FLOATING_ADD_BUTTON = booleanPreferencesKey("vis_show_floating_add_button")
+
+        val STOPWATCH_RUNNING = booleanPreferencesKey("clock_sw_running")
+        val STOPWATCH_STARTED_AT = longPreferencesKey("clock_sw_started_at")
+        val STOPWATCH_ACCUMULATED_MS = longPreferencesKey("clock_sw_accumulated_ms")
+        val STOPWATCH_LAPS_JSON = stringPreferencesKey("clock_sw_laps_json")
 
         fun sleepForDay(isoDay: Int) = intPreferencesKey("sleep_day_$isoDay")
         fun wakeForDay(isoDay: Int) = intPreferencesKey("wake_day_$isoDay")
@@ -63,7 +88,27 @@ class SettingsStore(private val context: Context) {
             }.getOrDefault(FreezeMode.HYBRID),
             nightlySummaryEnabled = prefs[Keys.NIGHTLY_SUMMARY_ENABLED] ?: true,
             nightlySummaryMinutes = prefs[Keys.NIGHTLY_SUMMARY_MIN] ?: (21 * 60 + 30),
-            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            displayScalePreset = runCatching {
+                DisplayScalePreset.valueOf(prefs[Keys.DISPLAY_SCALE_PRESET] ?: DisplayScalePreset.AUTO.name)
+            }.getOrDefault(DisplayScalePreset.AUTO),
+            customUiScale = DisplayScaleResolver.clampUiScale(prefs[Keys.CUSTOM_UI_SCALE] ?: 1.0f),
+            customFontScale = DisplayScaleResolver.clampFontScale(prefs[Keys.CUSTOM_FONT_SCALE] ?: 1.0f),
+            clockFaceStyle = runCatching {
+                ClockFaceStyle.valueOf(prefs[Keys.CLOCK_FACE_STYLE] ?: ClockFaceStyle.DIGITAL_MODERN.name)
+            }.getOrDefault(ClockFaceStyle.DIGITAL_MODERN),
+            visibility = UiVisibilitySettings(
+                showTopTimelineBar = prefs[Keys.SHOW_TOP_TIMELINE_BAR] ?: true,
+                showDayHeroCard = prefs[Keys.SHOW_DAY_HERO_CARD] ?: false,
+                showMascotCard = prefs[Keys.SHOW_MASCOT_CARD] ?: false,
+                showStreaksAndFreezes = prefs[Keys.SHOW_STREAKS_FREEZES] ?: false,
+                showGoalsSection = prefs[Keys.SHOW_GOALS_SECTION] ?: true,
+                showDayNoteCard = prefs[Keys.SHOW_DAY_NOTE_CARD] ?: true,
+                showVoiceNotesSection = prefs[Keys.SHOW_VOICE_NOTES_SECTION] ?: true,
+                showBottomMicButton = prefs[Keys.SHOW_BOTTOM_MIC_BUTTON] ?: true,
+                showMonthQuickStrip = prefs[Keys.SHOW_MONTH_QUICK_STRIP] ?: true,
+                showFloatingAddButton = prefs[Keys.SHOW_FLOATING_ADD_BUTTON] ?: true
+            )
         )
     }
 
@@ -116,6 +161,92 @@ class SettingsStore(private val context: Context) {
         context.adatySettingsDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
+    suspend fun setDisplayScalePreset(preset: DisplayScalePreset, screenWidthDp: Float = 390f) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_SCALE_PRESET] = preset.name
+            if (preset != DisplayScalePreset.CUSTOM) {
+                val (ui, font) = DisplayScaleResolver.presetScales(preset, screenWidthDp)
+                prefs[Keys.CUSTOM_UI_SCALE] = DisplayScaleResolver.clampUiScale(ui)
+                prefs[Keys.CUSTOM_FONT_SCALE] = DisplayScaleResolver.clampFontScale(font)
+            }
+        }
+    }
+
+    suspend fun setCustomUiScale(scale: Float, currentFontScale: Float) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_SCALE_PRESET] = DisplayScalePreset.CUSTOM.name
+            prefs[Keys.CUSTOM_UI_SCALE] = DisplayScaleResolver.clampUiScale(scale)
+            prefs[Keys.CUSTOM_FONT_SCALE] = DisplayScaleResolver.clampFontScale(currentFontScale)
+        }
+    }
+
+    suspend fun setCustomFontScale(scale: Float, currentUiScale: Float) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_SCALE_PRESET] = DisplayScalePreset.CUSTOM.name
+            prefs[Keys.CUSTOM_UI_SCALE] = DisplayScaleResolver.clampUiScale(currentUiScale)
+            prefs[Keys.CUSTOM_FONT_SCALE] = DisplayScaleResolver.clampFontScale(scale)
+        }
+    }
+
+    suspend fun resetDisplayScaleToAuto() {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.DISPLAY_SCALE_PRESET] = DisplayScalePreset.AUTO.name
+            prefs[Keys.CUSTOM_UI_SCALE] = 1.0f
+            prefs[Keys.CUSTOM_FONT_SCALE] = 1.0f
+        }
+    }
+
+    suspend fun setClockFaceStyle(style: ClockFaceStyle) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOCK_FACE_STYLE] = style.name
+        }
+    }
+
+    suspend fun updateVisibility(transform: (UiVisibilitySettings) -> UiVisibilitySettings) {
+        context.adatySettingsDataStore.edit { prefs ->
+            val current = UiVisibilitySettings(
+                showTopTimelineBar = prefs[Keys.SHOW_TOP_TIMELINE_BAR] ?: true,
+                showDayHeroCard = prefs[Keys.SHOW_DAY_HERO_CARD] ?: false,
+                showMascotCard = prefs[Keys.SHOW_MASCOT_CARD] ?: false,
+                showStreaksAndFreezes = prefs[Keys.SHOW_STREAKS_FREEZES] ?: false,
+                showGoalsSection = prefs[Keys.SHOW_GOALS_SECTION] ?: true,
+                showDayNoteCard = prefs[Keys.SHOW_DAY_NOTE_CARD] ?: true,
+                showVoiceNotesSection = prefs[Keys.SHOW_VOICE_NOTES_SECTION] ?: true,
+                showBottomMicButton = prefs[Keys.SHOW_BOTTOM_MIC_BUTTON] ?: true,
+                showMonthQuickStrip = prefs[Keys.SHOW_MONTH_QUICK_STRIP] ?: true,
+                showFloatingAddButton = prefs[Keys.SHOW_FLOATING_ADD_BUTTON] ?: true
+            )
+            val next = transform(current)
+            prefs[Keys.SHOW_TOP_TIMELINE_BAR] = next.showTopTimelineBar
+            prefs[Keys.SHOW_DAY_HERO_CARD] = next.showDayHeroCard
+            prefs[Keys.SHOW_MASCOT_CARD] = next.showMascotCard
+            prefs[Keys.SHOW_STREAKS_FREEZES] = next.showStreaksAndFreezes
+            prefs[Keys.SHOW_GOALS_SECTION] = next.showGoalsSection
+            prefs[Keys.SHOW_DAY_NOTE_CARD] = next.showDayNoteCard
+            prefs[Keys.SHOW_VOICE_NOTES_SECTION] = next.showVoiceNotesSection
+            prefs[Keys.SHOW_BOTTOM_MIC_BUTTON] = next.showBottomMicButton
+            prefs[Keys.SHOW_MONTH_QUICK_STRIP] = next.showMonthQuickStrip
+            prefs[Keys.SHOW_FLOATING_ADD_BUTTON] = next.showFloatingAddButton
+        }
+    }
+
+    suspend fun showAllElements() {
+        updateVisibility {
+            UiVisibilitySettings(
+                showTopTimelineBar = true,
+                showDayHeroCard = true,
+                showMascotCard = true,
+                showStreaksAndFreezes = true,
+                showGoalsSection = true,
+                showDayNoteCard = true,
+                showVoiceNotesSection = true,
+                showBottomMicButton = true,
+                showMonthQuickStrip = true,
+                showFloatingAddButton = true
+            )
+        }
+    }
+
     suspend fun restoreAllSettings(settings: AppSettings) {
         context.adatySettingsDataStore.edit { prefs ->
             prefs[Keys.LANGUAGE] = settings.language.code
@@ -129,10 +260,78 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.NIGHTLY_SUMMARY_ENABLED] = settings.nightlySummaryEnabled
             prefs[Keys.NIGHTLY_SUMMARY_MIN] = settings.nightlySummaryMinutes
             prefs[Keys.ONBOARDING_COMPLETED] = true
+            prefs[Keys.DISPLAY_SCALE_PRESET] = settings.displayScalePreset.name
+            prefs[Keys.CUSTOM_UI_SCALE] = DisplayScaleResolver.clampUiScale(settings.customUiScale)
+            prefs[Keys.CUSTOM_FONT_SCALE] = DisplayScaleResolver.clampFontScale(settings.customFontScale)
+            prefs[Keys.CLOCK_FACE_STYLE] = settings.clockFaceStyle.name
+            prefs[Keys.SHOW_TOP_TIMELINE_BAR] = settings.visibility.showTopTimelineBar
+            prefs[Keys.SHOW_DAY_HERO_CARD] = settings.visibility.showDayHeroCard
+            prefs[Keys.SHOW_MASCOT_CARD] = settings.visibility.showMascotCard
+            prefs[Keys.SHOW_STREAKS_FREEZES] = settings.visibility.showStreaksAndFreezes
+            prefs[Keys.SHOW_GOALS_SECTION] = settings.visibility.showGoalsSection
+            prefs[Keys.SHOW_DAY_NOTE_CARD] = settings.visibility.showDayNoteCard
+            prefs[Keys.SHOW_VOICE_NOTES_SECTION] = settings.visibility.showVoiceNotesSection
+            prefs[Keys.SHOW_BOTTOM_MIC_BUTTON] = settings.visibility.showBottomMicButton
+            prefs[Keys.SHOW_MONTH_QUICK_STRIP] = settings.visibility.showMonthQuickStrip
+            prefs[Keys.SHOW_FLOATING_ADD_BUTTON] = settings.visibility.showFloatingAddButton
             settings.perDaySleep.forEach { (day, sched) ->
                 prefs[Keys.sleepForDay(day)] = sched.sleepMinutes
                 prefs[Keys.wakeForDay(day)] = sched.wakeMinutes
             }
         }
     }
+
+    val stopwatchFlow: Flow<StopwatchState> = context.adatySettingsDataStore.data.map { prefs ->
+        val running = prefs[Keys.STOPWATCH_RUNNING] ?: false
+        val startedAt = prefs[Keys.STOPWATCH_STARTED_AT]?.takeIf { it > 0L }
+        val accumulated = prefs[Keys.STOPWATCH_ACCUMULATED_MS] ?: 0L
+        val laps = parseStopwatchLaps(prefs[Keys.STOPWATCH_LAPS_JSON])
+        StopwatchState(
+            isRunning = running && startedAt != null,
+            startedAtEpochMs = if (running) startedAt else null,
+            accumulatedMs = accumulated.coerceAtLeast(0L),
+            laps = laps
+        )
+    }
+
+    suspend fun saveStopwatchState(state: StopwatchState) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.STOPWATCH_RUNNING] = state.isRunning
+            if (state.startedAtEpochMs != null) {
+                prefs[Keys.STOPWATCH_STARTED_AT] = state.startedAtEpochMs
+            } else {
+                prefs.remove(Keys.STOPWATCH_STARTED_AT)
+            }
+            prefs[Keys.STOPWATCH_ACCUMULATED_MS] = state.accumulatedMs.coerceAtLeast(0L)
+            prefs[Keys.STOPWATCH_LAPS_JSON] = serializeStopwatchLaps(state.laps)
+        }
+    }
+
+    private fun serializeStopwatchLaps(laps: List<StopwatchLap>): String {
+        val arr = JSONArray()
+        laps.forEach { lap ->
+            arr.put(JSONObject().apply {
+                put("n", lap.lapNumber)
+                put("s", lap.lapSplitMs)
+                put("t", lap.totalElapsedMs)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun parseStopwatchLaps(raw: String?): List<StopwatchLap> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                StopwatchLap(
+                    lapNumber = o.getInt("n"),
+                    lapSplitMs = o.getLong("s"),
+                    totalElapsedMs = o.getLong("t")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
 }
+

@@ -7,21 +7,27 @@ import java.util.Calendar
 import java.util.Locale
 
 data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<DateKey> {
-    fun toIsoString(): String = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
 
-    fun toMonthKey(): String = String.format(Locale.US, "%04d-%02d", year, month)
+    @Transient
+    val isoString: String = formatIsoDate(year, month, day)
+
+    @Transient
+    val monthKeyString: String = formatIsoMonth(year, month)
+
+    @Transient
+    val epochDay: Int = toEpochDay(year, month, day)
+
+    fun toIsoString(): String = isoString
+
+    fun toMonthKey(): String = monthKeyString
 
     fun quarterNumber(): Int = ((month - 1) / 3) + 1
 
-    fun toQuarterKey(): String = String.format(Locale.US, "%04d-Q%d", year, quarterNumber())
+    fun toQuarterKey(): String = "$year-Q${quarterNumber()}"
 
-    fun toYearKey(): String = String.format(Locale.US, "%04d", year)
+    fun toYearKey(): String = year.toString().padStart(4, '0')
 
-    fun daysUntil(other: DateKey): Int {
-        val msPerDay = 86_400_000L
-        val diff = other.toCalendar().timeInMillis - this.toCalendar().timeInMillis
-        return kotlin.math.round(diff.toDouble() / msPerDay.toDouble()).toInt()
-    }
+    fun daysUntil(other: DateKey): Int = other.epochDay - this.epochDay
 
     fun toCalendar(): Calendar = Calendar.getInstance().apply {
         clear()
@@ -31,40 +37,25 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
 
     /** ISO day of week: 1 = Monday ... 5 = Friday, 6 = Saturday, 7 = Sunday */
     fun isoDayOfWeek(): Int {
-        val dow = toCalendar().get(Calendar.DAY_OF_WEEK)
-        return when (dow) {
-            Calendar.MONDAY -> 1
-            Calendar.TUESDAY -> 2
-            Calendar.WEDNESDAY -> 3
-            Calendar.THURSDAY -> 4
-            Calendar.FRIDAY -> 5
-            Calendar.SATURDAY -> 6
-            Calendar.SUNDAY -> 7
-            else -> 1
-        }
+        // 1970-01-01 (epochDay 0) was a Thursday (ISO 4)
+        return Math.floorMod(epochDay + 3, 7) + 1
     }
 
     fun isFriday(): Boolean = isoDayOfWeek() == 5
 
     fun plusDays(days: Int): DateKey {
-        val cal = toCalendar()
-        cal.add(Calendar.DAY_OF_MONTH, days)
-        return fromCalendar(cal)
+        if (days == 0) return this
+        return fromEpochDay(epochDay + days)
     }
 
     fun toIsoWeekKey(): String {
-        val cal = toCalendar()
-        cal.firstDayOfWeek = Calendar.MONDAY
-        cal.minimalDaysInFirstWeek = 4
-        val week = cal.get(Calendar.WEEK_OF_YEAR)
-        val weekYear = if (month == 1 && week >= 52) {
-            year - 1
-        } else if (month == 12 && week == 1) {
-            year + 1
-        } else {
-            year
-        }
-        return String.format(Locale.US, "%04d-W%02d", weekYear, week)
+        // ISO 8601 week calculation using Thursday of the same ISO week (pure integer math, zero Calendar!)
+        val thursdayEpoch = epochDay + (4 - isoDayOfWeek())
+        val thursdayDate = fromEpochDay(thursdayEpoch)
+        val weekYear = thursdayDate.year
+        val jan1Epoch = toEpochDay(weekYear, 1, 1)
+        val week = ((thursdayEpoch - jan1Epoch) / 7) + 1
+        return formatIsoWeek(weekYear, week)
     }
 
     override fun compareTo(other: DateKey): Int {
@@ -83,6 +74,14 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
         )
 
         fun parse(iso: String): DateKey {
+            if (iso.length == 10 && iso[4] == '-' && iso[7] == '-') {
+                val y = parseFourDigits(iso, 0)
+                val m = parseTwoDigits(iso, 5)
+                val d = parseTwoDigits(iso, 8)
+                if (y > 0 && m in 1..12 && d in 1..31) {
+                    return DateKey(y, m, d)
+                }
+            }
             val parts = iso.split("-")
             if (parts.size != 3) return today()
             return DateKey(
@@ -91,27 +90,120 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
                 day = (parts[2].toIntOrNull() ?: 1).coerceIn(1, 31)
             )
         }
+
+        private fun parseFourDigits(s: String, offset: Int): Int {
+            val d0 = s[offset] - '0'
+            val d1 = s[offset + 1] - '0'
+            val d2 = s[offset + 2] - '0'
+            val d3 = s[offset + 3] - '0'
+            if (d0 !in 0..9 || d1 !in 0..9 || d2 !in 0..9 || d3 !in 0..9) return -1
+            return d0 * 1000 + d1 * 100 + d2 * 10 + d3
+        }
+
+        private fun parseTwoDigits(s: String, offset: Int): Int {
+            val d0 = s[offset] - '0'
+            val d1 = s[offset + 1] - '0'
+            if (d0 !in 0..9 || d1 !in 0..9) return -1
+            return d0 * 10 + d1
+        }
+
+        fun formatIsoDate(year: Int, month: Int, day: Int): String {
+            val chars = CharArray(10)
+            val y = year.coerceIn(0, 9999)
+            chars[0] = ('0' + (y / 1000))
+            chars[1] = ('0' + ((y / 100) % 10))
+            chars[2] = ('0' + ((y / 10) % 10))
+            chars[3] = ('0' + (y % 10))
+            chars[4] = '-'
+            val m = month.coerceIn(1, 12)
+            chars[5] = ('0' + (m / 10))
+            chars[6] = ('0' + (m % 10))
+            chars[7] = '-'
+            val d = day.coerceIn(1, 31)
+            chars[8] = ('0' + (d / 10))
+            chars[9] = ('0' + (d % 10))
+            return String(chars)
+        }
+
+        fun formatIsoMonth(year: Int, month: Int): String {
+            val chars = CharArray(7)
+            val y = year.coerceIn(0, 9999)
+            chars[0] = ('0' + (y / 1000))
+            chars[1] = ('0' + ((y / 100) % 10))
+            chars[2] = ('0' + ((y / 10) % 10))
+            chars[3] = ('0' + (y % 10))
+            chars[4] = '-'
+            val m = month.coerceIn(1, 12)
+            chars[5] = ('0' + (m / 10))
+            chars[6] = ('0' + (m % 10))
+            return String(chars)
+        }
+
+        private fun formatIsoWeek(weekYear: Int, week: Int): String {
+            val chars = CharArray(8)
+            val y = weekYear.coerceIn(0, 9999)
+            chars[0] = ('0' + (y / 1000))
+            chars[1] = ('0' + ((y / 100) % 10))
+            chars[2] = ('0' + ((y / 10) % 10))
+            chars[3] = ('0' + (y % 10))
+            chars[4] = '-'
+            chars[5] = 'W'
+            val w = week.coerceIn(1, 53)
+            chars[6] = ('0' + (w / 10))
+            chars[7] = ('0' + (w % 10))
+            return String(chars)
+        }
+
+        /** Howard Hinnant's O(1) civil-to-days algorithm (days since 1970-01-01). */
+        fun toEpochDay(year: Int, month: Int, day: Int): Int {
+            var y = year
+            val m = month
+            if (m <= 2) y -= 1
+            val era = if (y >= 0) y / 400 else (y - 399) / 400
+            val yoe = y - era * 400
+            val doy = (153 * (m + (if (m > 2) -3 else 9)) + 2) / 5 + day - 1
+            val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            return era * 146097 + doe - 719468
+        }
+
+        /** Howard Hinnant's O(1) days-to-civil algorithm. */
+        fun fromEpochDay(epochDay: Int): DateKey {
+            val z = epochDay + 719468
+            val era = if (z >= 0) z / 146097 else (z - 146096) / 146097
+            val doe = z - era * 146097
+            val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+            var y = yoe + era * 400
+            val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+            val mp = (5 * doy + 2) / 153
+            val d = doy - (153 * mp + 2) / 5 + 1
+            val m = mp + (if (mp < 10) 3 else -9)
+            if (m <= 2) y += 1
+            return DateKey(y, m, d)
+        }
     }
 }
 
 data class MonthKey(val year: Int, val month: Int) : Comparable<MonthKey> {
-    fun toIsoString(): String = String.format(Locale.US, "%04d-%02d", year, month)
+    @Transient
+    val isoString: String = DateKey.formatIsoMonth(year, month)
+
+    fun toIsoString(): String = isoString
 
     fun plusMonths(delta: Int): MonthKey {
-        val cal = Calendar.getInstance().apply {
-            clear()
-            set(year, month - 1, 1)
-            add(Calendar.MONTH, delta)
-        }
-        return MonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+        if (delta == 0) return this
+        val total = year * 12 + (month - 1) + delta
+        val newYear = Math.floorDiv(total, 12)
+        val newMonth = Math.floorMod(total, 12) + 1
+        return MonthKey(newYear, newMonth)
     }
 
     fun daysInMonth(): Int {
-        val cal = Calendar.getInstance().apply {
-            clear()
-            set(year, month - 1, 1)
+        return when (month) {
+            1, 3, 5, 7, 8, 10, 12 -> 31
+            4, 6, 9, 11 -> 30
+            2 -> if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) 29 else 28
+            else -> 30
         }
-        return cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     }
 
     fun firstDate(): DateKey = DateKey(year, month, 1)
@@ -159,7 +251,7 @@ object DateGridHelper {
         val offset = ((firstIso - startIsoDay) + 7) % 7
         var cursor = firstDay.plusDays(-offset)
 
-        val rows = mutableListOf<CalendarWeekRow>()
+        val rows = ArrayList<CalendarWeekRow>(6)
         val lastDay = monthKey.lastDate()
         while (rows.size < 6) {
             val weekDays = (0 until 7).map { cursor.plusDays(it) }
@@ -218,12 +310,12 @@ object DateGridHelper {
         val total = y * 4 + (q - 1) + deltaQuarters
         val newYear = Math.floorDiv(total, 4)
         val newQuarter = Math.floorMod(total, 4) + 1
-        return String.format(Locale.US, "%04d-Q%d", newYear, newQuarter)
+        return "$newYear-Q$newQuarter"
     }
 
     fun shiftYearKey(yearKey: String, deltaYears: Int): String {
         val y = yearKey.toIntOrNull() ?: DateKey.today().year
-        return String.format(Locale.US, "%04d", y + deltaYears)
+        return (y + deltaYears).toString().padStart(4, '0')
     }
 
     fun quarterNumberFromKey(quarterKey: String): Int =
@@ -237,7 +329,13 @@ fun formatTimeMinutes(minutes: Int): String {
     val safe = ((minutes % 1440) + 1440) % 1440
     val h = safe / 60
     val m = safe % 60
-    return String.format(Locale.US, "%02d:%02d", h, m)
+    val chars = CharArray(5)
+    chars[0] = ('0' + (h / 10))
+    chars[1] = ('0' + (h % 10))
+    chars[2] = ':'
+    chars[3] = ('0' + (m / 10))
+    chars[4] = ('0' + (m % 10))
+    return String(chars)
 }
 
 fun formatNumberClean(value: Double): String {

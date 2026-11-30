@@ -147,15 +147,22 @@ fun HabitEditorSheet(
         mutableStateOf(existingReminder?.backgroundImageUri)
     }
 
-    // Custom audio recorder inside the editor
-    val recorderHelper = remember { AudioRecorderHelper(context) }
+    // Lazy custom audio recorder inside the editor — only instantiated if user actually records or previews
+    var recorderHelperInstance by remember { mutableStateOf<AudioRecorderHelper?>(null) }
+    val getRecorderHelper = remember(context) {
+        {
+            recorderHelperInstance ?: AudioRecorderHelper(context).also {
+                recorderHelperInstance = it
+            }
+        }
+    }
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var isPlayingPreview by remember { mutableStateOf(false) }
     var micNotice by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        onDispose { recorderHelper.releaseAll() }
+        onDispose { recorderHelperInstance?.releaseAll() }
     }
 
     LaunchedEffect(isRecording) {
@@ -208,7 +215,7 @@ fun HabitEditorSheet(
     ) { granted ->
         if (granted) {
             micNotice = false
-            val path = recorderHelper.startRecording()
+            val path = getRecorderHelper().startRecording()
             if (path != null) {
                 isRecording = true
                 soundType = AlarmSoundType.RECORDING
@@ -220,7 +227,7 @@ fun HabitEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = {
-            recorderHelper.releaseAll()
+            recorderHelperInstance?.releaseAll()
             onDismiss()
         },
         sheetState = sheetState
@@ -545,7 +552,7 @@ fun HabitEditorSheet(
                                     Button(
                                         onClick = {
                                             if (isRecording) {
-                                                val saved = recorderHelper.stopRecording()
+                                                val saved = getRecorderHelper().stopRecording()
                                                 isRecording = false
                                                 if (saved != null) soundUri = saved
                                             } else {
@@ -555,7 +562,7 @@ fun HabitEditorSheet(
                                                 ) == PackageManager.PERMISSION_GRANTED
                                                 if (hasPerm) {
                                                     micNotice = false
-                                                    val path = recorderHelper.startRecording()
+                                                    val path = getRecorderHelper().startRecording()
                                                     if (path != null) isRecording = true
                                                 } else {
                                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -584,10 +591,10 @@ fun HabitEditorSheet(
                                         OutlinedButton(
                                             onClick = {
                                                 if (isPlayingPreview) {
-                                                    recorderHelper.stopPlaying()
+                                                    getRecorderHelper().stopPlaying()
                                                     isPlayingPreview = false
                                                 } else {
-                                                    isPlayingPreview = recorderHelper.startPlaying(soundUri!!) {
+                                                    isPlayingPreview = getRecorderHelper().startPlaying(soundUri!!) {
                                                         isPlayingPreview = false
                                                     }
                                                 }
@@ -669,7 +676,7 @@ fun HabitEditorSheet(
             ) {
                 OutlinedButton(
                     onClick = {
-                        recorderHelper.releaseAll()
+                        recorderHelperInstance?.releaseAll()
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f)
@@ -678,7 +685,7 @@ fun HabitEditorSheet(
                 Button(
                     onClick = {
                         if (isRecording) {
-                            val saved = recorderHelper.stopRecording()
+                            val saved = getRecorderHelper().stopRecording()
                             isRecording = false
                             if (saved != null) soundUri = saved
                         }
@@ -729,7 +736,7 @@ fun HabitEditorSheet(
                             snoozeMinutes = alarmSnooze
                         )
 
-                        recorderHelper.releaseAll()
+                        recorderHelperInstance?.releaseAll()
                         onSave(entity, reminderDraft)
                         onDismiss()
                     },

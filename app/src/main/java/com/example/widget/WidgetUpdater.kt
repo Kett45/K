@@ -13,6 +13,7 @@ import com.example.data.AdatyRepository
 import com.example.data.DayEntryEntity
 import com.example.data.HabitEntity
 import com.example.util.DateKey
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 object WidgetDeepLink {
@@ -21,10 +22,12 @@ object WidgetDeepLink {
     const val EXTRA_NAV_WEEK = "adaty_nav_week"
     const val EXTRA_NAV_MONTH = "adaty_nav_month"
     const val EXTRA_OPEN_ADD_HABIT = "adaty_open_add_habit"
+    const val EXTRA_OPEN_ADD_ALARM = "adaty_open_add_alarm"
 
     const val TARGET_MONTH = "month"
     const val TARGET_WEEK = "week"
     const val TARGET_DAY = "day"
+    const val TARGET_CLOCK = "clock"
 
     fun buildOpenMainIntent(
         context: Context,
@@ -32,7 +35,8 @@ object WidgetDeepLink {
         dateIso: String? = null,
         weekKey: String? = null,
         monthIso: String? = null,
-        openAddHabit: Boolean = false
+        openAddHabit: Boolean = false,
+        openAddAlarm: Boolean = false
     ): Intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(EXTRA_NAV_TARGET, target)
@@ -40,6 +44,7 @@ object WidgetDeepLink {
         if (weekKey != null) putExtra(EXTRA_NAV_WEEK, weekKey)
         if (monthIso != null) putExtra(EXTRA_NAV_MONTH, monthIso)
         if (openAddHabit) putExtra(EXTRA_OPEN_ADD_HABIT, true)
+        if (openAddAlarm) putExtra(EXTRA_OPEN_ADD_ALARM, true)
     }
 }
 
@@ -73,36 +78,59 @@ object WidgetStateStore {
 
 object WidgetUpdater {
     private const val MIDNIGHT_REQ_CODE = 884_001
+    private val updaterScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+    private var pendingRefreshJob: kotlinx.coroutines.Job? = null
+    private val refreshLock = Any()
 
     fun refreshAll(context: Context) {
         val appContext = context.applicationContext
-        val mgr = AppWidgetManager.getInstance(appContext)
-
-        // 1. Month Calendar Widgets
-        val monthIds = mgr.getAppWidgetIds(ComponentName(appContext, MonthCalendarWidgetProvider::class.java))
-        if (monthIds.isNotEmpty()) {
-            MonthCalendarWidgetProvider.updateWidgets(appContext, mgr, monthIds)
+        synchronized(refreshLock) {
+            pendingRefreshJob?.cancel()
+            pendingRefreshJob = updaterScope.launch {
+                kotlinx.coroutines.delay(140L)
+                performRefreshAllOnIo(appContext)
+            }
         }
+    }
 
-        // 2. Today Habits Widgets
-        val habitIds = mgr.getAppWidgetIds(ComponentName(appContext, TodayHabitsWidgetProvider::class.java))
-        if (habitIds.isNotEmpty()) {
-            TodayHabitsWidgetProvider.updateWidgets(appContext, mgr, habitIds)
-            mgr.notifyAppWidgetViewDataChanged(habitIds, R.id.list_today_habits)
-        }
+    private fun performRefreshAllOnIo(appContext: Context) {
+        runCatching {
+            val mgr = AppWidgetManager.getInstance(appContext)
 
-        // 3. Month Goals Widgets
-        val monthGoalIds = mgr.getAppWidgetIds(ComponentName(appContext, MonthGoalsWidgetProvider::class.java))
-        if (monthGoalIds.isNotEmpty()) {
-            MonthGoalsWidgetProvider.updateWidgets(appContext, mgr, monthGoalIds)
-            mgr.notifyAppWidgetViewDataChanged(monthGoalIds, R.id.list_goals)
-        }
+            // 1. Month Calendar Widgets
+            val monthIds = mgr.getAppWidgetIds(ComponentName(appContext, MonthCalendarWidgetProvider::class.java))
+            if (monthIds.isNotEmpty()) {
+                MonthCalendarWidgetProvider.updateWidgets(appContext, mgr, monthIds)
+            }
 
-        // 4. Week Goals Widgets
-        val weekGoalIds = mgr.getAppWidgetIds(ComponentName(appContext, WeekGoalsWidgetProvider::class.java))
-        if (weekGoalIds.isNotEmpty()) {
-            WeekGoalsWidgetProvider.updateWidgets(appContext, mgr, weekGoalIds)
-            mgr.notifyAppWidgetViewDataChanged(weekGoalIds, R.id.list_goals)
+            // 2. Today Habits Widgets
+            val habitIds = mgr.getAppWidgetIds(ComponentName(appContext, TodayHabitsWidgetProvider::class.java))
+            if (habitIds.isNotEmpty()) {
+                TodayHabitsWidgetProvider.updateWidgets(appContext, mgr, habitIds)
+                mgr.notifyAppWidgetViewDataChanged(habitIds, R.id.list_today_habits)
+            }
+
+            // 3. Month Goals Widgets
+            val monthGoalIds = mgr.getAppWidgetIds(ComponentName(appContext, MonthGoalsWidgetProvider::class.java))
+            if (monthGoalIds.isNotEmpty()) {
+                MonthGoalsWidgetProvider.updateWidgets(appContext, mgr, monthGoalIds)
+                mgr.notifyAppWidgetViewDataChanged(monthGoalIds, R.id.list_goals)
+            }
+
+            // 4. Week Goals Widgets
+            val weekGoalIds = mgr.getAppWidgetIds(ComponentName(appContext, WeekGoalsWidgetProvider::class.java))
+            if (weekGoalIds.isNotEmpty()) {
+                WeekGoalsWidgetProvider.updateWidgets(appContext, mgr, weekGoalIds)
+                mgr.notifyAppWidgetViewDataChanged(weekGoalIds, R.id.list_goals)
+            }
+
+            // 5. Clock & Alarm Multi-Style Widgets
+            val clockIds = mgr.getAppWidgetIds(ComponentName(appContext, ClockWidgetProvider::class.java))
+            if (clockIds.isNotEmpty()) {
+                ClockWidgetProvider.updateWidgets(appContext, mgr, clockIds)
+            }
         }
     }
 

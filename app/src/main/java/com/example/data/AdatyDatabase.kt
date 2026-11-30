@@ -16,9 +16,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GoalEntity::class,
         ReminderEntity::class,
         VoiceNoteEntity::class,
-        StreakFreezeEntity::class
+        StreakFreezeEntity::class,
+        ClockAlarmEntity::class,
+        TimerEntity::class,
+        TimerPresetEntity::class,
+        WorldCityEntity::class
     ],
-    version = 4,
+    version = 6,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -30,6 +34,10 @@ abstract class AdatyDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun voiceNoteDao(): VoiceNoteDao
     abstract fun streakFreezeDao(): StreakFreezeDao
+    abstract fun clockAlarmDao(): ClockAlarmDao
+    abstract fun timerDao(): TimerDao
+    abstract fun timerPresetDao(): TimerPresetDao
+    abstract fun worldCityDao(): WorldCityDao
 
     companion object {
         @Volatile
@@ -78,6 +86,78 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `clock_alarms` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timeMinutes` INTEGER NOT NULL,
+                        `daysOfWeekMask` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `soundType` TEXT NOT NULL,
+                        `soundUri` TEXT,
+                        `backgroundImageUri` TEXT,
+                        `vibrate` INTEGER NOT NULL,
+                        `gradualVolume` INTEGER NOT NULL,
+                        `snoozeMinutes` INTEGER NOT NULL,
+                        `snoozeMaxCount` INTEGER NOT NULL,
+                        `skipNext` INTEGER NOT NULL,
+                        `linkedHabitId` INTEGER,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `timers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `totalDurationMs` INTEGER NOT NULL,
+                        `remainingMs` INTEGER NOT NULL,
+                        `endAtEpochMs` INTEGER,
+                        `isRunning` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `timer_presets` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `durationSeconds` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `world_cities` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `cityKey` TEXT NOT NULL,
+                        `nameAr` TEXT NOT NULL,
+                        `nameDe` TEXT NOT NULL,
+                        `countryAr` TEXT NOT NULL,
+                        `countryDe` TEXT NOT NULL,
+                        `timeZoneId` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_world_cities_cityKey` ON `world_cities` (`cityKey`)")
+            }
+        }
+
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `timers` ADD COLUMN `soundType` TEXT NOT NULL DEFAULT 'SYSTEM'")
+                db.execSQL("ALTER TABLE `timers` ADD COLUMN `soundUri` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -85,10 +165,11 @@ abstract class AdatyDatabase : RoomDatabase() {
                     AdatyDatabase::class.java,
                     "adaty_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }
         }
     }
 }
+

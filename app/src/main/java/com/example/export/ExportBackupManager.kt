@@ -10,9 +10,12 @@ import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
+import com.example.data.ClockAlarmEntity
 import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
 import com.example.data.DayNoteEntity
+import com.example.data.DisplayScalePreset
+import com.example.data.DisplayScaleResolver
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
@@ -23,7 +26,10 @@ import com.example.data.SleepSchedule
 import com.example.data.SlotEntity
 import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
+import com.example.data.TimerPresetEntity
+import com.example.data.UiVisibilitySettings
 import com.example.data.VoiceNoteEntity
+import com.example.data.WorldCityEntity
 import com.example.localization.stringsFor
 import com.example.stats.StatsEngine
 import com.example.util.DateKey
@@ -61,7 +67,10 @@ object ExportBackupManager {
         val goals: List<GoalEntity>,
         val reminders: List<ReminderEntity>,
         val voiceNotes: List<VoiceNoteEntity>,
-        val freezes: List<StreakFreezeEntity>
+        val freezes: List<StreakFreezeEntity>,
+        val clockAlarms: List<ClockAlarmEntity>,
+        val timerPresets: List<TimerPresetEntity>,
+        val worldCities: List<WorldCityEntity>
     )
 
     private suspend fun readSnapshot(db: AdatyDatabase, settingsStore: SettingsStore): SnapshotData {
@@ -74,7 +83,10 @@ object ExportBackupManager {
             goals = db.goalDao().getAll(),
             reminders = db.reminderDao().getAll(),
             voiceNotes = db.voiceNoteDao().getAll(),
-            freezes = db.streakFreezeDao().getAll()
+            freezes = db.streakFreezeDao().getAll(),
+            clockAlarms = db.clockAlarmDao().getAll(),
+            timerPresets = db.timerPresetDao().getAll(),
+            worldCities = db.worldCityDao().getAll()
         )
     }
 
@@ -264,6 +276,18 @@ object ExportBackupManager {
                 }
             }
         }
+        for (a in snap.clockAlarms) {
+            listOfNotNull(a.soundUri, a.backgroundImageUri).forEach { path ->
+                val f = File(path)
+                if (f.exists() && f.isFile && path.startsWith(context.filesDir.absolutePath)) {
+                    val rel = "alarm_media/${f.name}"
+                    if (path !in mediaMap) {
+                        mediaMap[path] = rel
+                        filesToPack.add(rel to f)
+                    }
+                }
+            }
+        }
 
         val backupJson = buildFullBackupJson(snap, mediaMap)
 
@@ -341,10 +365,14 @@ object ExportBackupManager {
             throw IllegalArgumentException("Invalid backup file format")
         }
 
-        // Cancel existing alarms before replacing reminders
+        // Cancel existing alarms before replacing reminders & clock alarms
         val oldReminders = db.reminderDao().getAll()
         for (old in oldReminders) {
             AlarmScheduler.cancelReminder(context, old.id)
+        }
+        val oldClockAlarms = db.clockAlarmDao().getAll()
+        for (old in oldClockAlarms) {
+            AlarmScheduler.cancelClockAlarm(context, old.id)
         }
 
         val slots = parseSlots(root.optJSONArray("slots"))
@@ -355,6 +383,9 @@ object ExportBackupManager {
         val reminders = parseReminders(root.optJSONArray("reminders"), restoredFiles)
         val voices = parseVoiceNotes(root.optJSONArray("voiceNotes"), restoredFiles)
         val freezes = parseFreezes(root.optJSONArray("freezes"))
+        val clockAlarms = parseClockAlarms(root.optJSONArray("clockAlarms"), restoredFiles)
+        val timerPresets = parseTimerPresets(root.optJSONArray("timerPresets"))
+        val worldCities = parseWorldCities(root.optJSONArray("worldCities"))
         val settings = parseSettings(root.optJSONObject("settings"))
 
         // Replace Room data atomically in foreign-key-safe order
@@ -367,6 +398,9 @@ object ExportBackupManager {
             db.goalDao().deleteAll()
             db.habitDao().deleteAll()
             db.slotDao().deleteAll()
+            db.clockAlarmDao().deleteAll()
+            db.timerPresetDao().deleteAll()
+            db.worldCityDao().deleteAll()
 
             if (slots.isNotEmpty()) db.slotDao().insertAll(slots)
             if (habits.isNotEmpty()) db.habitDao().insertAll(habits)
@@ -376,12 +410,15 @@ object ExportBackupManager {
             if (reminders.isNotEmpty()) db.reminderDao().insertAll(reminders)
             if (voices.isNotEmpty()) db.voiceNoteDao().insertAll(voices)
             if (freezes.isNotEmpty()) db.streakFreezeDao().insertAll(freezes)
+            if (clockAlarms.isNotEmpty()) db.clockAlarmDao().insertAll(clockAlarms)
+            if (timerPresets.isNotEmpty()) db.timerPresetDao().insertAll(timerPresets)
+            if (worldCities.isNotEmpty()) db.worldCityDao().insertAll(worldCities)
         }
 
-        // Ensure at least default slots exist if backup was empty
-        if (slots.isEmpty()) {
-            AdatyRepository(context, db, settingsStore).ensureDefaultSlots()
-        }
+        // Ensure at least default slots & timer presets exist if backup was empty or older
+        val repo = AdatyRepository(context, db, settingsStore)
+        if (slots.isEmpty()) repo.ensureDefaultSlots()
+        if (timerPresets.isEmpty()) repo.ensureDefaultTimerPresets()
 
         settingsStore.restoreAllSettings(settings)
         AlarmScheduler.rescheduleAllEnabled(context)
@@ -576,6 +613,9 @@ object ExportBackupManager {
         put("reminders", remindersToJson(snap.reminders, mediaMap))
         put("voiceNotes", voicesToJson(snap.voiceNotes, mediaMap))
         put("freezes", freezesToJson(snap.freezes))
+        put("clockAlarms", clockAlarmsToJson(snap.clockAlarms, mediaMap))
+        put("timerPresets", timerPresetsToJson(snap.timerPresets))
+        put("worldCities", worldCitiesToJson(snap.worldCities))
     }
 
     private fun settingsToJson(s: AppSettings): JSONObject = JSONObject().apply {
@@ -589,6 +629,21 @@ object ExportBackupManager {
         put("freezeMode", s.freezeMode.name)
         put("nightlySummaryEnabled", s.nightlySummaryEnabled)
         put("nightlySummaryMinutes", s.nightlySummaryMinutes)
+        put("displayScalePreset", s.displayScalePreset.name)
+        put("customUiScale", s.customUiScale.toDouble())
+        put("customFontScale", s.customFontScale.toDouble())
+        put("visibility", JSONObject().apply {
+            put("showTopTimelineBar", s.visibility.showTopTimelineBar)
+            put("showDayHeroCard", s.visibility.showDayHeroCard)
+            put("showMascotCard", s.visibility.showMascotCard)
+            put("showStreaksAndFreezes", s.visibility.showStreaksAndFreezes)
+            put("showGoalsSection", s.visibility.showGoalsSection)
+            put("showDayNoteCard", s.visibility.showDayNoteCard)
+            put("showVoiceNotesSection", s.visibility.showVoiceNotesSection)
+            put("showBottomMicButton", s.visibility.showBottomMicButton)
+            put("showMonthQuickStrip", s.visibility.showMonthQuickStrip)
+            put("showFloatingAddButton", s.visibility.showFloatingAddButton)
+        })
         val perDayObj = JSONObject()
         s.perDaySleep.forEach { (day, sched) ->
             perDayObj.put(day.toString(), JSONObject().apply {
@@ -611,6 +666,19 @@ object ExportBackupManager {
                 wakeMinutes = dObj?.optInt("wake", defaultWake) ?: defaultWake
             )
         }
+        val visObj = obj.optJSONObject("visibility")
+        val visibility = UiVisibilitySettings(
+            showTopTimelineBar = visObj?.optBoolean("showTopTimelineBar", true) ?: true,
+            showDayHeroCard = visObj?.optBoolean("showDayHeroCard", true) ?: true,
+            showMascotCard = visObj?.optBoolean("showMascotCard", true) ?: true,
+            showStreaksAndFreezes = visObj?.optBoolean("showStreaksAndFreezes", true) ?: true,
+            showGoalsSection = visObj?.optBoolean("showGoalsSection", true) ?: true,
+            showDayNoteCard = visObj?.optBoolean("showDayNoteCard", true) ?: true,
+            showVoiceNotesSection = visObj?.optBoolean("showVoiceNotesSection", true) ?: true,
+            showBottomMicButton = visObj?.optBoolean("showBottomMicButton", true) ?: true,
+            showMonthQuickStrip = visObj?.optBoolean("showMonthQuickStrip", true) ?: true,
+            showFloatingAddButton = visObj?.optBoolean("showFloatingAddButton", true) ?: true
+        )
         return AppSettings(
             language = AppLanguage.fromCode(obj.optString("language", "ar")),
             themeMode = runCatching { ThemeMode.valueOf(obj.optString("themeMode")) }.getOrDefault(ThemeMode.SYSTEM),
@@ -623,7 +691,13 @@ object ExportBackupManager {
             freezeMode = runCatching { FreezeMode.valueOf(obj.optString("freezeMode")) }.getOrDefault(FreezeMode.HYBRID),
             nightlySummaryEnabled = obj.optBoolean("nightlySummaryEnabled", true),
             nightlySummaryMinutes = obj.optInt("nightlySummaryMinutes", 21 * 60 + 30),
-            onboardingCompleted = true
+            onboardingCompleted = true,
+            displayScalePreset = runCatching {
+                DisplayScalePreset.valueOf(obj.optString("displayScalePreset"))
+            }.getOrDefault(DisplayScalePreset.AUTO),
+            customUiScale = DisplayScaleResolver.clampUiScale(obj.optDouble("customUiScale", 1.0).toFloat()),
+            customFontScale = DisplayScaleResolver.clampFontScale(obj.optDouble("customFontScale", 1.0).toFloat()),
+            visibility = visibility
         )
     }
 
@@ -866,6 +940,112 @@ object ExportBackupManager {
                 date = o.getString("date"),
                 habitId = o.getLong("habitId"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            )
+        }
+    }
+
+    private fun clockAlarmsToJson(list: List<ClockAlarmEntity>, mediaMap: Map<String, String>) = JSONArray().apply {
+        list.forEach { a ->
+            put(JSONObject().apply {
+                put("id", a.id)
+                put("timeMinutes", a.timeMinutes)
+                put("daysOfWeekMask", a.daysOfWeekMask)
+                put("enabled", a.enabled)
+                put("label", a.label)
+                put("emoji", a.emoji)
+                put("soundType", a.soundType)
+                a.soundUri?.let { put("soundUri", mediaMap[it] ?: it) }
+                a.backgroundImageUri?.let { put("backgroundImageUri", mediaMap[it] ?: it) }
+                put("vibrate", a.vibrate)
+                put("gradualVolume", a.gradualVolume)
+                put("snoozeMinutes", a.snoozeMinutes)
+                put("snoozeMaxCount", a.snoozeMaxCount)
+                put("skipNext", a.skipNext)
+                if (a.linkedHabitId != null) put("linkedHabitId", a.linkedHabitId)
+                put("createdAt", a.createdAt)
+            })
+        }
+    }
+
+    private fun parseClockAlarms(arr: JSONArray?, restoredFiles: Map<String, String>): List<ClockAlarmEntity> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val rawSound = if (o.has("soundUri") && !o.isNull("soundUri")) o.getString("soundUri") else null
+            val rawBg = if (o.has("backgroundImageUri") && !o.isNull("backgroundImageUri")) o.getString("backgroundImageUri") else null
+            ClockAlarmEntity(
+                id = o.getLong("id"),
+                timeMinutes = o.getInt("timeMinutes"),
+                daysOfWeekMask = o.optInt("daysOfWeekMask", 0),
+                enabled = o.optBoolean("enabled", true),
+                label = o.optString("label", ""),
+                emoji = o.optString("emoji", "⏰"),
+                soundType = o.optString("soundType", "SYSTEM"),
+                soundUri = rawSound?.let { restoredFiles[it] ?: it },
+                backgroundImageUri = rawBg?.let { restoredFiles[it] ?: it },
+                vibrate = o.optBoolean("vibrate", true),
+                gradualVolume = o.optBoolean("gradualVolume", false),
+                snoozeMinutes = o.optInt("snoozeMinutes", 10),
+                snoozeMaxCount = o.optInt("snoozeMaxCount", 3),
+                skipNext = o.optBoolean("skipNext", false),
+                linkedHabitId = if (o.has("linkedHabitId") && !o.isNull("linkedHabitId")) o.getLong("linkedHabitId") else null,
+                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            )
+        }
+    }
+
+    private fun timerPresetsToJson(list: List<TimerPresetEntity>) = JSONArray().apply {
+        list.forEach { p ->
+            put(JSONObject().apply {
+                put("id", p.id)
+                put("label", p.label)
+                put("durationSeconds", p.durationSeconds)
+                put("sortOrder", p.sortOrder)
+            })
+        }
+    }
+
+    private fun parseTimerPresets(arr: JSONArray?): List<TimerPresetEntity> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            TimerPresetEntity(
+                id = o.getLong("id"),
+                label = o.optString("label", ""),
+                durationSeconds = o.optLong("durationSeconds", 300L),
+                sortOrder = o.optInt("sortOrder", i)
+            )
+        }
+    }
+
+    private fun worldCitiesToJson(list: List<WorldCityEntity>) = JSONArray().apply {
+        list.forEach { c ->
+            put(JSONObject().apply {
+                put("id", c.id)
+                put("cityKey", c.cityKey)
+                put("nameAr", c.nameAr)
+                put("nameDe", c.nameDe)
+                put("countryAr", c.countryAr)
+                put("countryDe", c.countryDe)
+                put("timeZoneId", c.timeZoneId)
+                put("sortOrder", c.sortOrder)
+            })
+        }
+    }
+
+    private fun parseWorldCities(arr: JSONArray?): List<WorldCityEntity> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            WorldCityEntity(
+                id = o.getLong("id"),
+                cityKey = o.getString("cityKey"),
+                nameAr = o.optString("nameAr", ""),
+                nameDe = o.optString("nameDe", ""),
+                countryAr = o.optString("countryAr", ""),
+                countryDe = o.optString("countryDe", ""),
+                timeZoneId = o.getString("timeZoneId"),
+                sortOrder = o.optInt("sortOrder", i)
             )
         }
     }

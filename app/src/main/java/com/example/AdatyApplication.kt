@@ -33,6 +33,7 @@ class AdatyApplication : Application() {
 
         appScope.launch {
             repository.ensureDefaultSlots()
+            repository.ensureDefaultTimerPresets()
             repository.applyAutoFreezesIfNeeded()
             AlarmScheduler.rescheduleAllEnabled(this@AdatyApplication)
             val settings = runCatching {

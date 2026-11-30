@@ -31,6 +31,117 @@ enum class AlarmSoundType { SYSTEM, FILE, RECORDING }
 
 enum class FreezeMode { HYBRID, MONTHLY_LIMIT, MANUAL_ONLY }
 
+enum class DisplayScalePreset {
+    AUTO,
+    COMPACT,
+    COMFORTABLE,
+    LARGE,
+    LOW_VISION,
+    CUSTOM
+}
+
+enum class ScreenSizeTier {
+    NARROW_PHONE,
+    STANDARD_PHONE,
+    LARGE_PHONE,
+    TABLET
+}
+
+enum class ClockFaceStyle {
+    DIGITAL_MODERN,
+    ANALOG_CLASSIC,
+    MINIMAL_CLEAN,
+    NEON_NIGHT
+}
+
+data class UiVisibilitySettings(
+    val showTopTimelineBar: Boolean = true,
+    val showDayHeroCard: Boolean = false,
+    val showMascotCard: Boolean = false,
+    val showStreaksAndFreezes: Boolean = false,
+    val showGoalsSection: Boolean = true,
+    val showDayNoteCard: Boolean = true,
+    val showVoiceNotesSection: Boolean = true,
+    val showBottomMicButton: Boolean = true,
+    val showMonthQuickStrip: Boolean = true,
+    val showFloatingAddButton: Boolean = true
+) {
+    val allVisible: Boolean
+        get() = showTopTimelineBar &&
+            showDayHeroCard &&
+            showMascotCard &&
+            showStreaksAndFreezes &&
+            showGoalsSection &&
+            showDayNoteCard &&
+            showVoiceNotesSection &&
+            showBottomMicButton &&
+            showMonthQuickStrip &&
+            showFloatingAddButton
+}
+
+data class ResolvedDisplayScale(
+    val uiScale: Float,
+    val fontScale: Float,
+    val screenTier: ScreenSizeTier,
+    val autoUiScale: Float,
+    val autoFontScale: Float
+)
+
+object DisplayScaleResolver {
+    const val MIN_UI_SCALE = 0.80f
+    const val MAX_UI_SCALE = 1.30f
+    const val MIN_FONT_SCALE = 0.80f
+    const val MAX_FONT_SCALE = 1.55f
+
+    fun clampUiScale(value: Float): Float =
+        value.coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)
+
+    fun clampFontScale(value: Float): Float =
+        value.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
+
+    fun detectScreenTier(screenWidthDp: Float): ScreenSizeTier = when {
+        screenWidthDp < 360f -> ScreenSizeTier.NARROW_PHONE
+        screenWidthDp < 420f -> ScreenSizeTier.STANDARD_PHONE
+        screenWidthDp < 600f -> ScreenSizeTier.LARGE_PHONE
+        else -> ScreenSizeTier.TABLET
+    }
+
+    fun autoScalesForWidth(screenWidthDp: Float): Pair<Float, Float> =
+        when (detectScreenTier(screenWidthDp)) {
+            ScreenSizeTier.NARROW_PHONE -> 0.92f to 0.95f
+            ScreenSizeTier.STANDARD_PHONE -> 1.00f to 1.00f
+            ScreenSizeTier.LARGE_PHONE -> 1.05f to 1.04f
+            ScreenSizeTier.TABLET -> 1.12f to 1.10f
+        }
+
+    fun presetScales(preset: DisplayScalePreset, screenWidthDp: Float): Pair<Float, Float> =
+        when (preset) {
+            DisplayScalePreset.AUTO -> autoScalesForWidth(screenWidthDp)
+            DisplayScalePreset.COMPACT -> 0.88f to 0.92f
+            DisplayScalePreset.COMFORTABLE -> 1.00f to 1.05f
+            DisplayScalePreset.LARGE -> 1.12f to 1.22f
+            DisplayScalePreset.LOW_VISION -> 1.20f to 1.40f
+            DisplayScalePreset.CUSTOM -> autoScalesForWidth(screenWidthDp)
+        }
+
+    fun resolve(screenWidthDp: Float, settings: AppSettings): ResolvedDisplayScale {
+        val tier = detectScreenTier(screenWidthDp)
+        val (autoUi, autoFont) = autoScalesForWidth(screenWidthDp)
+        val (rawUi, rawFont) = when (settings.displayScalePreset) {
+            DisplayScalePreset.AUTO -> autoUi to autoFont
+            DisplayScalePreset.CUSTOM -> settings.customUiScale to settings.customFontScale
+            else -> presetScales(settings.displayScalePreset, screenWidthDp)
+        }
+        return ResolvedDisplayScale(
+            uiScale = clampUiScale(rawUi),
+            fontScale = clampFontScale(rawFont),
+            screenTier = tier,
+            autoUiScale = autoUi,
+            autoFontScale = autoFont
+        )
+    }
+}
+
 @Entity(tableName = "slots")
 data class SlotEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -60,27 +171,50 @@ data class HabitEntity(
     val startDate: String, // YYYY-MM-DD
     val endDate: String? = null // YYYY-MM-DD (used for DAY_ONLY or ALL_MONTH)
 ) {
-    fun habitTypeEnum(): HabitType =
-        runCatching { HabitType.valueOf(type) }.getOrDefault(HabitType.CHECK)
+    @delegate:Transient
+    private val cachedHabitType: HabitType by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when (type) {
+            "NUMBER" -> HabitType.NUMBER
+            else -> HabitType.CHECK
+        }
+    }
 
-    fun habitScopeEnum(): HabitScope =
-        runCatching { HabitScope.valueOf(scope) }.getOrDefault(HabitScope.FROM_DATE)
+    @delegate:Transient
+    private val cachedHabitScope: HabitScope by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when (scope) {
+            "DAY_ONLY" -> HabitScope.DAY_ONLY
+            "ALL_MONTH" -> HabitScope.ALL_MONTH
+            else -> HabitScope.FROM_DATE
+        }
+    }
 
-    fun parsedPresets(): List<Double> =
+    @delegate:Transient
+    private val cachedMonthPrefix: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        startDate.take(7)
+    }
+
+    @delegate:Transient
+    private val cachedPresets: List<Double> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         numberPresetsCsv.split(",")
             .mapNotNull { it.trim().toDoubleOrNull() }
             .filter { it > 0 }
             .distinct()
             .ifEmpty { listOf(5.0, 10.0, 15.0, 20.0, 30.0) }
+    }
+
+    fun habitTypeEnum(): HabitType = cachedHabitType
+
+    fun habitScopeEnum(): HabitScope = cachedHabitScope
+
+    fun parsedPresets(): List<Double> = cachedPresets
 
     fun appliesToDate(dateIso: String): Boolean {
         if (!active) return false
-        return when (habitScopeEnum()) {
+        return when (cachedHabitScope) {
             HabitScope.DAY_ONLY -> dateIso == startDate
             HabitScope.FROM_DATE -> dateIso >= startDate && (endDate == null || dateIso <= endDate)
             HabitScope.ALL_MONTH -> {
-                val monthPrefix = startDate.take(7)
-                dateIso.startsWith(monthPrefix) &&
+                dateIso.startsWith(cachedMonthPrefix) &&
                     (endDate == null || dateIso <= endDate)
             }
         }
@@ -132,8 +266,19 @@ data class GoalEntity(
     val category: String? = null, // Optional project/area tag (e.g. Health, Work, Finance)
     val targetDate: String? = null // Optional deadline YYYY-MM-DD
 ) {
-    fun goalScopeEnum(): GoalScope =
-        runCatching { GoalScope.valueOf(scope) }.getOrDefault(GoalScope.DAY)
+    @delegate:Transient
+    private val cachedGoalScope: GoalScope by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when (scope) {
+            "MONTH" -> GoalScope.MONTH
+            "WEEK" -> GoalScope.WEEK
+            "QUARTER" -> GoalScope.QUARTER
+            "YEAR" -> GoalScope.YEAR
+            "CUSTOM" -> GoalScope.CUSTOM
+            else -> GoalScope.DAY
+        }
+    }
+
+    fun goalScopeEnum(): GoalScope = cachedGoalScope
 }
 
 @Entity(
@@ -221,7 +366,12 @@ data class AppSettings(
     val freezeMode: FreezeMode = FreezeMode.HYBRID,
     val nightlySummaryEnabled: Boolean = true,
     val nightlySummaryMinutes: Int = 21 * 60 + 30, // 21:30
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val displayScalePreset: DisplayScalePreset = DisplayScalePreset.AUTO,
+    val customUiScale: Float = 1.0f,
+    val customFontScale: Float = 1.0f,
+    val clockFaceStyle: ClockFaceStyle = ClockFaceStyle.DIGITAL_MODERN,
+    val visibility: UiVisibilitySettings = UiVisibilitySettings()
 ) {
     fun resolvedStartIsoDay(): Int = when (firstDayMode) {
         FirstDayMode.AUTO -> if (language == AppLanguage.AR) 6 else 1

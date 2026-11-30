@@ -26,6 +26,8 @@ import com.example.R
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
 import com.example.data.AlarmSoundType
+import com.example.data.AppLanguage
+import com.example.data.ClockAlertKind
 import com.example.data.SettingsStore
 import com.example.localization.stringsFor
 import kotlinx.coroutines.CoroutineScope
@@ -44,16 +46,37 @@ class AlarmRingingService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val autoStopHandler = Handler(Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val autoStopRunnable = Runnable { stopAlarmAndSelf() }
+    private var volumeRampStep = 0
+    private val volumeRampRunnable = object : Runnable {
+        override fun run() {
+            val mp = mediaPlayer ?: return
+            volumeRampStep++
+            val progress = (volumeRampStep / 20f).coerceIn(0f, 1f)
+            val vol = 0.15f + 0.85f * progress
+            runCatching { mp.setVolume(vol, vol) }
+            if (volumeRampStep < 20) {
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
+    private var currentAlertKind: ClockAlertKind = ClockAlertKind.HABIT_REMINDER
     private var currentReminderId: Long = -1L
+    private var currentClockAlarmId: Long = -1L
+    private var currentTimerId: Long = -1L
     private var currentHabitId: Long = -1L
     private var currentHabitName: String = ""
+    private var currentEmoji: String = "⏰"
     private var currentSoundType: String = AlarmSoundType.SYSTEM.name
     private var currentSoundUri: String? = null
     private var currentBgImageUri: String? = null
+    private var currentVibrate: Boolean = true
+    private var currentGradualVolume: Boolean = false
     private var currentSnoozeMinutes: Int = 10
+    private var currentSnoozeMaxCount: Int = 0
+    private var currentSnoozeUsedCount: Int = 0
     private var currentIsTest: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -61,6 +84,7 @@ class AlarmRingingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DISMISS -> {
+                sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
                 stopAlarmAndSelf()
                 return START_NOT_STICKY
             }
@@ -86,25 +110,85 @@ class AlarmRingingService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE -> {
+                val kind = ClockAlertKind.fromName(
+                    intent.getStringExtra(AlarmScheduler.EXTRA_ALERT_KIND) ?: currentAlertKind.name
+                )
                 val rId = intent.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+                val cId = intent.getLongExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
                 val hId = intent.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
                 val hName = intent.getStringExtra(AlarmScheduler.EXTRA_HABIT_NAME) ?: currentHabitName
+                val emoji = intent.getStringExtra(AlarmScheduler.EXTRA_EMOJI) ?: currentEmoji
                 val sType = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND_TYPE) ?: currentSoundType
                 val sUri = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND_URI) ?: currentSoundUri
                 val bgUri = intent.getStringExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI) ?: currentBgImageUri
+                val vib = intent.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, currentVibrate)
+                val grad = intent.getBooleanExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, currentGradualVolume)
                 val snooze = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, currentSnoozeMinutes)
-                AlarmScheduler.scheduleSnooze(
-                    context = applicationContext,
-                    reminderId = rId,
-                    habitId = hId,
-                    habitName = hName,
-                    soundType = sType,
-                    soundUri = sUri,
-                    bgImageUri = bgUri,
-                    snoozeMinutes = snooze
-                )
+                val maxCnt = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, currentSnoozeMaxCount)
+                val usedCnt = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, currentSnoozeUsedCount)
+
+                if (kind == ClockAlertKind.CLOCK_ALARM) {
+                    if (maxCnt == 0 || usedCnt < maxCnt) {
+                        AlarmScheduler.scheduleClockAlarmSnooze(
+                            context = applicationContext,
+                            clockAlarmId = cId,
+                            linkedHabitId = hId,
+                            label = hName,
+                            emoji = emoji,
+                            soundType = sType,
+                            soundUri = sUri,
+                            bgImageUri = bgUri,
+                            vibrate = vib,
+                            gradualVolume = grad,
+                            snoozeMinutes = snooze,
+                            snoozeMaxCount = maxCnt,
+                            snoozeUsedCount = usedCnt + 1
+                        )
+                    }
+                } else {
+                    AlarmScheduler.scheduleSnooze(
+                        context = applicationContext,
+                        reminderId = rId,
+                        habitId = hId,
+                        habitName = hName,
+                        soundType = sType,
+                        soundUri = sUri,
+                        bgImageUri = bgUri,
+                        snoozeMinutes = snooze
+                    )
+                }
                 sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
                 stopAlarmAndSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TIMER_PLUS_ONE -> {
+                val tId = intent.getLongExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+                stopPlaybackOnly()
+                sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
+                if (tId > 0L) {
+                    serviceScope.launch {
+                        runCatching {
+                            val db = AdatyDatabase.getInstance(applicationContext)
+                            val timer = db.timerDao().getById(tId)
+                            if (timer != null) {
+                                val endAt = System.currentTimeMillis() + 60_000L
+                                val updated = timer.copy(
+                                    totalDurationMs = maxOf(timer.totalDurationMs, 60_000L),
+                                    remainingMs = 60_000L,
+                                    endAtEpochMs = endAt,
+                                    isRunning = true
+                                )
+                                db.timerDao().update(updated)
+                                AlarmScheduler.scheduleTimer(applicationContext, updated)
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            stopAlarmAndSelf()
+                        }
+                    }
+                } else {
+                    stopAlarmAndSelf()
+                }
                 return START_NOT_STICKY
             }
             else -> {
@@ -117,13 +201,23 @@ class AlarmRingingService : Service() {
     private fun startRinging(intent: Intent?) {
         stopPlaybackOnly()
 
+        currentAlertKind = ClockAlertKind.fromName(intent?.getStringExtra(AlarmScheduler.EXTRA_ALERT_KIND))
         currentReminderId = intent?.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, -1L) ?: -1L
+        currentClockAlarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, -1L) ?: -1L
+        currentTimerId = intent?.getLongExtra(AlarmScheduler.EXTRA_TIMER_ID, -1L) ?: -1L
         currentHabitId = intent?.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, -1L) ?: -1L
         currentHabitName = intent?.getStringExtra(AlarmScheduler.EXTRA_HABIT_NAME).orEmpty()
+        currentEmoji = intent?.getStringExtra(AlarmScheduler.EXTRA_EMOJI).orEmpty().ifBlank {
+            if (currentAlertKind == ClockAlertKind.TIMER) "⏳" else "⏰"
+        }
         currentSoundType = intent?.getStringExtra(AlarmScheduler.EXTRA_SOUND_TYPE) ?: AlarmSoundType.SYSTEM.name
         currentSoundUri = intent?.getStringExtra(AlarmScheduler.EXTRA_SOUND_URI)
         currentBgImageUri = intent?.getStringExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI)
+        currentVibrate = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, true) ?: true
+        currentGradualVolume = intent?.getBooleanExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, false) ?: false
         currentSnoozeMinutes = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, 10) ?: 10
+        currentSnoozeMaxCount = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, 0) ?: 0
+        currentSnoozeUsedCount = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0) ?: 0
         currentIsTest = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false
 
         acquireWakeLock()
@@ -138,14 +232,12 @@ class AlarmRingingService : Service() {
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
         } catch (_: Exception) {
-            // Fallback: post notification directly if foreground promotion is restricted
             runCatching {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(NOTIFICATION_ID, notification)
             }
         }
 
-        // Launch full-screen AlarmActivity immediately as well (works smoothly alongside fullScreenIntent)
         try {
             val activityIntent = buildAlarmActivityIntent()
             startActivity(activityIntent)
@@ -153,12 +245,13 @@ class AlarmRingingService : Service() {
             // Rely on full-screen notification intent if background launch is restricted
         }
 
-        startSound(currentSoundType, currentSoundUri)
-        startVibration()
+        startSound(currentSoundType, currentSoundUri, currentGradualVolume)
+        if (currentVibrate) {
+            startVibration()
+        }
 
-        // Safety auto-silence after 5 minutes to protect battery
-        autoStopHandler.removeCallbacks(autoStopRunnable)
-        autoStopHandler.postDelayed(autoStopRunnable, 5 * 60_000L)
+        mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.postDelayed(autoStopRunnable, 5 * 60_000L)
     }
 
     private fun buildAlarmActivityIntent(): Intent =
@@ -166,13 +259,21 @@ class AlarmRingingService : Service() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(AlarmScheduler.EXTRA_ALERT_KIND, currentAlertKind.name)
             putExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+            putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
+            putExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
             putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
             putExtra(AlarmScheduler.EXTRA_HABIT_NAME, currentHabitName)
+            putExtra(AlarmScheduler.EXTRA_EMOJI, currentEmoji)
             putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, currentSoundType)
             putExtra(AlarmScheduler.EXTRA_SOUND_URI, currentSoundUri)
             putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, currentBgImageUri)
+            putExtra(AlarmScheduler.EXTRA_VIBRATE, currentVibrate)
+            putExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, currentGradualVolume)
             putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, currentSnoozeMinutes)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, currentSnoozeMaxCount)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, currentSnoozeUsedCount)
             putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
         }
 
@@ -180,42 +281,23 @@ class AlarmRingingService : Service() {
         val strings = runBlocking(Dispatchers.IO) {
             val lang = withTimeoutOrNull(600L) {
                 runCatching { SettingsStore(applicationContext).settingsFlow.first().language }.getOrNull()
-            } ?: com.example.data.AppLanguage.AR
+            } ?: AppLanguage.AR
             stringsFor(lang)
         }
-        val title = currentHabitName.ifBlank { strings.alarmTitleFallback }
+        val title = when (currentAlertKind) {
+            ClockAlertKind.TIMER -> currentHabitName.ifBlank { strings.clockTimerFinishedTitle }
+            ClockAlertKind.CLOCK_ALARM -> currentHabitName.ifBlank { strings.clockTabAlarms }
+            ClockAlertKind.HABIT_REMINDER -> currentHabitName.ifBlank { strings.alarmTitleFallback }
+        }
+        val subtitle = when (currentAlertKind) {
+            ClockAlertKind.TIMER -> strings.clockTabTimer
+            else -> strings.alarmRingingSubtitle
+        }
 
         val fullScreenPi = PendingIntent.getActivity(
             this,
             101,
             buildAlarmActivityIntent(),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val donePi = PendingIntent.getService(
-            this,
-            102,
-            Intent(this, AlarmRingingService::class.java).apply {
-                action = ACTION_DONE
-                putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
-                putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val snoozePi = PendingIntent.getService(
-            this,
-            103,
-            Intent(this, AlarmRingingService::class.java).apply {
-                action = ACTION_SNOOZE
-                putExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
-                putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
-                putExtra(AlarmScheduler.EXTRA_HABIT_NAME, currentHabitName)
-                putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, currentSoundType)
-                putExtra(AlarmScheduler.EXTRA_SOUND_URI, currentSoundUri)
-                putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, currentBgImageUri)
-                putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, currentSnoozeMinutes)
-            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -226,10 +308,10 @@ class AlarmRingingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_adaty)
             .setContentTitle(title)
-            .setContentText(strings.alarmRingingSubtitle)
+            .setContentText(subtitle)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -237,13 +319,97 @@ class AlarmRingingService : Service() {
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
-            .addAction(0, strings.alarmActionDone, donePi)
-            .addAction(0, "${strings.alarmActionSnooze} (${currentSnoozeMinutes}${strings.minutesShort})", snoozePi)
-            .addAction(0, strings.alarmActionDismiss, dismissPi)
-            .build()
+
+        when (currentAlertKind) {
+            ClockAlertKind.TIMER -> {
+                val plusOnePi = PendingIntent.getService(
+                    this,
+                    105,
+                    Intent(this, AlarmRingingService::class.java).apply {
+                        action = ACTION_TIMER_PLUS_ONE
+                        putExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(0, strings.clockTimerPlusOneMin, plusOnePi)
+                builder.addAction(0, strings.alarmActionDismiss, dismissPi)
+            }
+
+            ClockAlertKind.CLOCK_ALARM -> {
+                if (currentHabitId > 0L) {
+                    val donePi = PendingIntent.getService(
+                        this,
+                        102,
+                        Intent(this, AlarmRingingService::class.java).apply {
+                            action = ACTION_DONE
+                            putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
+                            putExtra(AlarmScheduler.EXTRA_IS_TEST, false)
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    builder.addAction(0, strings.alarmActionDone, donePi)
+                }
+                val canSnooze = currentSnoozeMaxCount == 0 || currentSnoozeUsedCount < currentSnoozeMaxCount
+                if (canSnooze) {
+                    val snoozePi = buildSnoozePendingIntent()
+                    builder.addAction(
+                        0,
+                        "${strings.alarmActionSnooze} (${currentSnoozeMinutes}${strings.minutesShort})",
+                        snoozePi
+                    )
+                }
+                builder.addAction(0, strings.alarmActionDismiss, dismissPi)
+            }
+
+            ClockAlertKind.HABIT_REMINDER -> {
+                val donePi = PendingIntent.getService(
+                    this,
+                    102,
+                    Intent(this, AlarmRingingService::class.java).apply {
+                        action = ACTION_DONE
+                        putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
+                        putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val snoozePi = buildSnoozePendingIntent()
+                builder.addAction(0, strings.alarmActionDone, donePi)
+                builder.addAction(
+                    0,
+                    "${strings.alarmActionSnooze} (${currentSnoozeMinutes}${strings.minutesShort})",
+                    snoozePi
+                )
+                builder.addAction(0, strings.alarmActionDismiss, dismissPi)
+            }
+        }
+
+        return builder.build()
     }
 
-    private fun startSound(soundType: String, soundUriStr: String?) {
+    private fun buildSnoozePendingIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        103,
+        Intent(this, AlarmRingingService::class.java).apply {
+            action = ACTION_SNOOZE
+            putExtra(AlarmScheduler.EXTRA_ALERT_KIND, currentAlertKind.name)
+            putExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+            putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
+            putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
+            putExtra(AlarmScheduler.EXTRA_HABIT_NAME, currentHabitName)
+            putExtra(AlarmScheduler.EXTRA_EMOJI, currentEmoji)
+            putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, currentSoundType)
+            putExtra(AlarmScheduler.EXTRA_SOUND_URI, currentSoundUri)
+            putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, currentBgImageUri)
+            putExtra(AlarmScheduler.EXTRA_VIBRATE, currentVibrate)
+            putExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, currentGradualVolume)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, currentSnoozeMinutes)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, currentSnoozeMaxCount)
+            putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, currentSnoozeUsedCount)
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun startSound(soundType: String, soundUriStr: String?, gradualVolume: Boolean) {
         val alarmAttrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -275,9 +441,17 @@ class AlarmRingingService : Service() {
                     setDataSource(applicationContext, uri)
                     isLooping = true
                     prepare()
+                    if (gradualVolume) {
+                        setVolume(0.15f, 0.15f)
+                    }
                     start()
                 }
                 mediaPlayer = mp
+                if (gradualVolume) {
+                    volumeRampStep = 0
+                    mainHandler.removeCallbacks(volumeRampRunnable)
+                    mainHandler.postDelayed(volumeRampRunnable, 1000L)
+                }
                 true
             } catch (_: Exception) {
                 false
@@ -329,8 +503,8 @@ class AlarmRingingService : Service() {
                     "Adaty Alarms",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Habit alarm notifications"
-                    setSound(null, null) // Sound handled directly by MediaPlayer on USAGE_ALARM
+                    description = "Habit, clock alarm, and timer notifications"
+                    setSound(null, null)
                     enableVibration(false)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     setBypassDnd(true)
@@ -341,7 +515,8 @@ class AlarmRingingService : Service() {
     }
 
     private fun stopPlaybackOnly() {
-        autoStopHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.removeCallbacks(volumeRampRunnable)
         runCatching {
             mediaPlayer?.stop()
             mediaPlayer?.release()
@@ -373,6 +548,7 @@ class AlarmRingingService : Service() {
         const val ACTION_DONE = "com.example.alarm.DONE"
         const val ACTION_SNOOZE = "com.example.alarm.SNOOZE"
         const val ACTION_DISMISS = "com.example.alarm.DISMISS"
+        const val ACTION_TIMER_PLUS_ONE = "com.example.alarm.TIMER_PLUS_ONE"
         const val ACTION_CLOSE_ALARM_UI = "com.example.alarm.CLOSE_UI"
     }
 }

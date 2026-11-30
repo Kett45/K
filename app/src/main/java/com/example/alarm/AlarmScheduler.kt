@@ -6,26 +6,41 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.example.MainActivity
+import com.example.clock.ClockMath
 import com.example.data.AdatyDatabase
 import com.example.data.AlarmSoundType
+import com.example.data.ClockAlarmEntity
+import com.example.data.ClockAlertKind
 import com.example.data.ReminderEntity
+import com.example.data.TimerEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 object AlarmScheduler {
 
+    const val EXTRA_ALERT_KIND = "extra_alert_kind"
     const val EXTRA_REMINDER_ID = "extra_reminder_id"
+    const val EXTRA_CLOCK_ALARM_ID = "extra_clock_alarm_id"
+    const val EXTRA_TIMER_ID = "extra_timer_id"
     const val EXTRA_HABIT_ID = "extra_habit_id"
     const val EXTRA_HABIT_NAME = "extra_habit_name"
+    const val EXTRA_EMOJI = "extra_emoji"
     const val EXTRA_SOUND_TYPE = "extra_sound_type"
     const val EXTRA_SOUND_URI = "extra_sound_uri"
     const val EXTRA_BG_IMAGE_URI = "extra_bg_image_uri"
+    const val EXTRA_VIBRATE = "extra_vibrate"
+    const val EXTRA_GRADUAL_VOLUME = "extra_gradual_volume"
     const val EXTRA_SNOOZE_MINUTES = "extra_snooze_minutes"
+    const val EXTRA_SNOOZE_MAX_COUNT = "extra_snooze_max_count"
+    const val EXTRA_SNOOZE_USED_COUNT = "extra_snooze_used_count"
     const val EXTRA_IS_TEST = "extra_is_test"
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
 
+    private const val CLOCK_ALARM_REQ_OFFSET = 100_000
+    private const val TIMER_REQ_OFFSET = 200_000
     private const val SNOOZE_REQ_OFFSET = 500_000
+    private const val CLOCK_SNOOZE_REQ_OFFSET = 600_000
     private const val TEST_ALARM_REQ_CODE = 999_999
     private const val NIGHTLY_SUMMARY_REQ_CODE = 888_777
 
@@ -38,6 +53,7 @@ object AlarmScheduler {
         }
     }
 
+    // --- Habit Reminders ---
     fun scheduleReminder(
         context: Context,
         reminder: ReminderEntity,
@@ -55,13 +71,18 @@ object AlarmScheduler {
         ) ?: return
 
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
+            putExtra(EXTRA_ALERT_KIND, ClockAlertKind.HABIT_REMINDER.name)
             putExtra(EXTRA_REMINDER_ID, reminder.id)
             putExtra(EXTRA_HABIT_ID, reminder.habitId)
             putExtra(EXTRA_HABIT_NAME, habitName)
             putExtra(EXTRA_SOUND_TYPE, reminder.soundType)
             putExtra(EXTRA_SOUND_URI, reminder.soundUri)
             putExtra(EXTRA_BG_IMAGE_URI, reminder.backgroundImageUri)
+            putExtra(EXTRA_VIBRATE, true)
+            putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, reminder.snoozeMinutes)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, 0)
+            putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, false)
         }
@@ -88,13 +109,18 @@ object AlarmScheduler {
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
+            putExtra(EXTRA_ALERT_KIND, ClockAlertKind.HABIT_REMINDER.name)
             putExtra(EXTRA_REMINDER_ID, reminderId)
             putExtra(EXTRA_HABIT_ID, habitId)
             putExtra(EXTRA_HABIT_NAME, habitName)
             putExtra(EXTRA_SOUND_TYPE, soundType)
             putExtra(EXTRA_SOUND_URI, soundUri)
             putExtra(EXTRA_BG_IMAGE_URI, bgImageUri)
+            putExtra(EXTRA_VIBRATE, true)
+            putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, snoozeMinutes)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, 0)
+            putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, true)
         }
@@ -107,13 +133,148 @@ object AlarmScheduler {
         scheduleExactOrFallback(context, triggerAt, pendingIntent)
     }
 
+    fun cancelReminder(context: Context, reminderId: Long) {
+        cancelBroadcast(context, reminderId.toInt())
+        cancelBroadcast(context, SNOOZE_REQ_OFFSET + reminderId.toInt())
+    }
+
+    // --- Standalone Clock Alarms ---
+    fun scheduleClockAlarm(
+        context: Context,
+        alarm: ClockAlarmEntity,
+        minAdvanceMillis: Long = 1500L
+    ) {
+        if (!alarm.enabled) {
+            cancelClockAlarm(context, alarm.id)
+            return
+        }
+        val triggerAtMillis = ClockMath.computeNextClockAlarmTriggerMillis(
+            alarm = alarm,
+            nowMillis = System.currentTimeMillis(),
+            minAdvanceMillis = minAdvanceMillis
+        ) ?: return
+
+        val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
+            putExtra(EXTRA_ALERT_KIND, ClockAlertKind.CLOCK_ALARM.name)
+            putExtra(EXTRA_CLOCK_ALARM_ID, alarm.id)
+            putExtra(EXTRA_HABIT_ID, alarm.linkedHabitId ?: -1L)
+            putExtra(EXTRA_HABIT_NAME, alarm.label)
+            putExtra(EXTRA_EMOJI, alarm.emoji)
+            putExtra(EXTRA_SOUND_TYPE, alarm.soundType)
+            putExtra(EXTRA_SOUND_URI, alarm.soundUri)
+            putExtra(EXTRA_BG_IMAGE_URI, alarm.backgroundImageUri)
+            putExtra(EXTRA_VIBRATE, alarm.vibrate)
+            putExtra(EXTRA_GRADUAL_VOLUME, alarm.gradualVolume)
+            putExtra(EXTRA_SNOOZE_MINUTES, alarm.snoozeMinutes)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, alarm.snoozeMaxCount)
+            putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
+            putExtra(EXTRA_IS_TEST, false)
+            putExtra(EXTRA_IS_SNOOZE, false)
+        }
+
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            CLOCK_ALARM_REQ_OFFSET + alarm.id.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        scheduleExactOrFallback(context, triggerAtMillis, pendingIntent)
+    }
+
+    fun scheduleClockAlarmSnooze(
+        context: Context,
+        clockAlarmId: Long,
+        linkedHabitId: Long,
+        label: String,
+        emoji: String,
+        soundType: String,
+        soundUri: String?,
+        bgImageUri: String?,
+        vibrate: Boolean,
+        gradualVolume: Boolean,
+        snoozeMinutes: Int,
+        snoozeMaxCount: Int,
+        snoozeUsedCount: Int
+    ) {
+        val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
+        val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
+            putExtra(EXTRA_ALERT_KIND, ClockAlertKind.CLOCK_ALARM.name)
+            putExtra(EXTRA_CLOCK_ALARM_ID, clockAlarmId)
+            putExtra(EXTRA_HABIT_ID, linkedHabitId)
+            putExtra(EXTRA_HABIT_NAME, label)
+            putExtra(EXTRA_EMOJI, emoji)
+            putExtra(EXTRA_SOUND_TYPE, soundType)
+            putExtra(EXTRA_SOUND_URI, soundUri)
+            putExtra(EXTRA_BG_IMAGE_URI, bgImageUri)
+            putExtra(EXTRA_VIBRATE, vibrate)
+            putExtra(EXTRA_GRADUAL_VOLUME, gradualVolume)
+            putExtra(EXTRA_SNOOZE_MINUTES, snoozeMinutes)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, snoozeMaxCount)
+            putExtra(EXTRA_SNOOZE_USED_COUNT, snoozeUsedCount)
+            putExtra(EXTRA_IS_TEST, false)
+            putExtra(EXTRA_IS_SNOOZE, true)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            CLOCK_SNOOZE_REQ_OFFSET + clockAlarmId.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        scheduleExactOrFallback(context, triggerAt, pendingIntent)
+    }
+
+    fun cancelClockAlarm(context: Context, alarmId: Long) {
+        cancelBroadcast(context, CLOCK_ALARM_REQ_OFFSET + alarmId.toInt())
+        cancelBroadcast(context, CLOCK_SNOOZE_REQ_OFFSET + alarmId.toInt())
+    }
+
+    // --- Concurrent Countdown Timers ---
+    fun scheduleTimer(context: Context, timer: TimerEntity) {
+        val endAt = timer.endAtEpochMs
+        if (!timer.isRunning || endAt == null || endAt <= System.currentTimeMillis()) {
+            cancelTimer(context, timer.id)
+            return
+        }
+        val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
+            putExtra(EXTRA_ALERT_KIND, ClockAlertKind.TIMER.name)
+            putExtra(EXTRA_TIMER_ID, timer.id)
+            putExtra(EXTRA_HABIT_NAME, timer.label)
+            putExtra(EXTRA_EMOJI, "⏳")
+            putExtra(EXTRA_SOUND_TYPE, timer.soundType)
+            putExtra(EXTRA_SOUND_URI, timer.soundUri)
+            putExtra(EXTRA_VIBRATE, true)
+            putExtra(EXTRA_GRADUAL_VOLUME, false)
+            putExtra(EXTRA_SNOOZE_MINUTES, 1)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, 0)
+            putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
+            putExtra(EXTRA_IS_TEST, false)
+            putExtra(EXTRA_IS_SNOOZE, false)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            TIMER_REQ_OFFSET + timer.id.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        scheduleExactOrFallback(context, endAt, pendingIntent)
+    }
+
+    fun cancelTimer(context: Context, timerId: Long) {
+        cancelBroadcast(context, TIMER_REQ_OFFSET + timerId.toInt())
+    }
+
+    // --- Test Alarm ---
     fun scheduleTestAlarm(context: Context, habitName: String, delaySeconds: Int = 5) {
         val triggerAt = System.currentTimeMillis() + delaySeconds * 1000L
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
+            putExtra(EXTRA_ALERT_KIND, ClockAlertKind.HABIT_REMINDER.name)
             putExtra(EXTRA_REMINDER_ID, -1L)
             putExtra(EXTRA_HABIT_ID, -1L)
             putExtra(EXTRA_HABIT_NAME, habitName)
             putExtra(EXTRA_SOUND_TYPE, AlarmSoundType.SYSTEM.name)
+            putExtra(EXTRA_VIBRATE, true)
+            putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, 5)
             putExtra(EXTRA_IS_TEST, true)
             putExtra(EXTRA_IS_SNOOZE, false)
@@ -127,35 +288,36 @@ object AlarmScheduler {
         scheduleExactOrFallback(context, triggerAt, pendingIntent)
     }
 
-    fun cancelReminder(context: Context, reminderId: Long) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, AlarmTriggerReceiver::class.java)
-        val mainPi = PendingIntent.getBroadcast(
-            context,
-            reminderId.toInt(),
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (mainPi != null) am.cancel(mainPi)
-
-        val snoozePi = PendingIntent.getBroadcast(
-            context,
-            SNOOZE_REQ_OFFSET + reminderId.toInt(),
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (snoozePi != null) am.cancel(snoozePi)
-    }
-
     suspend fun rescheduleAllEnabled(context: Context) = withContext(Dispatchers.IO) {
         val db = AdatyDatabase.getInstance(context)
-        val enabled = db.reminderDao().getEnabled()
-        for (reminder in enabled) {
+
+        // 1. Habit Reminders
+        val enabledReminders = db.reminderDao().getEnabled()
+        for (reminder in enabledReminders) {
             val habit = db.habitDao().getById(reminder.habitId)
             if (habit != null && habit.active) {
                 scheduleReminder(context, reminder, habit.name)
             } else {
                 cancelReminder(context, reminder.id)
+            }
+        }
+
+        // 2. Standalone Clock Alarms
+        val enabledClockAlarms = db.clockAlarmDao().getEnabled()
+        for (alarm in enabledClockAlarms) {
+            scheduleClockAlarm(context, alarm)
+        }
+
+        // 3. Running Countdown Timers
+        val now = System.currentTimeMillis()
+        val runningTimers = db.timerDao().getRunning()
+        for (timer in runningTimers) {
+            val endAt = timer.endAtEpochMs
+            if (endAt != null && endAt > now) {
+                scheduleTimer(context, timer)
+            } else {
+                db.timerDao().update(timer.copy(isRunning = false, remainingMs = 0L, endAtEpochMs = null))
+                cancelTimer(context, timer.id)
             }
         }
     }
@@ -179,6 +341,18 @@ object AlarmScheduler {
         } catch (_: SecurityException) {
             am.set(AlarmManager.RTC, triggerAt, pi)
         }
+    }
+
+    private fun cancelBroadcast(context: Context, requestCode: Int) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, AlarmTriggerReceiver::class.java)
+        val pi = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) am.cancel(pi)
     }
 
     private fun scheduleExactOrFallback(
@@ -223,7 +397,6 @@ object AlarmScheduler {
             set(Calendar.MILLISECOND, 0)
         }
 
-        // Check today through next 7 days
         for (dayOffset in 0..7) {
             val testCal = (candidate.clone() as Calendar).apply {
                 add(Calendar.DAY_OF_YEAR, dayOffset)

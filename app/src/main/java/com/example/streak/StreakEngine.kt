@@ -205,36 +205,58 @@ object StreakEngine {
         entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
         freezeDates: Set<String>
     ): Int {
-        val completedDates = entriesByDate
-            .filter { (_, map) -> AdatyRepository.isEntryCompleted(habit, map[habit.id]) }
-            .keys
-            .sorted()
-        if (completedDates.isEmpty()) return 0
+        val completedEpochs = IntArray(entriesByDate.size)
+        var completedCount = 0
+        for ((dateIso, map) in entriesByDate) {
+            if (AdatyRepository.isEntryCompleted(habit, map[habit.id])) {
+                completedEpochs[completedCount++] = DateKey.parse(dateIso).epochDay
+            }
+        }
+        if (completedCount == 0) return 0
+        completedEpochs.sort(0, completedCount)
 
-        val completedSet = completedDates.toHashSet()
-        val start = DateKey.parse(completedDates.first())
-        val end = DateKey.parse(completedDates.last())
+        val freezeEpochSet = if (freezeDates.isEmpty()) {
+            null
+        } else {
+            HashSet<Int>(freezeDates.size * 2).apply {
+                for (fIso in freezeDates) {
+                    add(DateKey.parse(fIso).epochDay)
+                }
+            }
+        }
 
-        var best = 0
-        var run = 0
-        var cursor = start
-        var safety = 0
-        while (cursor <= end && safety < 2000) {
-            val iso = cursor.toIsoString()
+        var best = 1
+        var run = 1
+        var prevEpoch = completedEpochs[0]
+        for (i in 1 until completedCount) {
+            val curEpoch = completedEpochs[i]
+            val gap = curEpoch - prevEpoch
             when {
-                iso in completedSet -> {
+                gap == 0 -> Unit // Duplicate date guard
+                gap == 1 -> {
                     run++
                     if (run > best) best = run
                 }
-                iso in freezeDates -> {
-                    // Bridge keeps run intact
+                freezeEpochSet != null && (gap - 1) <= freezeEpochSet.size -> {
+                    var allBridged = true
+                    for (missing in (prevEpoch + 1) until curEpoch) {
+                        if (!freezeEpochSet.contains(missing)) {
+                            allBridged = false
+                            break
+                        }
+                    }
+                    if (allBridged) {
+                        run++
+                        if (run > best) best = run
+                    } else {
+                        run = 1
+                    }
                 }
                 else -> {
-                    run = 0
+                    run = 1
                 }
             }
-            cursor = cursor.plusDays(1)
-            safety++
+            prevEpoch = curEpoch
         }
         return best
     }

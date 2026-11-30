@@ -235,3 +235,112 @@ interface StreakFreezeDao {
     @Query("DELETE FROM streak_freezes")
     suspend fun deleteAll()
 }
+
+@Dao
+interface ClockAlarmDao {
+    @Query("SELECT * FROM clock_alarms ORDER BY timeMinutes ASC, id ASC")
+    fun observeAll(): Flow<List<ClockAlarmEntity>>
+
+    @Query("SELECT * FROM clock_alarms ORDER BY timeMinutes ASC, id ASC")
+    suspend fun getAll(): List<ClockAlarmEntity>
+
+    @Query("SELECT * FROM clock_alarms WHERE enabled = 1")
+    suspend fun getEnabled(): List<ClockAlarmEntity>
+
+    @Query("SELECT * FROM clock_alarms WHERE id = :id")
+    suspend fun getById(id: Long): ClockAlarmEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(alarm: ClockAlarmEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(alarms: List<ClockAlarmEntity>)
+
+    @Update
+    suspend fun update(alarm: ClockAlarmEntity)
+
+    @Delete
+    suspend fun delete(alarm: ClockAlarmEntity)
+
+    @Query("DELETE FROM clock_alarms")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface TimerDao {
+    @Query("SELECT * FROM timers ORDER BY createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<TimerEntity>>
+
+    @Query("SELECT * FROM timers ORDER BY createdAt DESC, id DESC")
+    suspend fun getAll(): List<TimerEntity>
+
+    @Query("SELECT * FROM timers WHERE isRunning = 1")
+    suspend fun getRunning(): List<TimerEntity>
+
+    @Query("SELECT * FROM timers WHERE id = :id")
+    suspend fun getById(id: Long): TimerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(timer: TimerEntity): Long
+
+    @Update
+    suspend fun update(timer: TimerEntity)
+
+    @Delete
+    suspend fun delete(timer: TimerEntity)
+
+    @Query("DELETE FROM timers")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface TimerPresetDao {
+    @Query("SELECT * FROM timer_presets ORDER BY sortOrder ASC, durationSeconds ASC")
+    fun observeAll(): Flow<List<TimerPresetEntity>>
+
+    @Query("SELECT * FROM timer_presets ORDER BY sortOrder ASC, durationSeconds ASC")
+    suspend fun getAll(): List<TimerPresetEntity>
+
+    @Query("SELECT COUNT(*) FROM timer_presets")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(preset: TimerPresetEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(presets: List<TimerPresetEntity>)
+
+    @Update
+    suspend fun update(preset: TimerPresetEntity)
+
+    @Delete
+    suspend fun delete(preset: TimerPresetEntity)
+
+    @Query("DELETE FROM timer_presets")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface WorldCityDao {
+    @Query("SELECT * FROM world_cities ORDER BY sortOrder ASC, id ASC")
+    fun observeAll(): Flow<List<WorldCityEntity>>
+
+    @Query("SELECT * FROM world_cities ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAll(): List<WorldCityEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(city: WorldCityEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(cities: List<WorldCityEntity>)
+
+    @Update
+    suspend fun updateAll(cities: List<WorldCityEntity>)
+
+    @Delete
+    suspend fun delete(city: WorldCityEntity)
+
+    @Query("DELETE FROM world_cities")
+    suspend fun deleteAll()
+}
+

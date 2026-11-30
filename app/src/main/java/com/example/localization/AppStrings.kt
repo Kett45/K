@@ -335,6 +335,136 @@ interface AppStrings {
     val guideStep4Body: String
     val guideStartButton: String
 
+    // Display Size, Font Scaling & Accessibility
+    val displayScaleSection: String
+    val displayScaleSubtitle: String
+    val screenDetectedLabel: String
+    val screenTierNarrow: String
+    val screenTierStandard: String
+    val screenTierLarge: String
+    val screenTierTablet: String
+    val autoRecommendedShort: String
+    val presetAuto: String
+    val presetCompact: String
+    val presetComfortable: String
+    val presetLarge: String
+    val presetLowVision: String
+    val presetCustom: String
+    val uiSpaceScaleLabel: String
+    val uiSpaceScaleHint: String
+    val fontSizeScaleLabel: String
+    val fontSizeScaleHint: String
+    val resetToAutoButton: String
+    val livePreviewTitle: String
+    val livePreviewSampleHabit: String
+    val livePreviewSampleSub: String
+    val decreaseScaleDesc: String
+    val increaseScaleDesc: String
+
+    // Element Visibility Customization
+    val visibilitySection: String
+    val visibilitySubtitle: String
+    val visibilityShowAll: String
+    val visTopTimelineTitle: String
+    val visTopTimelineDesc: String
+    val visDayHeroTitle: String
+    val visDayHeroDesc: String
+    val visMascotTitle: String
+    val visMascotDesc: String
+    val visStreaksTitle: String
+    val visStreaksDesc: String
+    val visGoalsTitle: String
+    val visGoalsDesc: String
+    val visDayNoteTitle: String
+    val visDayNoteDesc: String
+    val visVoiceNotesTitle: String
+    val visVoiceNotesDesc: String
+    val visBottomMicTitle: String
+    val visBottomMicDesc: String
+    val visMonthQuickStripTitle: String
+    val visMonthQuickStripDesc: String
+    val visFloatingAddTitle: String
+    val visFloatingAddDesc: String
+
+    // Complete Clock Hub (Alarms, Timer, Stopwatch, World Clock)
+    val clockHubTitle: String
+    val clockOpenHubDesc: String
+    val settingsClockSection: String
+    val settingsClockDesc: String
+    val settingsOpenClockButton: String
+    val clockTabAlarms: String
+    val clockTabTimer: String
+    val clockTabStopwatch: String
+    val clockTabWorldClock: String
+    val clockNextAlarmIn: String
+    val clockNoActiveAlarms: String
+    val clockLessThanMinute: String
+    val clockDaysShort: String
+    val clockAddAlarm: String
+    val clockEditAlarm: String
+    val clockAlarmLabelHint: String
+    val clockAlarmEmojiLabel: String
+    val clockAlarmOneTime: String
+    val clockAlarmEveryDay: String
+    val clockAlarmVibrate: String
+    val clockAlarmGradualVolume: String
+    val clockAlarmSnoozeCount: String
+    val clockAlarmSnoozeUnlimited: String
+    val clockAlarmSkipNext: String
+    val clockAlarmSkippedNext: String
+    val clockAlarmLinkHabit: String
+    val clockAlarmNoLinkedHabit: String
+    val clockAlarmStandaloneBadge: String
+    val clockAlarmHabitBadge: String
+    val clockStandaloneAlarmsSection: String
+    val clockHabitAlarmsSection: String
+    val clockNoAlarmsTitle: String
+    val clockNoAlarmsSubtitle: String
+    val clockTimerHours: String
+    val clockTimerMinutes: String
+    val clockTimerSeconds: String
+    val clockTimerLabelHint: String
+    val clockTimerStart: String
+    val clockTimerPause: String
+    val clockTimerResume: String
+    val clockTimerReset: String
+    val clockTimerPlusOneMin: String
+    val clockTimerEndsAt: String
+    val clockTimerFinishedTitle: String
+    val clockTimerPresetsTitle: String
+    val clockTimerSavePreset: String
+    val clockTimerPresetNameHint: String
+    val clockTimerActiveTitle: String
+    val clockTimerEmptyHint: String
+    val clockSwStart: String
+    val clockSwPause: String
+    val clockSwResume: String
+    val clockSwLap: String
+    val clockSwReset: String
+    val clockSwLapHeader: String
+    val clockSwSplitHeader: String
+    val clockSwTotalHeader: String
+    val clockSwFastest: String
+    val clockSwSlowest: String
+    val clockSwCurrentLap: String
+    val clockWorldLocalTime: String
+    val clockWorldAddCity: String
+    val clockWorldSearchHint: String
+    val clockWorldToday: String
+    val clockWorldTomorrow: String
+    val clockWorldYesterday: String
+    val clockWorldDay: String
+    val clockWorldNight: String
+    val clockWorldEmptyTitle: String
+    val clockWorldEmptySubtitle: String
+    val clockWorldNoSearchResults: String
+    val clockFaceStyleSection: String
+    val clockStyleDigitalModern: String
+    val clockStyleAnalogClassic: String
+    val clockStyleMinimalClean: String
+    val clockStyleNeonNight: String
+    val clockWidgetTapHint: String
+
     // Month & Weekday names
     val monthNames: List<String>
     val weekdayShortIso: List<String> // Index 0 = Monday .. 6 = Sunday
@@ -647,6 +777,130 @@ object ArabicStrings : AppStrings {
     override val guideStep4Title = "4. نصيحة مهمة للمنبهات"
     override val guideStep4Body = "لأفضل موثوقية للمنبهات، راجع قسم أذونات المنبه في الإعدادات وفعّل المنبهات الدقيقة وإزالة قيد البطارية."
     override val guideStartButton = "يلا نبدأ!"
+    override val displayScaleSection = "حجم المساحات والخط والوضوح"
+    override val displayScaleSubtitle = "اضبط مساحة التطبيق وحجم الخط بحرية، أو اختر وضع ضعف النظر أو القراءة التلقائية لمساحة موبايلك."
+    override val screenDetectedLabel = "مساحة شاشتك"
+    override val screenTierNarrow = "شاشة مدمجة"
+    override val screenTierStandard = "شاشة قياسية"
+    override val screenTierLarge = "شاشة كبيرة"
+    override val screenTierTablet = "شاشة واسعة / تابلت"
+    override val autoRecommendedShort = "المناسب تلقائياً"
+    override val presetAuto = "تلقائي للشاشة"
+    override val presetCompact = "سريع مضغوط"
+    override val presetComfortable = "مريح"
+    override val presetLarge = "كبير"
+    override val presetLowVision = "ضعف نظر (كبير جداً)"
+    override val presetCustom = "مخصص"
+    override val uiSpaceScaleLabel = "مساحة وحجم واجهة التطبيق"
+    override val uiSpaceScaleHint = "تصغيرها يجعل التصفح أسرع، وتكبيرها يسهّل اللمس والراحة"
+    override val fontSizeScaleLabel = "حجم الخط بحرية"
+    override val fontSizeScaleHint = "مناسب لطول النظر أو قصر النظر أو ضعف النظر مع الحفاظ على تناسق الصفحات"
+    override val resetToAutoButton = "استعادة التلقائي المناسب لموبايلك"
+    override val livePreviewTitle = "معاينة فورية"
+    override val livePreviewSampleHabit = "قراءة 15 دقيقة يومياً"
+    override val livePreviewSampleSub = "07:30 • تذكير صباحي"
+    override val decreaseScaleDesc = "تصغير"
+    override val increaseScaleDesc = "تكبير"
+    override val visibilitySection = "إظهار وإخفاء عناصر التطبيق"
+    override val visibilitySubtitle = "اخفِ أي قسم لا تحتاجه ليصبح التطبيق أبسط وأسرع — بياناتك تبقى محفوظة دائماً."
+    override val visibilityShowAll = "إظهار الكل"
+    override val visTopTimelineTitle = "شريط الوقت العلوي (24 ساعة)"
+    override val visTopTimelineDesc = "الشريط المثبّت أعلى التطبيق لمتابعة ساعات اليوم والنوم"
+    override val visDayHeroTitle = "بطاقة ملخص اليوم"
+    override val visDayHeroDesc = "دائرة الإنجاز اليومي (يبقى شريط تبديل الأيام البسيط عند الإخفاء)"
+    override val visMascotTitle = "بطاقة الشخصية التشجيعية"
+    override val visMascotDesc = "رسائل الماسكوت وحالته اليومية"
+    override val visStreaksTitle = "شارات السلسلة والتجميد"
+    override val visStreaksDesc = "أيقونات الشعلة وأيام الاستمرار والتجميد"
+    override val visGoalsTitle = "أقسام الأهداف"
+    override val visGoalsDesc = "مركز الأهداف في اليوم وأهداف الأسبوع والشهر في التقويم"
+    override val visDayNoteTitle = "ملاحظة اليوم المكتوبة"
+    override val visDayNoteDesc = "صندوق كتابة ملخص وملاحظات اليوم"
+    override val visVoiceNotesTitle = "التسجيلات الصوتية اليومية"
+    override val visVoiceNotesDesc = "قائمة المقاطع الصوتية المسجلة في شاشة اليوم"
+    override val visBottomMicTitle = "زر الميكروفون في الشريط السفلي"
+    override val visBottomMicDesc = "زر الضغط المطوّل السريع للتسجيل الصوتي"
+    override val visMonthQuickStripTitle = "شريط اختصارات التقويم"
+    override val visMonthQuickStripDesc = "زر نسخ الشهر السابق وزر التحليل السريع"
+    override val visFloatingAddTitle = "زر الإضافة العائم (+)"
+    override val visFloatingAddDesc = "يمكنك دائماً الإضافة من زر + داخل الفترات أو تبويب العادات"
+    override val clockHubTitle = "الساعة"
+    override val clockOpenHubDesc = "فتح مركز الساعة"
+    override val settingsClockSection = "تطبيق الساعة الكامل"
+    override val settingsClockDesc = "منبهات مستقلة، مؤقتات متعددة، ساعة إيقاف، وساعة عالمية بنظام 24 ساعة"
+    override val settingsOpenClockButton = "فتح مركز الساعة"
+    override val clockTabAlarms = "المنبهات"
+    override val clockTabTimer = "المؤقت"
+    override val clockTabStopwatch = "إيقاف"
+    override val clockTabWorldClock = "العالمية"
+    override val clockNextAlarmIn = "المنبه القادم خلال"
+    override val clockNoActiveAlarms = "لا توجد منبهات مفعّلة حالياً"
+    override val clockLessThanMinute = "أقل من دقيقة"
+    override val clockDaysShort = "ي"
+    override val clockAddAlarm = "إضافة منبه"
+    override val clockEditAlarm = "تعديل المنبه"
+    override val clockAlarmLabelHint = "اسم المنبه (مثل: استيقاظ، دواء، اجتماع)"
+    override val clockAlarmEmojiLabel = "الأيقونة"
+    override val clockAlarmOneTime = "مرة واحدة"
+    override val clockAlarmEveryDay = "كل يوم"
+    override val clockAlarmVibrate = "الاهتزاز"
+    override val clockAlarmGradualVolume = "رفع الصوت تدريجياً"
+    override val clockAlarmSnoozeCount = "عدد مرات الغفوة"
+    override val clockAlarmSnoozeUnlimited = "بلا حد"
+    override val clockAlarmSkipNext = "تخطي القادم"
+    override val clockAlarmSkippedNext = "تم تخطي القادم"
+    override val clockAlarmLinkHabit = "ربط بعادة (اختياري)"
+    override val clockAlarmNoLinkedHabit = "منبه مستقل (بدون عادة)"
+    override val clockAlarmStandaloneBadge = "منبه مستقل"
+    override val clockAlarmHabitBadge = "منبه عادة"
+    override val clockStandaloneAlarmsSection = "المنبهات المستقلة"
+    override val clockHabitAlarmsSection = "منبهات العادات"
+    override val clockNoAlarmsTitle = "لا توجد منبهات بعد"
+    override val clockNoAlarmsSubtitle = "اضغط على + لإضافة منبه جديد يعمل حتى مع قفل الشاشة."
+    override val clockTimerHours = "ساعة"
+    override val clockTimerMinutes = "دقيقة"
+    override val clockTimerSeconds = "ثانية"
+    override val clockTimerLabelHint = "تسمية المؤقت (مثل: دراسة، طبخ، استراحة)"
+    override val clockTimerStart = "ابدأ"
+    override val clockTimerPause = "إيقاف مؤقت"
+    override val clockTimerResume = "استكمال"
+    override val clockTimerReset = "إعادة"
+    override val clockTimerPlusOneMin = "+1 دقيقة"
+    override val clockTimerEndsAt = "ينتهي عند"
+    override val clockTimerFinishedTitle = "انتهى المؤقت!"
+    override val clockTimerPresetsTitle = "أوقات سريعة محفوظة"
+    override val clockTimerSavePreset = "حفظ كاختصار"
+    override val clockTimerPresetNameHint = "اسم الاختصار (مثل: بومودورو)"
+    override val clockTimerActiveTitle = "المؤقتات النشطة"
+    override val clockTimerEmptyHint = "اختر المدة واضغط ابدأ — يمكنك تشغيل أكثر من مؤقت معاً"
+    override val clockSwStart = "ابدأ"
+    override val clockSwPause = "إيقاف"
+    override val clockSwResume = "متابعة"
+    override val clockSwLap = "لفة"
+    override val clockSwReset = "تصفير"
+    override val clockSwLapHeader = "اللفة"
+    override val clockSwSplitHeader = "زمن اللفة"
+    override val clockSwTotalHeader = "الإجمالي"
+    override val clockSwFastest = "الأسرع"
+    override val clockSwSlowest = "الأبطأ"
+    override val clockSwCurrentLap = "اللفة الحالية"
+    override val clockWorldLocalTime = "توقيتك المحلي"
+    override val clockWorldAddCity = "إضافة مدينة"
+    override val clockWorldSearchHint = "ابحث عن مدينة أو دولة..."
+    override val clockWorldToday = "اليوم"
+    override val clockWorldTomorrow = "غداً"
+    override val clockWorldYesterday = "أمس"
+    override val clockWorldDay = "نهار"
+    override val clockWorldNight = "ليل"
+    override val clockWorldEmptyTitle = "أضف مدناً حول العالم"
+    override val clockWorldEmptySubtitle = "تابع فرق التوقيت والنهار والليل في أكثر من 85 مدينة بدون إنترنت."
+    override val clockWorldNoSearchResults = "لا توجد مدينة مطابقة للبحث"
+    override val clockFaceStyleSection = "شكل الساعة وودجت الشاشة الرئيسية"
+    override val clockStyleDigitalModern = "رقمي حديث"
+    override val clockStyleAnalogClassic = "عقارب كلاسيك"
+    override val clockStyleMinimalClean = "بسيط وهادئ"
+    override val clockStyleNeonNight = "نيون ليلي"
+    override val clockWidgetTapHint = "يتغير شكل ودجت الساعة على شاشتك الرئيسية فوراً عند اختيار أي شكل"
     override val monthNames = listOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
@@ -954,6 +1208,130 @@ object GermanStrings : AppStrings {
     override val guideStep4Title = "4. Tipp für zuverlässige Wecker"
     override val guideStep4Body = "Prüfe in den Einstellungen die Wecker-Berechtigungen (Exakte Wecker & Akku-Optimierung aus)."
     override val guideStartButton = "Los geht's!"
+    override val displayScaleSection = "Anzeigegröße, Schrift & Lesbarkeit"
+    override val displayScaleSubtitle = "Passe Platz und Schriftgröße frei an, nutze automatische Bildschirm-Erkennung oder den Modus für Sehschwäche."
+    override val screenDetectedLabel = "Dein Bildschirm"
+    override val screenTierNarrow = "Kompakt-Display"
+    override val screenTierStandard = "Standard-Display"
+    override val screenTierLarge = "Großes Display"
+    override val screenTierTablet = "Breit / Tablet"
+    override val autoRecommendedShort = "Auto-Empfehlung"
+    override val presetAuto = "Auto für Bildschirm"
+    override val presetCompact = "Kompakt & Schnell"
+    override val presetComfortable = "Komfortabel"
+    override val presetLarge = "Groß"
+    override val presetLowVision = "Sehhilfe (Extra Groß)"
+    override val presetCustom = "Benutzerdefiniert"
+    override val uiSpaceScaleLabel = "App-Fläche & Abstände"
+    override val uiSpaceScaleHint = "Kleiner für schnelleres Scrollen, größer für entspanntes Tippen"
+    override val fontSizeScaleLabel = "Schriftgröße frei anpassen"
+    override val fontSizeScaleHint = "Ideal bei Kurzsichtigkeit, Weitsichtigkeit oder Sehschwäche"
+    override val resetToAutoButton = "Auf Bildschirm-Automatik zurücksetzen"
+    override val livePreviewTitle = "Live-Vorschau"
+    override val livePreviewSampleHabit = "15 Minuten täglich lesen"
+    override val livePreviewSampleSub = "07:30 • Morgen-Erinnerung"
+    override val decreaseScaleDesc = "Verkleinern"
+    override val increaseScaleDesc = "Vergrößern"
+    override val visibilitySection = "Elemente ein- & ausblenden"
+    override val visibilitySubtitle = "Blende Bereiche aus, die du nicht brauchst — deine Daten bleiben immer erhalten."
+    override val visibilityShowAll = "Alle zeigen"
+    override val visTopTimelineTitle = "Obere 24h-Zeitleiste"
+    override val visTopTimelineDesc = "Fixierte Tages- und Schlafleiste am oberen Rand"
+    override val visDayHeroTitle = "Tages-Zusammenfassungskarte"
+    override val visDayHeroDesc = "Fortschrittsring (kompakte Datumsleiste bleibt erhalten)"
+    override val visMascotTitle = "Maskottchen-Karte"
+    override val visMascotDesc = "Motivierender Begleiter auf der Startseite"
+    override val visStreaksTitle = "Serien- & Eis-Schutz-Badges"
+    override val visStreaksDesc = "Flammenzähler und Freeze-Anzeigen"
+    override val visGoalsTitle = "Ziele-Bereiche"
+    override val visGoalsDesc = "Ziele-Hub sowie Wochen- & Monatsziele im Kalender"
+    override val visDayNoteTitle = "Tagesnotiz-Karte"
+    override val visDayNoteDesc = "Textfeld für tägliche Notizen"
+    override val visVoiceNotesTitle = "Tägliche Sprachnotizen"
+    override val visVoiceNotesDesc = "Liste der aufgenommenen Sprachnotizen im Tag"
+    override val visBottomMicTitle = "Mikrofon-Button unten"
+    override val visBottomMicDesc = "Schnellaufnahme-Knopf in der Navigationsleiste"
+    override val visMonthQuickStripTitle = "Kalender-Schnellleiste"
+    override val visMonthQuickStripDesc = "Vormonat kopieren & Statistik-Button im Kalender"
+    override val visFloatingAddTitle = "Schwebender Plus-Button (+)"
+    override val visFloatingAddDesc = "Gewohnheiten bleiben über Abschnitte & den Tab hinzufügbar"
+    override val clockHubTitle = "Uhr"
+    override val clockOpenHubDesc = "Uhr-Zentrale öffnen"
+    override val settingsClockSection = "Komplette Uhr"
+    override val settingsClockDesc = "Wecker, mehrere Timer, Stoppuhr & Weltuhr im 24h-Format"
+    override val settingsOpenClockButton = "Uhr öffnen"
+    override val clockTabAlarms = "Wecker"
+    override val clockTabTimer = "Timer"
+    override val clockTabStopwatch = "Stoppuhr"
+    override val clockTabWorldClock = "Weltuhr"
+    override val clockNextAlarmIn = "Nächster Wecker in"
+    override val clockNoActiveAlarms = "Keine aktiven Wecker"
+    override val clockLessThanMinute = "< 1 Min"
+    override val clockDaysShort = "T"
+    override val clockAddAlarm = "Wecker hinzufügen"
+    override val clockEditAlarm = "Wecker bearbeiten"
+    override val clockAlarmLabelHint = "Bezeichnung (z. B. Aufstehen, Medizin)"
+    override val clockAlarmEmojiLabel = "Symbol"
+    override val clockAlarmOneTime = "Einmalig"
+    override val clockAlarmEveryDay = "Täglich"
+    override val clockAlarmVibrate = "Vibration"
+    override val clockAlarmGradualVolume = "Sanft ansteigend"
+    override val clockAlarmSnoozeCount = "Schlummer-Anzahl"
+    override val clockAlarmSnoozeUnlimited = "Unbegrenzt"
+    override val clockAlarmSkipNext = "Nächsten überspringen"
+    override val clockAlarmSkippedNext = "Nächster übersprungen"
+    override val clockAlarmLinkHabit = "Mit Gewohnheit verknüpfen (optional)"
+    override val clockAlarmNoLinkedHabit = "Eigenständiger Wecker"
+    override val clockAlarmStandaloneBadge = "Wecker"
+    override val clockAlarmHabitBadge = "Gewohnheit"
+    override val clockStandaloneAlarmsSection = "Eigene Wecker"
+    override val clockHabitAlarmsSection = "Gewohnheits-Wecker"
+    override val clockNoAlarmsTitle = "Noch keine Wecker"
+    override val clockNoAlarmsSubtitle = "Tippe auf +, um einen zuverlässigen 24h-Wecker anzulegen."
+    override val clockTimerHours = "Std"
+    override val clockTimerMinutes = "Min"
+    override val clockTimerSeconds = "Sek"
+    override val clockTimerLabelHint = "Timer-Name (z. B. Lernen, Kochen)"
+    override val clockTimerStart = "Start"
+    override val clockTimerPause = "Pause"
+    override val clockTimerResume = "Weiter"
+    override val clockTimerReset = "Zurücksetzen"
+    override val clockTimerPlusOneMin = "+1 Min"
+    override val clockTimerEndsAt = "Endet um"
+    override val clockTimerFinishedTitle = "Timer abgelaufen!"
+    override val clockTimerPresetsTitle = "Gespeicherte Vorlagen"
+    override val clockTimerSavePreset = "Als Vorlage speichern"
+    override val clockTimerPresetNameHint = "Vorlagenname (z. B. Pomodoro)"
+    override val clockTimerActiveTitle = "Aktive Timer"
+    override val clockTimerEmptyHint = "Wähle eine Dauer und tippe auf Start — mehrere Timer laufen parallel"
+    override val clockSwStart = "Start"
+    override val clockSwPause = "Stopp"
+    override val clockSwResume = "Weiter"
+    override val clockSwLap = "Runde"
+    override val clockSwReset = "Zurücksetzen"
+    override val clockSwLapHeader = "Runde"
+    override val clockSwSplitHeader = "Rundenzeit"
+    override val clockSwTotalHeader = "Gesamt"
+    override val clockSwFastest = "Schnellste"
+    override val clockSwSlowest = "Langsamste"
+    override val clockSwCurrentLap = "Aktuelle Runde"
+    override val clockWorldLocalTime = "Ortszeit"
+    override val clockWorldAddCity = "Stadt hinzufügen"
+    override val clockWorldSearchHint = "Stadt oder Land suchen..."
+    override val clockWorldToday = "Heute"
+    override val clockWorldTomorrow = "Morgen"
+    override val clockWorldYesterday = "Gestern"
+    override val clockWorldDay = "Tag"
+    override val clockWorldNight = "Nacht"
+    override val clockWorldEmptyTitle = "Städte weltweit hinzufügen"
+    override val clockWorldEmptySubtitle = "Verfolge Uhrzeit, Zeitunterschied sowie Tag & Nacht für 85+ Städte offline."
+    override val clockWorldNoSearchResults = "Keine passende Stadt gefunden"
+    override val clockFaceStyleSection = "Uhren-Design & Startbildschirm-Widget"
+    override val clockStyleDigitalModern = "Digital Modern"
+    override val clockStyleAnalogClassic = "Analog Klassisch"
+    override val clockStyleMinimalClean = "Minimal"
+    override val clockStyleNeonNight = "Neon Nacht"
+    override val clockWidgetTapHint = "Das gewählte Design gilt auch direkt für das Uhr-Widget auf deinem Startbildschirm"
     override val monthNames = listOf(
         "Januar", "Februar", "März", "April", "Mai", "Juni",
         "Juli", "August", "September", "Oktober", "November", "Dezember"

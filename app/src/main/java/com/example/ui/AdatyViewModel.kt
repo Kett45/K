@@ -13,6 +13,7 @@ import com.example.data.AppSettings
 import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
 import com.example.data.DaySummary
+import com.example.data.DisplayScalePreset
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
@@ -23,6 +24,8 @@ import com.example.data.ReminderEntity
 import com.example.data.SlotEntity
 import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
+import com.example.data.ClockFaceStyle
+import com.example.data.UiVisibilitySettings
 import com.example.data.VoiceNoteEntity
 import com.example.export.ExportScope
 import com.example.streak.FreezeBudget
@@ -40,7 +43,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -86,93 +91,144 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
 
+    private val entriesMapFlow = repo.entriesFlow
+        .map { entries ->
+            entries.groupBy { it.date }
+                .mapValues { (_, list) -> list.associateBy { it.habitId } }
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val notesMapFlow = repo.notesFlow
+        .map { notes ->
+            notes.associate { it.date to it.text }
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val remindersMapFlow = repo.remindersFlow
+        .map { reminders ->
+            reminders.associateBy { it.habitId }
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val voiceNotesMapFlow = repo.voiceNotesFlow
+        .map { voices ->
+            voices.groupBy { it.date }
+        }
+        .flowOn(Dispatchers.Default)
+
     private val dataFlow = combine(
         repo.settingsFlow,
         repo.slotsFlow,
         repo.habitsFlow,
-        repo.entriesFlow,
-        repo.notesFlow
-    ) { settings, slots, habits, entries, notes ->
-        val entriesMap = entries.groupBy { it.date }
-            .mapValues { (_, list) -> list.associateBy { it.habitId } }
-        val notesMap = notes.associate { it.date to it.text }
+        entriesMapFlow,
+        notesMapFlow
+    ) { settings, slots, habits, entriesMap, notesMap ->
         DataBundle(settings, slots, habits, entriesMap, notesMap)
     }.flowOn(Dispatchers.Default)
 
     private val metaFlow = combine(
         repo.goalsFlow,
-        repo.remindersFlow,
+        remindersMapFlow,
         _selectedMonth,
         _selectedDate,
         _selectedWeekKey
-    ) { goals, reminders, month, date, week ->
+    ) { goals, remindersByHabitId, month, date, week ->
         MetaBundle(
             goals = goals,
-            remindersByHabitId = reminders.associateBy { it.habitId },
+            remindersByHabitId = remindersByHabitId,
             selectedMonth = month,
             selectedDate = date,
             selectedWeekKey = week
         )
     }.flowOn(Dispatchers.Default)
 
-    private val mediaAndFreezeFlow = combine(repo.voiceNotesFlow, repo.freezesFlow) { voices, freezes ->
-        Pair(voices.groupBy { it.date }, freezes)
-    }.flowOn(Dispatchers.Default)
+    private val startIsoDayFlow = repo.settingsFlow
+        .map { it.resolvedStartIsoDay() }
+        .distinctUntilChanged()
 
-    val uiState: StateFlow<AdatyUiState> = combine(dataFlow, metaFlow, mediaAndFreezeFlow) { d, m, (voiceMap, freezes) ->
-        val dateKey = m.selectedDate
-        val dateIso = dateKey.toIsoString()
-        val sleepForDay = if (d.settings.differentSleepPerDay) {
-            d.settings.perDaySleep[dateKey.isoDayOfWeek()]?.sleepMinutes ?: d.settings.defaultSleepMinutes
-        } else {
-            d.settings.defaultSleepMinutes
-        }
-
-        val applicableForDay = d.habits.filter { it.appliesToDate(dateIso) }
-        val dayStreaks = applicableForDay.associate { habit ->
-            habit.id to StreakEngine.computeHabitStreakInfo(
-                habit = habit,
-                entriesByDate = d.entriesByDate,
-                freezes = freezes,
-                referenceDate = dateKey,
-                sleepMinutes = sleepForDay
-            )
-        }
-        val topStreak = dayStreaks.values.maxOfOrNull { it.currentStreak } ?: 0
-
-        val dayMonthKey = MonthKey(dateKey.year, dateKey.month)
-        val dayFreezeBudget = StreakEngine.computeFreezeBudget(
-            monthKey = dayMonthKey,
-            habits = d.habits,
-            entriesByDate = d.entriesByDate,
-            freezes = freezes,
-            freezeMode = d.settings.freezeMode
-        )
-        val monthFreezeBudget = if (m.selectedMonth == dayMonthKey) {
-            dayFreezeBudget
-        } else {
-            StreakEngine.computeFreezeBudget(
-                monthKey = m.selectedMonth,
-                habits = d.habits,
-                entriesByDate = d.entriesByDate,
-                freezes = freezes,
-                freezeMode = d.settings.freezeMode
-            )
-        }
-
-        val weekRows = DateGridHelper.buildMonthGrid(m.selectedMonth, d.settings.resolvedStartIsoDay())
+    private val monthGridSummariesFlow = combine(
+        repo.habitsFlow,
+        entriesMapFlow,
+        _selectedMonth,
+        startIsoDayFlow
+    ) { habits, entriesByDate, selectedMonth, startIsoDay ->
+        val weekRows = DateGridHelper.buildMonthGrid(selectedMonth, startIsoDay)
         val gridSummaries = HashMap<String, DaySummary>(42)
         for (row in weekRows) {
             for (day in row.days) {
                 val iso = day.toIsoString()
                 gridSummaries[iso] = AdatyRepository.computeDaySummary(
                     dateIso = iso,
-                    allHabits = d.habits,
-                    entriesForDate = d.entriesByDate[iso].orEmpty()
+                    allHabits = habits,
+                    entriesForDate = entriesByDate[iso].orEmpty()
                 )
             }
         }
+        gridSummaries
+    }.flowOn(Dispatchers.Default)
 
+    private val streakAndFreezeFlow = combine(
+        repo.habitsFlow,
+        entriesMapFlow,
+        repo.freezesFlow,
+        repo.settingsFlow,
+        combine(_selectedMonth, _selectedDate) { m, d -> m to d }
+    ) { habits, entriesByDate, freezes, settings, (selectedMonth, selectedDate) ->
+        val dateIso = selectedDate.toIsoString()
+        val sleepForDay = if (settings.differentSleepPerDay) {
+            settings.perDaySleep[selectedDate.isoDayOfWeek()]?.sleepMinutes ?: settings.defaultSleepMinutes
+        } else {
+            settings.defaultSleepMinutes
+        }
+
+        val applicableForDay = habits.filter { it.appliesToDate(dateIso) }
+        val dayStreaks = applicableForDay.associate { habit ->
+            habit.id to StreakEngine.computeHabitStreakInfo(
+                habit = habit,
+                entriesByDate = entriesByDate,
+                freezes = freezes,
+                referenceDate = selectedDate,
+                sleepMinutes = sleepForDay
+            )
+        }
+        val topStreak = dayStreaks.values.maxOfOrNull { it.currentStreak } ?: 0
+
+        val dayMonthKey = MonthKey(selectedDate.year, selectedDate.month)
+        val dayFreezeBudget = StreakEngine.computeFreezeBudget(
+            monthKey = dayMonthKey,
+            habits = habits,
+            entriesByDate = entriesByDate,
+            freezes = freezes,
+            freezeMode = settings.freezeMode
+        )
+        val monthFreezeBudget = if (selectedMonth == dayMonthKey) {
+            dayFreezeBudget
+        } else {
+            StreakEngine.computeFreezeBudget(
+                monthKey = selectedMonth,
+                habits = habits,
+                entriesByDate = entriesByDate,
+                freezes = freezes,
+                freezeMode = settings.freezeMode
+            )
+        }
+
+        ComputedStreakBundle(
+            freezes = freezes,
+            dayStreaks = dayStreaks,
+            topStreak = topStreak,
+            dayFreezeBudget = dayFreezeBudget,
+            monthFreezeBudget = monthFreezeBudget
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<AdatyUiState> = combine(
+        dataFlow,
+        metaFlow,
+        voiceNotesMapFlow,
+        streakAndFreezeFlow,
+        monthGridSummariesFlow
+    ) { d, m, voiceMap, computed, gridSummaries ->
         AdatyUiState(
             settings = d.settings,
             slots = d.slots,
@@ -182,14 +238,14 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             goals = m.goals,
             remindersByHabitId = m.remindersByHabitId,
             voiceNotesByDate = voiceMap,
-            freezes = freezes,
+            freezes = computed.freezes,
             selectedMonth = m.selectedMonth,
             selectedDate = m.selectedDate,
             selectedWeekKey = m.selectedWeekKey,
-            selectedDayStreaks = dayStreaks,
-            topActiveStreak = topStreak,
-            selectedDayFreezeBudget = dayFreezeBudget,
-            selectedMonthFreezeBudget = monthFreezeBudget,
+            selectedDayStreaks = computed.dayStreaks,
+            topActiveStreak = computed.topStreak,
+            selectedDayFreezeBudget = computed.dayFreezeBudget,
+            selectedMonthFreezeBudget = computed.monthFreezeBudget,
             monthGridSummaries = gridSummaries
         )
     }
@@ -216,6 +272,16 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         val selectedWeekKey: String
     )
 
+    private data class ComputedStreakBundle(
+        val freezes: List<StreakFreezeEntity>,
+        val dayStreaks: Map<Long, HabitStreakInfo>,
+        val topStreak: Int,
+        val dayFreezeBudget: FreezeBudget,
+        val monthFreezeBudget: FreezeBudget
+    )
+
+    private var saveNoteJob: kotlinx.coroutines.Job? = null
+
     // --- Navigation Selection ---
     fun selectMonth(monthKey: MonthKey) {
         _selectedMonth.value = monthKey
@@ -227,8 +293,14 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectDate(dateKey: DateKey) {
         _selectedDate.value = dateKey
-        _selectedMonth.value = MonthKey(dateKey.year, dateKey.month)
-        _selectedWeekKey.value = dateKey.toIsoWeekKey()
+        val targetMonth = MonthKey(dateKey.year, dateKey.month)
+        if (_selectedMonth.value != targetMonth) {
+            _selectedMonth.value = targetMonth
+        }
+        val targetWeek = dateKey.toIsoWeekKey()
+        if (_selectedWeekKey.value != targetWeek) {
+            _selectedWeekKey.value = targetWeek
+        }
     }
 
     fun shiftDate(deltaDays: Int) {
@@ -251,14 +323,14 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         uncheckedMsg: String,
         undoLabel: String
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val newDone = repo.toggleCheckHabit(dateIso, habit.id)
             _undoEvents.tryEmit(
                 UndoEvent(
                     message = if (newDone) "$checkedMsg: ${habit.name}" else "$uncheckedMsg: ${habit.name}",
                     undoLabel = undoLabel,
                     onUndo = {
-                        viewModelScope.launch {
+                        viewModelScope.launch(Dispatchers.IO) {
                             repo.setCheckHabitDone(dateIso, habit.id, !newDone)
                         }
                     }
@@ -268,31 +340,31 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNumberHabitValue(dateIso: String, habit: HabitEntity, value: Double?) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.setNumberHabitValue(dateIso, habit, value)
         }
     }
 
     fun updateHabitPresets(habit: HabitEntity, presetsCsv: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.updateHabitPresets(habit, presetsCsv)
         }
     }
 
     fun saveHabit(habit: HabitEntity, reminderDraft: ReminderDraft?) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.saveHabitWithReminder(habit, reminderDraft)
         }
     }
 
     fun archiveHabit(habit: HabitEntity, archive: Boolean) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.archiveHabit(habit, archive)
         }
     }
 
     fun deleteHabit(habit: HabitEntity) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.deleteHabit(habit)
         }
     }
@@ -302,22 +374,24 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         val mutable = slotHabits.toMutableList()
         val moved = mutable.removeAt(fromIndex)
         mutable.add(toIndex, moved)
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.reorderHabitsInSlot(mutable)
         }
     }
 
     // --- Streak Freeze ---
     fun applyManualFreeze(dateIso: String, habitId: Long, successMsg: String, noFreezesMsg: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val ok = repo.applyManualFreeze(dateIso, habitId)
             _toastMessages.tryEmit(if (ok) successMsg else noFreezesMsg)
         }
     }
 
-    // --- Day Note ---
+    // --- Day Note (Debounced so typing doesn't hammer SQLite or trigger full-screen flow recomputation on every keystroke) ---
     fun saveDayNote(dateIso: String, text: String) {
-        viewModelScope.launch {
+        saveNoteJob?.cancel()
+        saveNoteJob = viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(350L)
             repo.saveDayNote(dateIso, text)
         }
     }
@@ -332,27 +406,27 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         targetDate: String? = null
     ) {
         if (text.isBlank()) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.addGoal(scope, periodKey, text, parentGoalId, category, targetDate)
         }
     }
 
     fun toggleGoal(goal: GoalEntity) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.toggleGoal(goal)
         }
     }
 
     fun updateGoalText(goal: GoalEntity, newText: String) {
         if (newText.isBlank()) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.updateGoal(goal.copy(text = newText.trim()))
         }
     }
 
     fun updateGoal(goal: GoalEntity) {
         if (goal.text.isBlank()) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.updateGoal(
                 goal.copy(
                     text = goal.text.trim(),
@@ -364,20 +438,20 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun linkGoalToParent(goal: GoalEntity, parentGoalId: Long?) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.updateGoal(goal.copy(parentGoalId = parentGoalId))
         }
     }
 
     fun deleteGoalWithUndo(goal: GoalEntity, deletedMsg: String, undoLabel: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.deleteGoal(goal)
             _undoEvents.tryEmit(
                 UndoEvent(
                     message = deletedMsg,
                     undoLabel = undoLabel,
                     onUndo = {
-                        viewModelScope.launch { repo.restoreGoal(goal) }
+                        viewModelScope.launch(Dispatchers.IO) { repo.restoreGoal(goal) }
                     }
                 )
             )
@@ -389,19 +463,19 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         val mutable = goals.toMutableList()
         val moved = mutable.removeAt(fromIndex)
         mutable.add(toIndex, moved)
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.reorderGoals(mutable)
         }
     }
 
     fun carryOverGoals(scope: GoalScope, fromPeriodKey: String, toPeriodKey: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repo.carryOverGoals(scope, fromPeriodKey, toPeriodKey)
         }
     }
 
     fun copyLastMonth(targetMonth: MonthKey, successMsg: String, nothingMsg: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val count = repo.copyLastMonthInto(targetMonth)
             _toastMessages.tryEmit(if (count > 0) successMsg else nothingMsg)
         }
@@ -410,19 +484,19 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     // --- Slots ---
     fun addSlot(name: String, timeMinutes: Int) {
         if (name.isBlank()) return
-        viewModelScope.launch { repo.addSlot(name, timeMinutes) }
+        viewModelScope.launch(Dispatchers.IO) { repo.addSlot(name, timeMinutes) }
     }
 
     fun updateSlot(slot: SlotEntity) {
-        viewModelScope.launch { repo.updateSlot(slot) }
+        viewModelScope.launch(Dispatchers.IO) { repo.updateSlot(slot) }
     }
 
     fun moveSlot(slots: List<SlotEntity>, fromIndex: Int, toIndex: Int) {
-        viewModelScope.launch { repo.moveSlot(slots, fromIndex, toIndex) }
+        viewModelScope.launch(Dispatchers.IO) { repo.moveSlot(slots, fromIndex, toIndex) }
     }
 
     fun deleteSlot(slot: SlotEntity, onLastSlotError: () -> Unit) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val ok = repo.deleteSlot(slot)
             if (!ok) onLastSlotError()
         }
@@ -431,11 +505,11 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     // --- Voice Notes ---
     fun renameVoiceNote(note: VoiceNoteEntity, newTitle: String) {
         if (newTitle.isBlank()) return
-        viewModelScope.launch { repo.renameVoiceNote(note, newTitle) }
+        viewModelScope.launch(Dispatchers.IO) { repo.renameVoiceNote(note, newTitle) }
     }
 
     fun deleteVoiceNote(note: VoiceNoteEntity) {
-        viewModelScope.launch { repo.deleteVoiceNote(note) }
+        viewModelScope.launch(Dispatchers.IO) { repo.deleteVoiceNote(note) }
     }
 
     // --- Export, Copy for AI, Backup & Restore ---
@@ -532,6 +606,49 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOnboardingCompleted(completed: Boolean) {
         viewModelScope.launch { repo.settingsStore.setOnboardingCompleted(completed) }
+    }
+
+    fun setDisplayScalePreset(preset: DisplayScalePreset, screenWidthDp: Float) {
+        viewModelScope.launch {
+            repo.settingsStore.setDisplayScalePreset(preset, screenWidthDp)
+        }
+    }
+
+    fun setCustomUiScale(scale: Float, currentFontScale: Float) {
+        viewModelScope.launch {
+            repo.settingsStore.setCustomUiScale(scale, currentFontScale)
+        }
+    }
+
+    fun setCustomFontScale(scale: Float, currentUiScale: Float) {
+        viewModelScope.launch {
+            repo.settingsStore.setCustomFontScale(scale, currentUiScale)
+        }
+    }
+
+    fun resetDisplayScaleToAuto() {
+        viewModelScope.launch {
+            repo.settingsStore.resetDisplayScaleToAuto()
+        }
+    }
+
+    fun updateVisibility(transform: (UiVisibilitySettings) -> UiVisibilitySettings) {
+        viewModelScope.launch {
+            repo.settingsStore.updateVisibility(transform)
+        }
+    }
+
+    fun showAllElements() {
+        viewModelScope.launch {
+            repo.settingsStore.showAllElements()
+        }
+    }
+
+    fun setClockFaceStyle(style: ClockFaceStyle) {
+        viewModelScope.launch {
+            repo.settingsStore.setClockFaceStyle(style)
+            WidgetUpdater.refreshAll(getApplication())
+        }
     }
 
     fun scheduleTestAlarm(habitName: String) {

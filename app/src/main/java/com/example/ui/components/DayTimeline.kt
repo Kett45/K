@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +54,7 @@ import com.example.data.SlotEntity
 import com.example.data.ThemeMode
 import com.example.localization.LocalAppStrings
 import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
 import com.example.util.formatTimeMinutes
 import kotlinx.coroutines.delay
@@ -161,132 +162,149 @@ private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): Stri
 }
 
 /**
- * Permanently pinned Dark Obsidian 24-Hour Day Timeline Bar sitting at the very top edge
- * of the entire app across ALL screens (Home, Calendar, Habits, Settings, Week, Stats).
- * Seamlessly integrates with the phone's status bar and NEVER scrolls away.
+ * Floating Smart-Notification Pill 24-Hour Day Timeline Bar (Dynamic Notification style).
+ * Shown on the Home screen and gracefully animates in/out with scroll movements.
+ * Tap the time badge to open the Timer/Alarms hub, or tap the pill body to toggle compact/full detail.
  */
 @Composable
 fun PinnedDayTimelineBar(
     settings: AppSettings,
     slots: List<SlotEntity>,
+    onOpenClock: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
     val today = remember { DateKey.today() }
     val nowMinutes = rememberCurrentMinuteOfDay()
     val metrics = remember(nowMinutes, today, settings) {
         computeTimelineMetrics(nowMinutes, today, settings)
     }
+    var compactPill by remember { mutableStateOf(false) }
 
-    val barBg = Color(0xFF0A0F1C)
-    val emerald = Color(0xFF34D399)
-    val dividerColor = Color(0xFF1E293B)
+    val pillBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(barBg)
-            .statusBarsPadding()
-            .testTag("pinned_day_timeline_bar")
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
+        Surface(
+            shape = RoundedCornerShape(if (compactPill) 999.dp else 22.dp),
+            color = pillBg,
+            shadowElevation = 3.dp,
+            border = BorderStroke(0.75.dp, borderColor),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .clip(RoundedCornerShape(if (compactPill) 999.dp else 22.dp))
+                .clickable { compactPill = !compactPill }
+                .testTag("pinned_day_timeline_bar")
         ) {
-            // Single sleek info row: Live Clock + Short Date + % Passed & Remaining
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = if (compactPill) 7.dp else 9.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 6.dp)
             ) {
+                // Single calm smart-notification row: Live Clock + Short Date + Remaining + %
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        color = emerald.copy(alpha = 0.16f)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onOpenClock() }
+                                .testTag("top_clock_pill")
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.AccessTime,
-                                contentDescription = null,
-                                tint = emerald,
-                                modifier = Modifier.size(11.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccessTime,
+                                    contentDescription = strings.clockHubTitle,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = formatTimeMinutes(nowMinutes),
+                                    fontFamily = DisplayFontFamily,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "${strings.weekdayShort(today.isoDayOfWeek())}، ${today.day} ${strings.monthName(today.month)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = adatyColors.emeraldSoft
+                        ) {
                             Text(
-                                text = formatTimeMinutes(nowMinutes),
+                                text = "${metrics.percentFinished}%",
                                 fontFamily = DisplayFontFamily,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = adatyColors.emeraldAccent,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
-
-                    Text(
-                        text = "${strings.weekdayShort(today.isoDayOfWeek())}، ${today.day} ${strings.monthName(today.month)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFE2E8F0),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8),
-                        maxLines = 1,
-                        softWrap = false
+                // Soft clipped 24h timeline track (collapses cleanly when user taps pill to compact)
+                if (!compactPill) {
+                    TimelineTrackCanvas(
+                        nowMinutes = nowMinutes,
+                        wakeMinutes = metrics.wakeMinutes,
+                        sleepMinutes = metrics.sleepMinutes,
+                        slots = slots,
+                        showArrow = true,
+                        darkHeaderStyle = adatyColors.isDark,
+                        barHeightDp = 7f
                     )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color.White.copy(alpha = 0.10f)
-                    ) {
-                        Text(
-                            text = "${metrics.percentFinished}%",
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = emerald,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
-                    }
                 }
             }
-
-            // Crisp clipped 24h timeline bar — O(1) draw calls with sharp rounded edges
-            TimelineTrackCanvas(
-                nowMinutes = nowMinutes,
-                wakeMinutes = metrics.wakeMinutes,
-                sleepMinutes = metrics.sleepMinutes,
-                slots = slots,
-                showArrow = true,
-                darkHeaderStyle = true,
-                barHeightDp = 9f
-            )
         }
-
-        HorizontalDivider(thickness = 1.dp, color = dividerColor)
     }
 }
 
@@ -336,9 +354,9 @@ fun DayTimelineCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 0.5.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("day_timeline_card")
@@ -489,12 +507,12 @@ private fun TimelineTrackCanvas(
     darkHeaderStyle: Boolean,
     barHeightDp: Float
 ) {
-    val sleepColor = if (darkHeaderStyle) Color(0xFF172033) else Color(0xFF1E293B)
-    val passedColor = if (darkHeaderStyle) Color(0xFF475569) else Color(0xFFCBD5E1)
-    val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF10B981).copy(alpha = 0.55f) else Color(0xFFD1FAE5)
-    val arrowColor = if (darkHeaderStyle) Color(0xFF34D399) else MaterialTheme.colorScheme.primary
-    val slotDotColor = if (darkHeaderStyle) Color(0xFF93C5FD) else MaterialTheme.colorScheme.secondary
-    val outlineColor = if (darkHeaderStyle) Color(0xFF334155) else MaterialTheme.colorScheme.outlineVariant
+    val sleepColor = if (darkHeaderStyle) Color(0xFF1A1714) else Color(0xFFE0D9CC)
+    val passedColor = if (darkHeaderStyle) Color(0xFF3E3933) else Color(0xFFCFC7B8)
+    val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF344C40) else Color(0xFFD5E6DC)
+    val arrowColor = MaterialTheme.colorScheme.primary
+    val slotDotColor = MaterialTheme.colorScheme.tertiary
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
 
     val totalHeight = (barHeightDp + 10f).dp
 

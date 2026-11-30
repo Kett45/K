@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ThemeMode
 
 data class AdatyExtendedColors(
+    val isDark: Boolean,
     val fridayBg: Color,
     val fridayBorder: Color,
     val fridayText: Color,
@@ -34,13 +35,14 @@ data class AdatyExtendedColors(
 )
 
 private val LightExtendedColors = AdatyExtendedColors(
+    isDark = false,
     fridayBg = FridayGoldLight,
     fridayBorder = FridayGoldBorderLight,
     fridayText = FridayGoldTextLight,
     goodDayBg = MintSuccessSoft,
     goodDayFg = MintSuccess,
     mixedDayBg = AmberMixedSoft,
-    mixedDayFg = Color(0xFFB45309),
+    mixedDayFg = Color(0xFF966224),
     badDayBg = CoralBadSoft,
     badDayFg = CoralBad,
     checkedCellBg = CheckedCellBgLight,
@@ -54,15 +56,16 @@ private val LightExtendedColors = AdatyExtendedColors(
 )
 
 private val DarkExtendedColors = AdatyExtendedColors(
+    isDark = true,
     fridayBg = FridayGoldDark,
     fridayBorder = FridayGoldBorderDark,
     fridayText = FridayGoldTextDark,
     goodDayBg = MintSuccessDark,
     goodDayFg = EmeraldAccentDark,
     mixedDayBg = AmberMixedDark,
-    mixedDayFg = Color(0xFFFBBF24),
+    mixedDayFg = Color(0xFFE0B472),
     badDayBg = CoralBadDark,
-    badDayFg = Color(0xFFF87171),
+    badDayFg = Color(0xFFDC887E),
     checkedCellBg = CheckedCellBgDark,
     checkedCellFg = CheckedCellFgDark,
     subtleCard = ObsidianElevated,
@@ -77,17 +80,17 @@ val LocalAdatyColors = staticCompositionLocalOf { LightExtendedColors }
 
 private val AdatyLightColorScheme = lightColorScheme(
     primary = NavyPrimaryLight,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFFFCFBF8),
     primaryContainer = NavyContainerLight,
     onPrimaryContainer = NavyOnContainerLight,
     secondary = EmeraldAccentLight,
-    onSecondary = Color.White,
+    onSecondary = Color(0xFFFCFBF8),
     secondaryContainer = EmeraldSoftLight,
     onSecondaryContainer = EmeraldOnContainerLight,
-    tertiary = Color(0xFF0284C7),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE0F2FE),
-    onTertiaryContainer = Color(0xFF075985),
+    tertiary = Color(0xFF8C6D53),
+    onTertiary = Color(0xFFFCFBF8),
+    tertiaryContainer = Color(0xFFF0E6DA),
+    onTertiaryContainer = Color(0xFF523D2B),
     background = PorcelainBg,
     onBackground = SlateInk,
     surface = PorcelainSurface,
@@ -97,9 +100,9 @@ private val AdatyLightColorScheme = lightColorScheme(
     outline = PorcelainOutline,
     outlineVariant = PorcelainOutlineSubtle,
     error = CoralBad,
-    onError = Color.White,
+    onError = Color(0xFFFCFBF8),
     errorContainer = CoralBadSoft,
-    onErrorContainer = Color(0xFF991B1B)
+    onErrorContainer = Color(0xFF7A342D)
 )
 
 private val AdatyDarkColorScheme = darkColorScheme(
@@ -111,10 +114,10 @@ private val AdatyDarkColorScheme = darkColorScheme(
     onSecondary = EmeraldOnSecondaryDark,
     secondaryContainer = EmeraldContainerDark,
     onSecondaryContainer = EmeraldOnContainerDark,
-    tertiary = Color(0xFF38BDF8),
-    onTertiary = Color(0xFF082F49),
-    tertiaryContainer = Color(0xFF0C4A6E),
-    onTertiaryContainer = Color(0xFFE0F2FE),
+    tertiary = Color(0xFFC8A88A),
+    onTertiary = Color(0xFF2E2218),
+    tertiaryContainer = Color(0xFF3E3024),
+    onTertiaryContainer = Color(0xFFF0E2D2),
     background = ObsidianBg,
     onBackground = FrostLight,
     surface = ObsidianSurface,
@@ -123,18 +126,18 @@ private val AdatyDarkColorScheme = darkColorScheme(
     onSurfaceVariant = FrostMuted,
     outline = ObsidianOutline,
     outlineVariant = ObsidianOutlineSubtle,
-    error = Color(0xFFF87171),
-    onError = Color(0xFF450A0A),
+    error = Color(0xFFDC887E),
+    onError = Color(0xFF3B1916),
     errorContainer = CoralBadDark,
-    onErrorContainer = Color(0xFFFECACA)
+    onErrorContainer = Color(0xFFF5CFCB)
 )
 
 private val AdatyShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp)
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

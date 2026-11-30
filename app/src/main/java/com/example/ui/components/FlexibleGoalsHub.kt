@@ -207,19 +207,18 @@ fun FlexibleGoalsHub(
         modifier = modifier
             .fillMaxWidth()
             .testTag("flexible_goals_hub"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shadowElevation = 0.5.dp
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            // --- Compact Mobile Header ---
+            // --- Calm Breathable Header ---
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -291,6 +290,36 @@ fun FlexibleGoalsHub(
                 }
             }
 
+            // Precompute 6-horizon counts once per goals/period change instead of 12 list scans per frame
+            val scopeGoalStats = remember(allGoals, referenceDate, weekKey, monthKey, quarterKey, yearKey) {
+                val dayIso = referenceDate.toIsoString()
+                val monthIso = monthKey.toIsoString()
+                scopes.associateWith { scope ->
+                    val pKey = when (scope) {
+                        GoalScope.DAY -> dayIso
+                        GoalScope.WEEK -> weekKey
+                        GoalScope.MONTH -> monthIso
+                        GoalScope.QUARTER -> quarterKey
+                        GoalScope.YEAR -> yearKey
+                        GoalScope.CUSTOM -> CUSTOM_PERIOD_KEY
+                    }
+                    var total = 0
+                    var done = 0
+                    for (g in allGoals) {
+                        val matches = if (scope == GoalScope.CUSTOM) {
+                            g.scope == GoalScope.CUSTOM.name
+                        } else {
+                            g.scope == scope.name && g.periodKey == pKey
+                        }
+                        if (matches) {
+                            total++
+                            if (g.done) done++
+                        }
+                    }
+                    total to done
+                }
+            }
+
             // --- Horizontal 6-Horizon Switcher Pills ---
             Row(
                 modifier = Modifier
@@ -302,24 +331,7 @@ fun FlexibleGoalsHub(
             ) {
                 scopes.forEach { scope ->
                     val selected = scope == selectedScope
-                    val pKey = when (scope) {
-                        GoalScope.DAY -> referenceDate.toIsoString()
-                        GoalScope.WEEK -> weekKey
-                        GoalScope.MONTH -> monthKey.toIsoString()
-                        GoalScope.QUARTER -> quarterKey
-                        GoalScope.YEAR -> yearKey
-                        GoalScope.CUSTOM -> CUSTOM_PERIOD_KEY
-                    }
-                    val scopeCount = if (scope == GoalScope.CUSTOM) {
-                        allGoals.count { it.scope == GoalScope.CUSTOM.name }
-                    } else {
-                        allGoals.count { it.scope == scope.name && it.periodKey == pKey }
-                    }
-                    val scopeDone = if (scope == GoalScope.CUSTOM) {
-                        allGoals.count { it.scope == GoalScope.CUSTOM.name && it.done }
-                    } else {
-                        allGoals.count { it.scope == scope.name && it.periodKey == pKey && it.done }
-                    }
+                    val (scopeCount, scopeDone) = scopeGoalStats[scope] ?: (0 to 0)
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -508,50 +520,8 @@ fun FlexibleGoalsHub(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Carry-over banner
-            if (prevUnfinishedCount > 0 && prevPeriodKey != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${strings.carryOverBannerTitle} ($prevUnfinishedCount)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    TextButton(
-                        onClick = { showCarryOverConfirm = true },
-                        modifier = Modifier.testTag("goals_hub_carry_over_btn")
-                    ) {
-                        Text(
-                            text = strings.carryOverAction,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
 
             // Goals List (SwipeToDismissBox removed to prevent vertical scroll hijacking on mobile!)
             if (visibleGoals.isEmpty()) {
