@@ -42,6 +42,7 @@ class AdatyRepository(
     val goalsFlow: Flow<List<GoalEntity>> = db.goalDao().observeAll()
     val remindersFlow: Flow<List<ReminderEntity>> = db.reminderDao().observeAll()
     val voiceNotesFlow: Flow<List<VoiceNoteEntity>> = db.voiceNoteDao().observeAll()
+    val dayPhotosFlow: Flow<List<DayPhotoEntity>> = db.dayPhotoDao().observeAll()
     val freezesFlow: Flow<List<StreakFreezeEntity>> = db.streakFreezeDao().observeAll()
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
     val clock: ClockRepository = ClockRepository(context, db, settingsStore)
@@ -52,7 +53,7 @@ class AdatyRepository(
         if (db.slotDao().count() == 0) {
             db.slotDao().insert(
                 SlotEntity(
-                    name = "بداية اليوم",
+                    name = "Tagesbeginn",
                     timeMinutes = 7 * 60,
                     sortOrder = 0,
                     defaultKey = "start"
@@ -60,7 +61,7 @@ class AdatyRepository(
             )
             db.slotDao().insert(
                 SlotEntity(
-                    name = "منتصف اليوم",
+                    name = "Mittag",
                     timeMinutes = 12 * 60,
                     sortOrder = 1,
                     defaultKey = "midday"
@@ -68,7 +69,7 @@ class AdatyRepository(
             )
             db.slotDao().insert(
                 SlotEntity(
-                    name = "نهاية اليوم",
+                    name = "Tagesende",
                     timeMinutes = 19 * 60,
                     sortOrder = 2,
                     defaultKey = "end"
@@ -275,6 +276,46 @@ class AdatyRepository(
     suspend fun deleteVoiceNote(note: VoiceNoteEntity) {
         db.voiceNoteDao().delete(note)
         runCatching { File(note.filePath).delete() }
+    }
+
+    // --- Day Photos ---
+    fun createNewDayPhotoFile(dateIso: String): File {
+        val dir = File(context.filesDir, "day_photos")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "photo_${dateIso}_${System.currentTimeMillis()}.jpg")
+    }
+
+    suspend fun addDayPhotoFromFile(dateIso: String, title: String, file: File): Long {
+        return db.dayPhotoDao().insert(
+            DayPhotoEntity(
+                date = dateIso,
+                title = title.trim().ifEmpty { "Foto $dateIso" },
+                filePath = file.absolutePath,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun addDayPhotoFromUri(dateIso: String, title: String, sourceUri: Uri): Long? {
+        return runCatching {
+            val destFile = createNewDayPhotoFile(dateIso)
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return null
+            if (!destFile.exists() || destFile.length() == 0L) return null
+            addDayPhotoFromFile(dateIso, title, destFile)
+        }.getOrNull()
+    }
+
+    suspend fun renameDayPhoto(photo: DayPhotoEntity, newTitle: String) {
+        db.dayPhotoDao().update(photo.copy(title = newTitle.trim().ifEmpty { photo.title }))
+    }
+
+    suspend fun deleteDayPhoto(photo: DayPhotoEntity) {
+        db.dayPhotoDao().delete(photo)
+        runCatching { File(photo.filePath).delete() }
     }
 
     // --- Goals ---

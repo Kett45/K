@@ -10,8 +10,7 @@ enum class AppLanguage(val code: String) {
     DE("de");
 
     companion object {
-        fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code == code } ?: AR
+        fun fromCode(@Suppress("UNUSED_PARAMETER") code: String?): AppLanguage = DE
     }
 }
 
@@ -331,6 +330,18 @@ data class VoiceNoteEntity(
 )
 
 @Entity(
+    tableName = "day_photos",
+    indices = [Index("date")]
+)
+data class DayPhotoEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: String, // YYYY-MM-DD
+    val title: String,
+    val filePath: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
     tableName = "streak_freezes",
     primaryKeys = ["date", "habitId"],
     foreignKeys = [
@@ -355,9 +366,9 @@ data class SleepSchedule(
 )
 
 data class AppSettings(
-    val language: AppLanguage = AppLanguage.AR,
+    val language: AppLanguage = AppLanguage.DE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val firstDayMode: FirstDayMode = FirstDayMode.AUTO,
+    val firstDayMode: FirstDayMode = FirstDayMode.MONDAY,
     val dayGoalsPosition: DayGoalsPosition = DayGoalsPosition.TOP,
     val defaultSleepMinutes: Int = 23 * 60,
     val defaultWakeMinutes: Int = 6 * 60 + 30,
@@ -374,7 +385,7 @@ data class AppSettings(
     val visibility: UiVisibilitySettings = UiVisibilitySettings()
 ) {
     fun resolvedStartIsoDay(): Int = when (firstDayMode) {
-        FirstDayMode.AUTO -> if (language == AppLanguage.AR) 6 else 1
+        FirstDayMode.AUTO -> 1
         FirstDayMode.SATURDAY -> 6
         FirstDayMode.MONDAY -> 1
     }

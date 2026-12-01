@@ -1,14 +1,24 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.view.SoundEffectConstants
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,14 +44,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,15 +76,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.example.data.AdatyRepository
 import com.example.data.DayEntryEntity
+import com.example.data.DayPhotoEntity
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
 import com.example.data.HabitEntity
@@ -94,6 +115,7 @@ import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
 import com.example.util.formatNumberClean
 import com.example.util.formatTimeMinutes
+import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -125,8 +147,13 @@ fun DayScreen(
     onOpenWeek: (String) -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenClock: () -> Unit = {},
-    onManualFreeze: (String, Long) -> Unit = { _, _ -> }
+    onManualFreeze: (String, Long) -> Unit = { _, _ -> },
+    onCreateCameraPhotoFile: (String) -> File = { File("") },
+    onAddCameraPhoto: (String, File) -> Unit = { _, _ -> },
+    onAddGalleryPhoto: (String, Uri) -> Unit = { _, _ -> },
+    onDeletePhoto: (DayPhotoEntity) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
     val haptic = LocalHapticFeedback.current
@@ -214,7 +241,50 @@ fun DayScreen(
     }
 
     val dayVoiceNotes = uiState.voiceNotesByDate[dateIso].orEmpty()
+    val dayPhotos = uiState.photosByDate[dateIso].orEmpty()
     val vis = uiState.settings.visibility
+
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedFile = pendingCameraFile
+        if (success && capturedFile != null && capturedFile.exists()) {
+            onAddCameraPhoto(dateIso, capturedFile)
+        }
+        pendingCameraFile = null
+    }
+
+    val launchCameraCapture = {
+        runCatching {
+            val file = onCreateCameraPhotoFile(dateIso)
+            pendingCameraFile = file
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            takePictureLauncher.launch(uri)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        }
+    }
+
+    val pickGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onAddGalleryPhoto(dateIso, uri)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -227,14 +297,17 @@ fun DayScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // --- Soft Warm Paper Hero Summary Card (no heavy dark gradient blocks!) ---
+            // --- Luxury Obsidian & Neon Glass Hero Summary Card ---
             if (vis.showDayHeroCard) {
                 item(key = "home_hero_card") {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = Color.Transparent,
-                        shadowElevation = 1.dp,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
@@ -482,12 +555,22 @@ fun DayScreen(
                     }
                 }
             } else {
-                // Sleek single-row Date + Completion + Clock + Stats Header Bar (borderless soft depth)
+                // Sleek Glassmorphic Single-Row Date + Neon Completion + Clock + Stats Header Card
                 item(key = "day_compact_date_bar") {
+                    val headerBorderBrush = remember(adatyColors.emeraldAccent) {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFF38BDF8).copy(alpha = 0.45f),
+                                Color(0xFF28344E).copy(alpha = 0.70f),
+                                adatyColors.emeraldAccent.copy(alpha = 0.45f)
+                            )
+                        )
+                    }
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.5.dp,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(1.dp, headerBorderBrush),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("day_compact_date_bar")
@@ -495,7 +578,7 @@ fun DayScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -512,6 +595,7 @@ fun DayScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                         contentDescription = "Prev day",
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -533,13 +617,18 @@ fun DayScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = "Next day",
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
                                 if (summary.totalHabits > 0) {
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = adatyColors.emeraldSoft
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = adatyColors.emeraldSoft,
+                                        border = BorderStroke(
+                                            width = 0.8.dp,
+                                            color = adatyColors.emeraldAccent.copy(alpha = 0.50f)
+                                        )
                                     ) {
                                         Text(
                                             text = "${summary.completedHabits}/${summary.totalHabits} • ${(summary.score * 100).roundToInt()}%",
@@ -547,19 +636,23 @@ fun DayScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = adatyColors.emeraldAccent,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 if (dateKey != today) {
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                        border = BorderStroke(
+                                            width = 0.8.dp,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+                                        ),
                                         onClick = onJumpToday,
                                         modifier = Modifier.testTag("day_today_button")
                                     ) {
@@ -567,8 +660,8 @@ fun DayScreen(
                                             text = strings.today,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
@@ -709,92 +802,190 @@ fun DayScreen(
             } else {
                 items(items = uiState.slots, key = { "slot_${it.id}" }) { slot ->
                     val slotHabits = habitsBySlot[slot.id].orEmpty()
+                    val completedInSlot = remember(slotHabits, entriesForDay) {
+                        slotHabits.count { h -> AdatyRepository.isEntryCompleted(h, entriesForDay[h.id]) }
+                    }
+                    val allSlotDone = slotHabits.isNotEmpty() && completedInSlot == slotHabits.size
 
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.5.dp,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (allSlotDone) {
+                                adatyColors.emeraldAccent.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                            }
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            // Sleek Slot Header with Vertical Neon Accent Strip & Live Progress Pill
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.5.dp)
+                                            .height(18.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (allSlotDone) adatyColors.emeraldAccent
+                                                else MaterialTheme.colorScheme.primary
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Icon(
                                         imageVector = Icons.Filled.Schedule,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = if (allSlotDone) adatyColors.emeraldAccent else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = localizedSlotName(slot, strings),
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                                        border = BorderStroke(
+                                            width = 0.7.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                                        )
                                     ) {
                                         Text(
                                             text = formatTimeMinutes(slot.timeMinutes),
                                             fontFamily = DisplayFontFamily,
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
+                                    if (slotHabits.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (allSlotDone) {
+                                                adatyColors.emeraldSoft
+                                            } else {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            },
+                                            border = BorderStroke(
+                                                width = 0.7.dp,
+                                                color = if (allSlotDone) {
+                                                    adatyColors.emeraldAccent.copy(alpha = 0.45f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                                }
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "$completedInSlot/${slotHabits.size}",
+                                                fontFamily = DisplayFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (allSlotDone) {
+                                                    adatyColors.emeraldAccent
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary
+                                                },
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                 }
-                                IconButton(
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    border = BorderStroke(
+                                        width = 0.75.dp,
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                                    ),
                                     onClick = { onOpenAddHabitForDay(slot.id) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(30.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = strings.addHabitToDay,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Add,
+                                            contentDescription = strings.addHabitToDay,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
 
+                            // Unified Grouped Container for all Habit Rows in this Time Slot
                             if (slotHabits.isEmpty()) {
                                 Text(
                                     text = strings.noHabitsDay,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             } else {
-                                slotHabits.forEach { habit ->
-                                    val entry = entriesForDay[habit.id]
-                                    val reminder = uiState.remindersByHabitId[habit.id]
-                                    val streakInfo = streakInfos[habit.id]
-                                    DayHabitItemRow(
-                                        habit = habit,
-                                        entry = entry,
-                                        reminder = reminder,
-                                        streakInfo = if (vis.showStreaksAndFreezes) streakInfo else null,
-                                        onTap = {
-                                            view.playSoundEffect(SoundEffectConstants.CLICK)
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            if (habit.habitTypeEnum() == HabitType.CHECK) {
-                                                onToggleCheckHabit(dateIso, habit)
-                                            } else {
-                                                numberDialogHabit = habit
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                    border = BorderStroke(
+                                        width = 0.85.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        slotHabits.forEachIndexed { index, habit ->
+                                            val entry = entriesForDay[habit.id]
+                                            val reminder = uiState.remindersByHabitId[habit.id]
+                                            val streakInfo = streakInfos[habit.id]
+                                            DayHabitItemRow(
+                                                habit = habit,
+                                                entry = entry,
+                                                reminder = reminder,
+                                                streakInfo = if (vis.showStreaksAndFreezes) streakInfo else null,
+                                                onTap = {
+                                                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    if (habit.habitTypeEnum() == HabitType.CHECK) {
+                                                        onToggleCheckHabit(dateIso, habit)
+                                                    } else {
+                                                        numberDialogHabit = habit
+                                                    }
+                                                },
+                                                onLongPress = { onEditHabit(habit) }
+                                            )
+                                            if (index < slotHabits.lastIndex) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(start = 56.dp, end = 12.dp),
+                                                    thickness = 0.65.dp,
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                                                )
                                             }
-                                        },
-                                        onLongPress = { onEditHabit(habit) }
-                                    )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -874,7 +1065,154 @@ fun DayScreen(
                 }
             }
 
-            // --- Section 4: Per-Day Voice Recordings ---
+            // --- Section 4: Daily Photos Capture & Attachment (Tagesfotos) ---
+            item(key = "day_photos_card") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("day_photos_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.PhotoCamera,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Tagesfotos (${dayPhotos.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val hasPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.CAMERA
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (hasPerm) {
+                                            launchCameraCapture()
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .testTag("day_photo_camera_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhotoCamera,
+                                        contentDescription = "Kamera",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Kamera", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        pickGalleryLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .testTag("day_photo_gallery_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhotoLibrary,
+                                        contentDescription = "Galerie",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Galerie", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (dayPhotos.isEmpty()) {
+                            Text(
+                                text = "Halte besondere Momente oder Fortschritte dieses Tages per Kamera oder Galerie fest.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                dayPhotos.forEach { photo ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(
+                                                width = 1.2.dp,
+                                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable { previewPhoto = photo }
+                                            .testTag("day_photo_thumb_${photo.id}")
+                                    ) {
+                                        LocalPhotoThumbnail(
+                                            filePath = photo.filePath,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.65f),
+                                            onClick = { onDeletePhoto(photo) },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(24.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Delete,
+                                                    contentDescription = strings.delete,
+                                                    tint = Color(0xFFFF5252),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Section 5: Per-Day Voice Recordings ---
             if (vis.showVoiceNotesSection) {
                 item(key = "day_voice_notes") {
                     DayVoiceNotesSection(
@@ -887,6 +1225,17 @@ fun DayScreen(
         }
 
         ConfettiCelebrationOverlay(triggerKey = confettiTrigger)
+    }
+
+    previewPhoto?.let { photo ->
+        FullScreenPhotoDialog(
+            photo = photo,
+            onDismiss = { previewPhoto = null },
+            onDelete = {
+                onDeletePhoto(photo)
+                previewPhoto = null
+            }
+        )
     }
 
     // Number Habit Chooser Dialog
@@ -916,146 +1265,169 @@ private fun DayHabitItemRow(
     val accent = Color(habit.colorHex)
 
     val bgColor by animateColorAsState(
-        targetValue = if (completed) adatyColors.checkedCellBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        targetValue = if (completed) adatyColors.checkedCellBg.copy(alpha = 0.65f) else Color.Transparent,
         animationSpec = tween(160),
         label = "habit_cell_bg"
     )
+    val checkScale by animateFloatAsState(
+        targetValue = if (completed) 1f else 0.90f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "habit_check_scale"
+    )
     val contentColor = if (completed) adatyColors.checkedCellFg else MaterialTheme.colorScheme.onSurface
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = bgColor,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
             .combinedClickable(
                 onClick = onTap,
                 onLongClick = onLongPress
             )
-            .testTag("day_habit_row_${habit.id}")
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("day_habit_row_${habit.id}"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        // Neon Squircle Icon Badge
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(
+                    if (completed) adatyColors.emeraldAccent.copy(alpha = 0.18f)
+                    else accent.copy(alpha = 0.15f)
+                )
+                .border(
+                    width = 0.85.dp,
+                    color = if (completed) adatyColors.emeraldAccent.copy(alpha = 0.55f)
+                    else accent.copy(alpha = 0.42f),
+                    shape = RoundedCornerShape(11.dp)
+                ),
+            contentAlignment = Alignment.Center
         ) {
+            Icon(
+                imageVector = habitIconFor(habit.iconKey),
+                contentDescription = null,
+                tint = if (completed) adatyColors.emeraldAccent else accent,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = habit.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (completed) FontWeight.Bold else FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (reminder != null && reminder.enabled) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Alarm,
+                        contentDescription = null,
+                        tint = contentColor.copy(alpha = 0.68f),
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = formatTimeMinutes(reminder.timeMinutes),
+                        fontFamily = DisplayFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.68f)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        if (streakInfo != null && (streakInfo.currentStreak > 0 || streakInfo.isFrozenToday)) {
+            AnimatedFlameBadge(
+                info = streakInfo,
+                onDarkBackground = adatyColors.isDark
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+
+        if (habit.habitTypeEnum() == HabitType.NUMBER) {
+            val valNum = entry?.numberValue
+            val badgeText = buildString {
+                append(valNum?.let { formatNumberClean(it) } ?: "0")
+                habit.targetValue?.let { append("/${formatNumberClean(it)}") }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (completed) adatyColors.emeraldAccent.copy(alpha = 0.18f) else accent.copy(alpha = 0.14f),
+                border = BorderStroke(
+                    width = 0.85.dp,
+                    color = if (completed) adatyColors.emeraldAccent.copy(alpha = 0.55f) else accent.copy(alpha = 0.42f)
+                ),
+                modifier = Modifier.graphicsLayer {
+                    scaleX = checkScale
+                    scaleY = checkScale
+                }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (completed) Icons.Filled.Check else Icons.Filled.Numbers,
+                        contentDescription = null,
+                        tint = if (completed) adatyColors.emeraldAccent else accent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = badgeText,
+                        fontFamily = DisplayFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (completed) adatyColors.emeraldAccent else accent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        } else {
+            // Interactive Neon Checkmark Squircle Button
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .graphicsLayer {
+                        scaleX = checkScale
+                        scaleY = checkScale
+                    }
+                    .size(28.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (completed) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else accent.copy(alpha = 0.12f)
+                        if (completed) adatyColors.emeraldAccent
+                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                    )
+                    .border(
+                        width = if (completed) 1.dp else 1.5.dp,
+                        color = if (completed) Color.White.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                        shape = RoundedCornerShape(10.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = habitIconFor(habit.iconKey),
-                    contentDescription = null,
-                    tint = if (completed) MaterialTheme.colorScheme.primary else accent,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = habit.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (reminder != null && reminder.enabled) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Alarm,
-                            contentDescription = null,
-                            tint = contentColor.copy(alpha = 0.65f),
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = formatTimeMinutes(reminder.timeMinutes),
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = contentColor.copy(alpha = 0.65f)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            if (streakInfo != null && (streakInfo.currentStreak > 0 || streakInfo.isFrozenToday)) {
-                AnimatedFlameBadge(
-                    info = streakInfo,
-                    onDarkBackground = adatyColors.isDark
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-
-            if (habit.habitTypeEnum() == HabitType.NUMBER) {
-                val valNum = entry?.numberValue
-                val badgeText = buildString {
-                    append(valNum?.let { formatNumberClean(it) } ?: "0")
-                    habit.targetValue?.let { append("/${formatNumberClean(it)}") }
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (completed) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else accent.copy(alpha = 0.12f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (completed) Icons.Filled.Check else Icons.Filled.Numbers,
-                            contentDescription = null,
-                            tint = if (completed) MaterialTheme.colorScheme.primary else accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = badgeText,
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (completed) MaterialTheme.colorScheme.primary else accent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                        .then(
-                            if (!completed) Modifier.border(
-                                width = 1.5.dp,
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                                shape = CircleShape
-                            ) else Modifier
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (completed) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                if (completed) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = Color(0xFF042617),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

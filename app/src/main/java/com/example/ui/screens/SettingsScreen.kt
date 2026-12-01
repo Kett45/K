@@ -174,7 +174,8 @@ fun SettingsScreen(
     onRestoreFullBackup: (Uri) -> Unit = {},
     onSetClockFaceStyle: (ClockFaceStyle) -> Unit = {},
     onOpenClock: () -> Unit = {},
-    onOpenGuide: () -> Unit = {}
+    onOpenGuide: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -240,177 +241,6 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-        }
-
-        // --- Clock Hub & Home-Screen Clock Widget Face Style ---
-        item(key = "settings_clock_card") {
-            SettingsCard(title = strings.settingsClockSection, icon = Icons.Filled.Alarm) {
-                Text(
-                    text = strings.clockFaceStyleSection,
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        ClockFaceStyle.DIGITAL_MODERN to strings.clockStyleDigitalModern,
-                        ClockFaceStyle.ANALOG_CLASSIC to strings.clockStyleAnalogClassic,
-                        ClockFaceStyle.MINIMAL_CLEAN to strings.clockStyleMinimalClean,
-                        ClockFaceStyle.NEON_NIGHT to strings.clockStyleNeonNight
-                    ).forEach { (style, label) ->
-                        val selected = settings.clockFaceStyle == style
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            onClick = { onSetClockFaceStyle(style) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_clock_style_${style.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = strings.clockWidgetTapHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FilledTonalButton(
-                    onClick = onOpenClock,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_open_clock_btn")
-                ) {
-                    Icon(Icons.Filled.Alarm, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.settingsOpenClockButton, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // --- Language ---
-        item(key = "settings_language_card") {
-            SettingsCard(title = strings.languageSection, icon = Icons.Filled.Language) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = settings.language == AppLanguage.AR,
-                        onClick = { onSetLanguage(AppLanguage.AR) },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        modifier = Modifier.testTag("settings_lang_ar")
-                    ) { Text(strings.languageArabic, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
-                    SegmentedButton(
-                        selected = settings.language == AppLanguage.DE,
-                        onClick = { onSetLanguage(AppLanguage.DE) },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                        modifier = Modifier.testTag("settings_lang_de")
-                    ) { Text(strings.languageGerman, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
-                }
-            }
-        }
-
-        // --- Theme ---
-        item(key = "settings_theme_card") {
-            SettingsCard(title = strings.themeSection, icon = Icons.Filled.Palette) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = settings.themeMode == ThemeMode.SYSTEM,
-                        onClick = { onSetThemeMode(ThemeMode.SYSTEM) },
-                        shape = SegmentedButtonDefaults.itemShape(0, 3),
-                        modifier = Modifier.testTag("settings_theme_system")
-                    ) { Text(strings.themeSystem, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                    SegmentedButton(
-                        selected = settings.themeMode == ThemeMode.LIGHT,
-                        onClick = { onSetThemeMode(ThemeMode.LIGHT) },
-                        shape = SegmentedButtonDefaults.itemShape(1, 3),
-                        modifier = Modifier.testTag("settings_theme_light")
-                    ) { Text(strings.themeLight, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                    SegmentedButton(
-                        selected = settings.themeMode == ThemeMode.DARK,
-                        onClick = { onSetThemeMode(ThemeMode.DARK) },
-                        shape = SegmentedButtonDefaults.itemShape(2, 3),
-                        modifier = Modifier.testTag("settings_theme_dark")
-                    ) { Text(strings.themeDark, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                }
-            }
-        }
-
-        // --- Display Size, Font Scaling & Accessibility ---
-        item(key = "settings_display_scale_card") {
-            DisplayScaleSettingsCard(
-                settings = settings,
-                screenWidthDp = screenWidthDp,
-                baseDensity = baseDensity,
-                onSelectPreset = onSetDisplayScalePreset,
-                onSetCustomUiScale = onSetCustomUiScale,
-                onSetCustomFontScale = onSetCustomFontScale,
-                onResetToAuto = onResetDisplayScaleToAuto
-            )
-        }
-
-        // --- Element Visibility Customization ---
-        item(key = "settings_visibility_card") {
-            VisibilitySettingsCard(
-                visibility = settings.visibility,
-                onUpdateVisibility = onUpdateVisibility,
-                onShowAll = onShowAllElements
-            )
-        }
-
-        // --- Calendar & Goals Preferences ---
-        item(key = "settings_calendar_card") {
-            SettingsCard(title = strings.calendarSection, icon = Icons.Filled.Schedule) {
-                Text(text = strings.firstDayOfWeekLabel, style = MaterialTheme.typography.labelLarge)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        FirstDayMode.AUTO to strings.firstDayAuto,
-                        FirstDayMode.SATURDAY to strings.firstDaySaturday,
-                        FirstDayMode.MONDAY to strings.firstDayMonday
-                    ).forEach { (mode, label) ->
-                        val selected = settings.firstDayMode == mode
-                        OutlinedButton(
-                            onClick = { onSetFirstDayMode(mode) },
-                            border = BorderStroke(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = label,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                Text(text = strings.dayGoalsPositionLabel, style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = settings.dayGoalsPosition == DayGoalsPosition.TOP,
-                        onClick = { onSetDayGoalsPosition(DayGoalsPosition.TOP) },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2)
-                    ) { Text(strings.positionAboveHabits) }
-                    SegmentedButton(
-                        selected = settings.dayGoalsPosition == DayGoalsPosition.BOTTOM,
-                        onClick = { onSetDayGoalsPosition(DayGoalsPosition.BOTTOM) },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2)
-                    ) { Text(strings.positionBelowHabits) }
-                }
-            }
         }
 
         // --- Sleep & Wake Schedule ---
@@ -676,49 +506,6 @@ fun SettingsScreen(
             }
         }
 
-        // --- Streak Freeze Protection Mode ---
-        item(key = "settings_freeze_card") {
-            SettingsCard(title = strings.freezeSectionTitle, icon = Icons.Filled.AcUnit) {
-                listOf(
-                    Triple(FreezeMode.HYBRID, strings.freezeModeHybrid, strings.freezeModeHybridDesc),
-                    Triple(FreezeMode.MONTHLY_LIMIT, strings.freezeModeMonthly, strings.freezeModeMonthlyDesc),
-                    Triple(FreezeMode.MANUAL_ONLY, strings.freezeModeManual, strings.freezeModeManualDesc)
-                ).forEach { (mode, title, desc) ->
-                    val selected = settings.freezeMode == mode
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        border = BorderStroke(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        onClick = { onSetFreezeMode(mode) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_freeze_${mode.name.lowercase()}")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = desc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // --- Nightly Summary Notification ---
         item(key = "settings_nightly_card") {
             SettingsCard(title = strings.nightlySummarySection, icon = Icons.Filled.Notifications) {
@@ -846,19 +633,56 @@ fun SettingsScreen(
             }
         }
 
-        // --- Quick Guide ---
-        item(key = "settings_guide_card") {
-            SettingsCard(title = strings.guideSectionTitle, icon = Icons.Filled.HelpOutline) {
-                OutlinedButton(
-                    onClick = onOpenGuide,
-                    shape = RoundedCornerShape(12.dp),
+        // --- Glowing Neon Button at Bottom of Settings: Analysen & Medienarchiv ---
+        item(key = "settings_analytics_archive_card") {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 6.dp,
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_analytics_card")
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("settings_open_guide_btn")
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Filled.HelpOutline, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.guideOpenButton)
+                    Text(
+                        text = "Analysen & Medienarchiv",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Alle Tage, Gewohnheiten, aufgenommenen Fotos und Sprachaufnahmen in einem frei wählbaren Zeitraum übersichtlich durchsuchen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onOpenAnalytics,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_analytics_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Analysen & Medienarchiv öffnen",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
             }
         }
@@ -931,29 +755,47 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 0.5.dp,
+        shadowElevation = 4.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    border = BorderStroke(
+                        width = 0.8.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
             }
             content()

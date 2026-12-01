@@ -182,33 +182,65 @@ fun PinnedDayTimelineBar(
     }
     var compactPill by remember { mutableStateOf(false) }
 
-    val pillBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val pillShape = RoundedCornerShape(if (compactPill) 999.dp else 24.dp)
+    val glassGradient = remember(adatyColors.isDark, adatyColors.heroStart, adatyColors.heroEnd) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = if (adatyColors.isDark) {
+                listOf(
+                    Color(0xFF131926).copy(alpha = 0.96f),
+                    Color(0xFF0E1420).copy(alpha = 0.96f)
+                )
+            } else {
+                listOf(
+                    Color(0xFFFFFFFF).copy(alpha = 0.97f),
+                    Color(0xFFF3F8FC).copy(alpha = 0.97f)
+                )
+            }
+        )
+    }
+    val borderBrush = remember(adatyColors.isDark, adatyColors.emeraldAccent) {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
+            colors = if (adatyColors.isDark) {
+                listOf(
+                    Color(0xFF00F0FF).copy(alpha = 0.85f),
+                    Color(0xFFE040FB).copy(alpha = 0.75f),
+                    Color(0xFF00FF88).copy(alpha = 0.85f)
+                )
+            } else {
+                listOf(
+                    Color(0xFF00B8D4).copy(alpha = 0.85f),
+                    Color(0xFFD500F9).copy(alpha = 0.70f),
+                    Color(0xFF00C853).copy(alpha = 0.85f)
+                )
+            }
+        )
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(if (compactPill) 999.dp else 22.dp),
-            color = pillBg,
-            shadowElevation = 3.dp,
-            border = BorderStroke(0.75.dp, borderColor),
+            shape = pillShape,
+            color = Color.Transparent,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, borderBrush),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(if (compactPill) 999.dp else 22.dp))
+                .clip(pillShape)
+                .background(glassGradient)
                 .clickable { compactPill = !compactPill }
                 .testTag("pinned_day_timeline_bar")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = if (compactPill) 7.dp else 9.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 6.dp)
+                    .padding(horizontal = 14.dp, vertical = if (compactPill) 8.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 7.dp)
             ) {
-                // Single calm smart-notification row: Live Clock + Short Date + Remaining + %
+                // Single glassmorphic smart-notification row: Glowing Live Clock Pill + Date + Remaining + Neon %
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -216,34 +248,38 @@ fun PinnedDayTimelineBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            border = BorderStroke(
+                                0.8.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+                            ),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable { onOpenClock() }
                                 .testTag("top_clock_pill")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AccessTime,
-                                    contentDescription = strings.clockHubTitle,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(12.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
                                 )
                                 Text(
                                     text = formatTimeMinutes(nowMinutes),
                                     fontFamily = DisplayFontFamily,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -251,9 +287,9 @@ fun PinnedDayTimelineBar(
                         }
 
                         Text(
-                            text = "${strings.weekdayShort(today.isoDayOfWeek())}، ${today.day} ${strings.monthName(today.month)}",
+                            text = "${strings.weekdayShort(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -264,34 +300,36 @@ fun PinnedDayTimelineBar(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
                             text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false
                         )
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = adatyColors.emeraldSoft
+                            color = adatyColors.emeraldAccent.copy(alpha = 0.15f),
+                            border = BorderStroke(0.8.dp, adatyColors.emeraldAccent.copy(alpha = 0.45f))
                         ) {
                             Text(
                                 text = "${metrics.percentFinished}%",
                                 fontFamily = DisplayFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = adatyColors.emeraldAccent,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
                             )
                         }
                     }
                 }
 
-                // Soft clipped 24h timeline track (collapses cleanly when user taps pill to compact)
+                // Luminous 24h neon timeline track (collapses cleanly when user taps pill to compact)
                 if (!compactPill) {
                     TimelineTrackCanvas(
                         nowMinutes = nowMinutes,
@@ -300,7 +338,7 @@ fun PinnedDayTimelineBar(
                         slots = slots,
                         showArrow = true,
                         darkHeaderStyle = adatyColors.isDark,
-                        barHeightDp = 7f
+                        barHeightDp = 7.5f
                     )
                 }
             }
@@ -347,16 +385,13 @@ fun DayTimelineCard(
     val metrics = remember(effectiveMinute, dateKey, settings) {
         computeTimelineMetrics(effectiveMinute, dateKey, settings)
     }
-    val isDark = when (settings.themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val isDark = isSystemInDarkTheme()
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 0.5.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        shadowElevation = 2.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("day_timeline_card")
@@ -364,8 +399,8 @@ fun DayTimelineCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -387,7 +422,7 @@ fun DayTimelineCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(7.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
@@ -396,7 +431,7 @@ fun DayTimelineCard(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -425,7 +460,7 @@ fun DayTimelineCard(
                 slots = slots,
                 showArrow = isToday,
                 darkHeaderStyle = isDark,
-                barHeightDp = 14f
+                barHeightDp = 12f
             )
 
             Row(
@@ -494,8 +529,8 @@ fun DayTimelineCard(
 }
 
 /**
- * High-performance O(1) 24-hour bar with exact rounded-capsule clipping (zero square corners bleeding out!).
- * Draws at most 4 analytic segments instead of 144 loop iterations.
+ * High-performance O(1) 24-hour bar with luminous neon gradient progress, crisp slot markers,
+ * and glowing live time cursor.
  */
 @Composable
 private fun TimelineTrackCanvas(
@@ -507,12 +542,20 @@ private fun TimelineTrackCanvas(
     darkHeaderStyle: Boolean,
     barHeightDp: Float
 ) {
-    val sleepColor = if (darkHeaderStyle) Color(0xFF1A1714) else Color(0xFFE0D9CC)
-    val passedColor = if (darkHeaderStyle) Color(0xFF3E3933) else Color(0xFFCFC7B8)
-    val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF344C40) else Color(0xFFD5E6DC)
-    val arrowColor = MaterialTheme.colorScheme.primary
-    val slotDotColor = MaterialTheme.colorScheme.tertiary
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val sleepColor = if (darkHeaderStyle) Color(0xFF060A12) else Color(0xFFD5EDF5)
+    val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF17253B) else Color(0xFFE1F3F9)
+    val neonPassedBrush = remember(darkHeaderStyle) {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
+            colors = if (darkHeaderStyle) {
+                listOf(Color(0xFF00F0FF), Color(0xFFE040FB), Color(0xFF00FF88))
+            } else {
+                listOf(Color(0xFF00B8D4), Color(0xFFD500F9), Color(0xFF00C853))
+            }
+        )
+    }
+    val arrowColor = if (darkHeaderStyle) Color(0xFF00FF88) else Color(0xFF00B8D4)
+    val slotDotColor = if (darkHeaderStyle) Color(0xFFFFFFFF) else Color(0xFF07131F)
+    val outlineColor = if (darkHeaderStyle) Color(0xFF00F0FF).copy(alpha = 0.45f) else Color(0xFF00B8D4).copy(alpha = 0.45f)
 
     val totalHeight = (barHeightDp + 10f).dp
 
@@ -521,7 +564,7 @@ private fun TimelineTrackCanvas(
             .fillMaxWidth()
             .height(totalHeight)
     ) {
-        val barTop = 7.dp.toPx()
+        val barTop = 6.dp.toPx()
         val barHeight = barHeightDp.dp.toPx()
         val totalWidth = size.width
         val radius = barHeight / 2f
@@ -539,26 +582,25 @@ private fun TimelineTrackCanvas(
         }
 
         clipPath(capsulePath) {
-            // 1. Base bright remaining waking hours layer
+            // 1. Base remaining waking track
             drawRect(
                 color = awakeRemainingColor,
                 topLeft = Offset(0f, barTop),
                 size = Size(totalWidth, barHeight)
             )
 
-            // 2. Passed portion up to nowMinutes
+            // 2. Passed portion up to nowMinutes with luminous neon gradient
             val nowX = xOf(nowMinutes)
             if (nowX > 0f) {
                 drawRect(
-                    color = passedColor,
+                    brush = neonPassedBrush,
                     topLeft = Offset(0f, barTop),
                     size = Size(nowX, barHeight)
                 )
             }
 
-            // 3. Sleep intervals (always darker than waking hours)
+            // 3. Sleep intervals (deep obsidian contrast)
             if (sleepMinutes > wakeMinutes) {
-                // Normal schedule: [0..wakeMinutes) and [sleepMinutes..1440]
                 val wakeX = xOf(wakeMinutes)
                 val sleepX = xOf(sleepMinutes)
                 if (wakeX > 0f) {
@@ -576,7 +618,6 @@ private fun TimelineTrackCanvas(
                     )
                 }
             } else if (sleepMinutes < wakeMinutes) {
-                // Night-shift schedule: [sleepMinutes..wakeMinutes)
                 val sleepX = xOf(sleepMinutes)
                 val wakeX = xOf(wakeMinutes)
                 if (wakeX > sleepX) {
@@ -598,33 +639,35 @@ private fun TimelineTrackCanvas(
             style = Stroke(width = 1.dp.toPx())
         )
 
-        // Subtle slot dots on the timeline
-        val dotRadius = (barHeight * 0.28f).coerceIn(2.dp.toPx(), 3.dp.toPx())
+        // Slot marker dots on the timeline
+        val dotRadius = (barHeight * 0.25f).coerceIn(2.dp.toPx(), 3.dp.toPx())
         slots.forEach { slot ->
             val x = xOf(slot.timeMinutes).coerceIn(radius, (totalWidth - radius).coerceAtLeast(radius))
             drawCircle(
-                color = slotDotColor,
+                color = slotDotColor.copy(alpha = 0.85f),
                 radius = dotRadius,
                 center = Offset(x, barTop + barHeight / 2f)
             )
         }
 
-        // Crisp current-time arrow indicator
+        // Luminous current-time indicator needle & halo dot
         if (showArrow) {
             val arrowX = xOf(nowMinutes).coerceIn(4.dp.toPx(), (totalWidth - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
-            val triHalf = 4.dp.toPx()
-            val triPath = Path().apply {
-                moveTo(arrowX, barTop + 0.5.dp.toPx())
-                lineTo(arrowX - triHalf, 1.dp.toPx())
-                lineTo(arrowX + triHalf, 1.dp.toPx())
-                close()
-            }
-            drawPath(path = triPath, color = arrowColor)
+            drawCircle(
+                color = arrowColor.copy(alpha = 0.28f),
+                radius = 5.5.dp.toPx(),
+                center = Offset(arrowX, barTop + barHeight / 2f)
+            )
             drawLine(
                 color = arrowColor,
-                start = Offset(arrowX, barTop),
+                start = Offset(arrowX, barTop - 2.dp.toPx()),
                 end = Offset(arrowX, barTop + barHeight + 2.dp.toPx()),
-                strokeWidth = 2.dp.toPx()
+                strokeWidth = 2.2.dp.toPx()
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 2.2.dp.toPx(),
+                center = Offset(arrowX, barTop + barHeight / 2f)
             )
         }
     }

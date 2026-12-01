@@ -42,7 +42,7 @@ private val LightExtendedColors = AdatyExtendedColors(
     goodDayBg = MintSuccessSoft,
     goodDayFg = MintSuccess,
     mixedDayBg = AmberMixedSoft,
-    mixedDayFg = Color(0xFF966224),
+    mixedDayFg = Color(0xFFB26A00),
     badDayBg = CoralBadSoft,
     badDayFg = CoralBad,
     checkedCellBg = CheckedCellBgLight,
@@ -63,9 +63,9 @@ private val DarkExtendedColors = AdatyExtendedColors(
     goodDayBg = MintSuccessDark,
     goodDayFg = EmeraldAccentDark,
     mixedDayBg = AmberMixedDark,
-    mixedDayFg = Color(0xFFE0B472),
+    mixedDayFg = Color(0xFFFFD740),
     badDayBg = CoralBadDark,
-    badDayFg = Color(0xFFDC887E),
+    badDayFg = Color(0xFFFF5252),
     checkedCellBg = CheckedCellBgDark,
     checkedCellFg = CheckedCellFgDark,
     subtleCard = ObsidianElevated,
@@ -76,21 +76,21 @@ private val DarkExtendedColors = AdatyExtendedColors(
     emeraldSoft = EmeraldContainerDark
 )
 
-val LocalAdatyColors = staticCompositionLocalOf { LightExtendedColors }
+val LocalAdatyColors = staticCompositionLocalOf { DarkExtendedColors }
 
 private val AdatyLightColorScheme = lightColorScheme(
     primary = NavyPrimaryLight,
-    onPrimary = Color(0xFFFCFBF8),
+    onPrimary = Color(0xFFFFFFFF),
     primaryContainer = NavyContainerLight,
     onPrimaryContainer = NavyOnContainerLight,
     secondary = EmeraldAccentLight,
-    onSecondary = Color(0xFFFCFBF8),
+    onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = EmeraldSoftLight,
     onSecondaryContainer = EmeraldOnContainerLight,
-    tertiary = Color(0xFF8C6D53),
-    onTertiary = Color(0xFFFCFBF8),
-    tertiaryContainer = Color(0xFFF0E6DA),
-    onTertiaryContainer = Color(0xFF523D2B),
+    tertiary = NeonPurpleLight,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = NeonPurpleContainerLight,
+    onTertiaryContainer = NeonPurpleOnContainerLight,
     background = PorcelainBg,
     onBackground = SlateInk,
     surface = PorcelainSurface,
@@ -100,9 +100,9 @@ private val AdatyLightColorScheme = lightColorScheme(
     outline = PorcelainOutline,
     outlineVariant = PorcelainOutlineSubtle,
     error = CoralBad,
-    onError = Color(0xFFFCFBF8),
+    onError = Color(0xFFFFFFFF),
     errorContainer = CoralBadSoft,
-    onErrorContainer = Color(0xFF7A342D)
+    onErrorContainer = Color(0xFF7F0019)
 )
 
 private val AdatyDarkColorScheme = darkColorScheme(
@@ -114,10 +114,10 @@ private val AdatyDarkColorScheme = darkColorScheme(
     onSecondary = EmeraldOnSecondaryDark,
     secondaryContainer = EmeraldContainerDark,
     onSecondaryContainer = EmeraldOnContainerDark,
-    tertiary = Color(0xFFC8A88A),
-    onTertiary = Color(0xFF2E2218),
-    tertiaryContainer = Color(0xFF3E3024),
-    onTertiaryContainer = Color(0xFFF0E2D2),
+    tertiary = NeonPurpleDark,
+    onTertiary = NeonPurpleOnDark,
+    tertiaryContainer = NeonPurpleContainerDark,
+    onTertiaryContainer = NeonPurpleOnContainerDark,
     background = ObsidianBg,
     onBackground = FrostLight,
     surface = ObsidianSurface,
@@ -126,10 +126,10 @@ private val AdatyDarkColorScheme = darkColorScheme(
     onSurfaceVariant = FrostMuted,
     outline = ObsidianOutline,
     outlineVariant = ObsidianOutlineSubtle,
-    error = Color(0xFFDC887E),
-    onError = Color(0xFF3B1916),
+    error = Color(0xFFFF5252),
+    onError = Color(0xFF330009),
     errorContainer = CoralBadDark,
-    onErrorContainer = Color(0xFFF5CFCB)
+    onErrorContainer = Color(0xFFFFDADE)
 )
 
 private val AdatyShapes = Shapes(
@@ -142,14 +142,11 @@ private val AdatyShapes = Shapes(
 
 @Composable
 fun AdatyTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    @Suppress("UNUSED_PARAMETER") themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
-    val isDark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    // Automatically follows the device's system light/dark mode
+    val isDark = isSystemInDarkTheme()
 
     val colorScheme = if (isDark) AdatyDarkColorScheme else AdatyLightColorScheme
     val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors

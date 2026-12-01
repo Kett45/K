@@ -51,23 +51,23 @@ fun habitIconFor(key: String): ImageVector =
     HabitIconCatalog.firstOrNull { it.key == key }?.icon ?: Icons.Filled.Star
 
 val HabitColorPalette: List<Long> = listOf(
-    0xFF1E3A8A, // Royal Navy
-    0xFF059669, // Executive Emerald
-    0xFF2563EB, // Sapphire Blue
-    0xFF0D9488, // Deep Teal
-    0xFF4F46E5, // Indigo
-    0xFFD97706, // Refined Amber
-    0xFF0284C7, // Steel Sky
-    0xFF7C3AED, // Royal Violet
-    0xFFDC2626, // Crimson Accent
-    0xFF475569  // Slate Charcoal
+    0xFF00F0FF, // Electric Neon Cyan
+    0xFF00FF88, // Phosphor Neon Green
+    0xFFE040FB, // Radiant Neon Magenta
+    0xFFAA00FF, // Electric Neon Purple
+    0xFFFFEA00, // Cyber Neon Yellow
+    0xFFFF1744, // Laser Neon Crimson
+    0xFF00E5FF, // Aqua Neon Glow
+    0xFF76FF03, // Volt Neon Lime
+    0xFFFF4081, // Neon Hot Pink
+    0xFF651FFF  // Deep Neon Ultraviolet
 )
 
 fun Color.Companion.fromHexLong(hex: Long): Color = Color(hex)
 
-fun localizedSlotName(slot: SlotEntity, strings: AppStrings): String = when (slot.defaultKey) {
-    "start" -> strings.slotDefaultStart
-    "midday" -> strings.slotDefaultMidday
-    "end" -> strings.slotDefaultEnd
+fun localizedSlotName(slot: SlotEntity, strings: AppStrings): String = when {
+    slot.defaultKey == "start" || slot.name == "بداية اليوم" -> strings.slotDefaultStart
+    slot.defaultKey == "midday" || slot.name == "منتصف اليوم" -> strings.slotDefaultMidday
+    slot.defaultKey == "end" || slot.name == "نهاية اليوم" -> strings.slotDefaultEnd
     else -> slot.name
 }

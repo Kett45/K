@@ -207,9 +207,13 @@ fun FlexibleGoalsHub(
         modifier = modifier
             .fillMaxWidth()
             .testTag("flexible_goals_hub"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 0.5.dp
+        shadowElevation = 4.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+        )
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()
@@ -334,11 +338,16 @@ fun FlexibleGoalsHub(
                     val (scopeCount, scopeDone) = scopeGoalStats[scope] ?: (0 to 0)
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary
+                        shape = RoundedCornerShape(11.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            width = if (selected) 1.dp else 0.75.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                        ),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(11.dp))
                             .clickable {
                                 selectedScope = scope
                                 selectedCustomCategory = null
@@ -356,7 +365,7 @@ fun FlexibleGoalsHub(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                color = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface
                             )
                             if (scopeCount > 0) {
@@ -367,8 +376,7 @@ fun FlexibleGoalsHub(
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                    else adatyColors.emeraldAccent
+                                    color = adatyColors.emeraldAccent
                                 )
                             }
                         }

@@ -9,14 +9,20 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -73,7 +79,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -112,8 +120,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.example.export.ExportBackupManager
 import com.example.export.ExportScope
+import com.example.localization.GermanStrings
 import com.example.localization.LocalAppStrings
-import com.example.localization.stringsFor
 import com.example.ui.AdatyViewModel
 import com.example.ui.ClockViewModel
 import com.example.ui.clock.ClockHubScreen
@@ -122,6 +130,7 @@ import com.example.ui.components.OnboardingGuideDialog
 import com.example.ui.components.PinnedDayTimelineBar
 import com.example.ui.components.TelegramMicButton
 import com.example.ui.components.VoiceRecordingOverlayBar
+import com.example.ui.screens.AnalyticsArchiveScreen
 import com.example.ui.screens.DayScreen
 import com.example.ui.screens.HabitsScreen
 import com.example.ui.screens.MonthScreen
@@ -144,6 +153,7 @@ object AdatyRoutes {
     const val CLOCK = "clock"
     const val SETTINGS = "settings"
     const val STATS = "stats"
+    const val ANALYTICS = "analytics"
 }
 
 data class PendingDeepLink(
@@ -228,14 +238,15 @@ private data class BottomTab(
 @Composable
 fun AdatyAppRoot(
     viewModel: AdatyViewModel,
+    clockViewModel: ClockViewModel = viewModel(),
     pendingDeepLink: PendingDeepLink? = null,
     onDeepLinkConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
-    val strings = remember(uiState.settings.language) { stringsFor(uiState.settings.language) }
-    val direction = if (uiState.settings.language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val strings = GermanStrings
+    val direction = LayoutDirection.Ltr
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -427,6 +438,7 @@ fun AdatyAppRoot(
         val resolvedRoute = when (currentRoute) {
             AdatyRoutes.WEEK -> AdatyRoutes.MONTH
             AdatyRoutes.STATS -> AdatyRoutes.DAY
+            AdatyRoutes.ANALYTICS -> AdatyRoutes.SETTINGS
             else -> currentRoute
         }
         tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(0)
@@ -448,15 +460,7 @@ fun AdatyAppRoot(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val baseDensity = LocalDensity.current
         val screenWidthDp = maxWidth.value
-        val resolvedScale = remember(screenWidthDp, uiState.settings) {
-            DisplayScaleResolver.resolve(screenWidthDp, uiState.settings)
-        }
-        val scaledDensity = remember(baseDensity, resolvedScale) {
-            Density(
-                density = baseDensity.density * resolvedScale.uiScale,
-                fontScale = (baseDensity.fontScale * resolvedScale.fontScale).coerceIn(0.75f, 1.85f)
-            )
-        }
+        val scaledDensity = baseDensity
 
         CompositionLocalProvider(
             LocalDensity provides scaledDensity,
@@ -517,10 +521,16 @@ fun AdatyAppRoot(
                         navController = navController,
                         startDestination = AdatyRoutes.DAY,
                         modifier = Modifier.fillMaxSize(),
-                        enterTransition = { fadeIn(animationSpec = tween(100)) },
-                        exitTransition = { fadeOut(animationSpec = tween(80)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(100)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(80)) }
+                        enterTransition = {
+                            fadeIn(animationSpec = tween(150)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(150))
+                        },
+                        exitTransition = { fadeOut(animationSpec = tween(110)) },
+                        popEnterTransition = {
+                            fadeIn(animationSpec = tween(150)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(150))
+                        },
+                        popExitTransition = { fadeOut(animationSpec = tween(110)) }
                     ) {
                         composable(AdatyRoutes.MONTH) {
                             MonthScreen(
@@ -724,6 +734,18 @@ fun AdatyAppRoot(
                                         successMsg = strings.streakManualFreezeApplied,
                                         noFreezesMsg = strings.streakNoFreezesLeft
                                     )
+                                },
+                                onCreateCameraPhotoFile = { dateIso ->
+                                    viewModel.createNewDayPhotoFile(dateIso)
+                                },
+                                onAddCameraPhoto = { dateIso, file ->
+                                    viewModel.addDayPhotoFromCameraFile(dateIso, file)
+                                },
+                                onAddGalleryPhoto = { dateIso, uri ->
+                                    viewModel.addDayPhotoFromGalleryUri(dateIso, uri)
+                                },
+                                onDeletePhoto = { photo ->
+                                    viewModel.deleteDayPhoto(photo)
                                 }
                             )
                         }
@@ -750,7 +772,6 @@ fun AdatyAppRoot(
                         }
 
                         composable(AdatyRoutes.CLOCK) {
-                            val clockViewModel: ClockViewModel = viewModel()
                             ClockHubScreen(
                                 clockViewModel = clockViewModel,
                                 initialOpenAddAlarm = openAddAlarmFromWidget,
@@ -813,7 +834,37 @@ fun AdatyAppRoot(
                                         launchSingleTop = true
                                     }
                                 },
-                                onOpenGuide = { showGuideManually = true }
+                                onOpenGuide = { showGuideManually = true },
+                                onOpenAnalytics = {
+                                    navController.navigate(AdatyRoutes.ANALYTICS) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(AdatyRoutes.ANALYTICS) {
+                            AnalyticsArchiveScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onOpenDay = { dateKey ->
+                                    viewModel.selectDate(dateKey)
+                                    navController.navigate(AdatyRoutes.DAY) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onRenamePhoto = { photo, title ->
+                                    viewModel.renameDayPhoto(photo, title)
+                                },
+                                onDeletePhoto = { photo ->
+                                    viewModel.deleteDayPhoto(photo)
+                                },
+                                onRenameVoiceNote = { note, title ->
+                                    viewModel.renameVoiceNote(note, title)
+                                },
+                                onDeleteVoiceNote = { note ->
+                                    viewModel.deleteVoiceNote(note)
+                                }
                             )
                         }
                     }
@@ -848,19 +899,24 @@ fun AdatyAppRoot(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             elevation = FloatingActionButtonDefaults.elevation(
-                                defaultElevation = 2.dp,
-                                pressedElevation = 4.dp
+                                defaultElevation = 6.dp,
+                                pressedElevation = 8.dp
                             ),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 16.dp, bottom = fabBottomPadding)
-                                .size(52.dp)
+                                .size(54.dp)
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.28f),
+                                    shape = RoundedCornerShape(18.dp)
+                                )
                                 .testTag("fab_add_habit")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = strings.addHabit,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -962,7 +1018,7 @@ fun AdatyAppRoot(
                         }
                     }
 
-                    // 6. Floating Auto-Hiding Bottom Navigation Bar with Chrome-Style Horizontal Swipe Gesture
+                    // 6. Floating Auto-Hiding Bottom Navigation Capsule with Neon Sliding Indicator & Chrome-Style Swipe
                     AnimatedVisibility(
                         visible = showBottomBar,
                         enter = slideInVertically(animationSpec = tween(200)) { it } + fadeIn(tween(160)),
@@ -971,14 +1027,25 @@ fun AdatyAppRoot(
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
+                        val primaryColor = MaterialTheme.colorScheme.primary
+                        val outlineVarColor = MaterialTheme.colorScheme.outlineVariant
+                        val navBorderBrush = remember(primaryColor, outlineVarColor) {
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    primaryColor.copy(alpha = 0.45f),
+                                    outlineVarColor.copy(alpha = 0.75f),
+                                    Color(0xFF10F5A0).copy(alpha = 0.40f)
+                                )
+                            )
+                        }
                         Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                            shape = RoundedCornerShape(28.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                             tonalElevation = 0.dp,
-                            shadowElevation = 4.dp,
+                            shadowElevation = 8.dp,
                             border = BorderStroke(
-                                width = 0.7.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                width = 1.dp,
+                                brush = navBorderBrush
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1017,19 +1084,19 @@ fun AdatyAppRoot(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Subtle Chrome-like horizontal swipe bar indicator at top center
+                                // Subtle luminous horizontal swipe handle at top center
                                 Box(
                                     modifier = Modifier
                                         .padding(top = 5.dp, bottom = 1.dp)
-                                        .width(28.dp)
+                                        .width(30.dp)
                                         .height(3.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.20f))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
                                 )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(62.dp)
+                                        .height(64.dp)
                                         .padding(horizontal = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -1039,11 +1106,38 @@ fun AdatyAppRoot(
                                             (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
                                             (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
 
+                                        val pillScale by animateFloatAsState(
+                                            targetValue = if (selected) 1f else 0.88f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            ),
+                                            label = "nav_pill_scale_${tab.route}"
+                                        )
+                                        val pillBg by animateColorAsState(
+                                            targetValue = if (selected) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            animationSpec = tween(160),
+                                            label = "nav_pill_bg_${tab.route}"
+                                        )
+                                        val iconTint by animateColorAsState(
+                                            targetValue = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            animationSpec = tween(160),
+                                            label = "nav_icon_tint_${tab.route}"
+                                        )
+
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(54.dp)
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .height(56.dp)
+                                                .clip(RoundedCornerShape(18.dp))
                                                 .clickable { navigateToTab(tab.route) }
                                                 .testTag(tab.testTag),
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1051,23 +1145,31 @@ fun AdatyAppRoot(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .width(46.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = pillScale
+                                                        scaleY = pillScale
+                                                    }
+                                                    .width(48.dp)
                                                     .height(30.dp)
                                                     .clip(RoundedCornerShape(15.dp))
-                                                    .background(
-                                                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                                                        else Color.Transparent
+                                                    .background(pillBg)
+                                                    .then(
+                                                        if (selected) {
+                                                            Modifier.border(
+                                                                width = 0.85.dp,
+                                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                                shape = RoundedCornerShape(15.dp)
+                                                            )
+                                                        } else {
+                                                            Modifier
+                                                        }
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
                                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                                     contentDescription = tab.label,
-                                                    tint = if (selected) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
+                                                    tint = iconTint,
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
@@ -1076,9 +1178,9 @@ fun AdatyAppRoot(
                                                 text = tab.label,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = if (selected) {
-                                                    FontWeight.SemiBold
+                                                    FontWeight.Bold
                                                 } else {
-                                                    FontWeight.Normal
+                                                    FontWeight.Medium
                                                 },
                                                 color = if (selected) {
                                                     MaterialTheme.colorScheme.onSurface

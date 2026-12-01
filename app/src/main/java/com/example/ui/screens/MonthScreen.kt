@@ -181,7 +181,11 @@ fun MonthScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 0.5.dp,
+                    shadowElevation = 3.dp,
+                    border = BorderStroke(
+                        width = 0.85.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                    ),
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clickable { showMonthPicker = true }

@@ -216,6 +216,33 @@ interface VoiceNoteDao {
 }
 
 @Dao
+interface DayPhotoDao {
+    @Query("SELECT * FROM day_photos ORDER BY date DESC, createdAt DESC")
+    fun observeAll(): Flow<List<DayPhotoEntity>>
+
+    @Query("SELECT * FROM day_photos ORDER BY date DESC, createdAt DESC")
+    suspend fun getAll(): List<DayPhotoEntity>
+
+    @Query("SELECT * FROM day_photos WHERE date = :date ORDER BY createdAt DESC")
+    fun observeForDate(date: String): Flow<List<DayPhotoEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(photo: DayPhotoEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(photos: List<DayPhotoEntity>)
+
+    @Update
+    suspend fun update(photo: DayPhotoEntity)
+
+    @Delete
+    suspend fun delete(photo: DayPhotoEntity)
+
+    @Query("DELETE FROM day_photos")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface StreakFreezeDao {
     @Query("SELECT * FROM streak_freezes ORDER BY date DESC")
     fun observeAll(): Flow<List<StreakFreezeEntity>>

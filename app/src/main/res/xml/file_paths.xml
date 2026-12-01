@@ -3,4 +3,7 @@
     <cache-path
         name="exports"
         path="exports/" />
+    <files-path
+        name="day_photos"
+        path="day_photos/" />
 </paths>

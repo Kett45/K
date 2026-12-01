@@ -25,6 +25,7 @@ import com.example.data.SlotEntity
 import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
 import com.example.data.ClockFaceStyle
+import com.example.data.DayPhotoEntity
 import com.example.data.UiVisibilitySettings
 import com.example.data.VoiceNoteEntity
 import com.example.export.ExportScope
@@ -66,6 +67,7 @@ data class AdatyUiState(
     val goals: List<GoalEntity> = emptyList(),
     val remindersByHabitId: Map<Long, ReminderEntity> = emptyMap(),
     val voiceNotesByDate: Map<String, List<VoiceNoteEntity>> = emptyMap(),
+    val photosByDate: Map<String, List<DayPhotoEntity>> = emptyMap(),
     val freezes: List<StreakFreezeEntity> = emptyList(),
     val selectedMonth: MonthKey = MonthKey.current(),
     val selectedDate: DateKey = DateKey.today(),
@@ -115,6 +117,19 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             voices.groupBy { it.date }
         }
         .flowOn(Dispatchers.Default)
+
+    private val dayPhotosMapFlow = repo.dayPhotosFlow
+        .map { photos ->
+            photos.groupBy { it.date }
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val mediaMapFlow = combine(
+        voiceNotesMapFlow,
+        dayPhotosMapFlow
+    ) { voices, photos ->
+        voices to photos
+    }.flowOn(Dispatchers.Default)
 
     private val dataFlow = combine(
         repo.settingsFlow,
@@ -225,10 +240,10 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<AdatyUiState> = combine(
         dataFlow,
         metaFlow,
-        voiceNotesMapFlow,
+        mediaMapFlow,
         streakAndFreezeFlow,
         monthGridSummariesFlow
-    ) { d, m, voiceMap, computed, gridSummaries ->
+    ) { d, m, (voiceMap, photoMap), computed, gridSummaries ->
         AdatyUiState(
             settings = d.settings,
             slots = d.slots,
@@ -238,6 +253,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             goals = m.goals,
             remindersByHabitId = m.remindersByHabitId,
             voiceNotesByDate = voiceMap,
+            photosByDate = photoMap,
             freezes = computed.freezes,
             selectedMonth = m.selectedMonth,
             selectedDate = m.selectedDate,
@@ -510,6 +526,37 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteVoiceNote(note: VoiceNoteEntity) {
         viewModelScope.launch(Dispatchers.IO) { repo.deleteVoiceNote(note) }
+    }
+
+    // --- Day Photos ---
+    fun createNewDayPhotoFile(dateIso: String): File = repo.createNewDayPhotoFile(dateIso)
+
+    fun addDayPhotoFromCameraFile(dateIso: String, file: File, title: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.addDayPhotoFromFile(dateIso, title, file)
+            _toastMessages.tryEmit("Foto gespeichert")
+        }
+    }
+
+    fun addDayPhotoFromGalleryUri(dateIso: String, uri: Uri, title: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = repo.addDayPhotoFromUri(dateIso, title, uri)
+            if (saved != null) {
+                _toastMessages.tryEmit("Foto hinzugefügt")
+            }
+        }
+    }
+
+    fun renameDayPhoto(photo: DayPhotoEntity, newTitle: String) {
+        if (newTitle.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) { repo.renameDayPhoto(photo, newTitle) }
+    }
+
+    fun deleteDayPhoto(photo: DayPhotoEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.deleteDayPhoto(photo)
+            _toastMessages.tryEmit("Foto gelöscht")
+        }
     }
 
     // --- Export, Copy for AI, Backup & Restore ---
