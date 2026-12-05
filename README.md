@@ -7,7 +7,9 @@
 
 <br/>
 
-[![تحميل التطبيق مباشرة | Adaty.apk Direkt Herunterladen](https://img.shields.io/badge/%F0%9F%93%A5%20%D8%AA%D8%AD%D9%85%D9%8A%D9%84%20%D8%A7%D9%84%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%D8%A9%20%7C%20Adaty.apk%20Direkt%20Herunterladen-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Kett45/K/releases/latest/download/Adaty.apk)
+<a href="https://github.com/Kett45/K/releases/latest/download/Adaty.apk">
+  <img src="https://img.shields.io/badge/%F0%9F%93%A5%20%D8%AA%D8%AD%D9%85%D9%8A%D9%84%20%D8%A7%D9%84%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%D8%A9-Adaty.apk-059669?style=for-the-badge&logo=android&logoColor=white" alt="تحميل التطبيق مباشرة | Adaty.apk Direkt Herunterladen" />
+</a>
 
 </div>
 
