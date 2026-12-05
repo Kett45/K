@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - 'releases/Adaty.apk'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
@@ -75,6 +78,19 @@ jobs:
           test -s Adaty.apk
           ls -lh Adaty.apk
 
+      - name: Update releases/Adaty.apk on branch
+        run: |
+          mkdir -p releases
+          cp Adaty.apk releases/Adaty.apk
+          if ! git diff --quiet -- releases/Adaty.apk || [ -n "$(git status --porcelain -- releases/Adaty.apk)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f releases/Adaty.apk
+            git commit -m "chore: update releases/Adaty.apk [skip ci]"
+            git pull --rebase --autostash origin "${{ github.ref_name }}" || true
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
       - name: Upload Adaty.apk workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -83,12 +99,13 @@ jobs:
           retention-days: 30
 
       - name: Publish signed Adaty.apk to GitHub Releases
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat <<'EOF' > /tmp/release-notes.md
           ### 📥 تحميل التطبيق المباشر | Direkter App-Download
-          - **الرابط المباشر الدائم:** https://github.com/Kett45/K/releases/latest/download/Adaty.apk
+          - **الرابط المباشر الدائم:** https://github.com/Kett45/K/raw/main/releases/Adaty.apk
           - **العربية:** اضغط على ملف **`Adaty.apk`** بالأسفل أو الرابط المباشر لتحميل التطبيق الموقّع وتثبيته مباشرة على الموبايل (التحديث يحافظ على كل عاداتك وتسجيلاتك).
           - **Deutsch:** Tippe unten auf **`Adaty.apk`**, um die signierte App direkt auf dein Android-Handy herunterzuladen und zu installieren (Updates behalten alle Daten).
           EOF
