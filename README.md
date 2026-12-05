@@ -7,13 +7,7 @@
 
 <br/>
 
-[![تحميل تطبيق عاداتي APK](https://img.shields.io/badge/📥%20تحميل%20التطبيق%20مباشرة-Adaty.apk-1E3A8A?style=for-the-badge&logo=android&logoColor=white)](downloads/Adaty.apk?raw=true)
-&nbsp;
-[![Adaty APK Herunterladen](https://img.shields.io/badge/📥%20APK%20Direkt%20Herunterladen-Adaty.apk-059669?style=for-the-badge&logo=android&logoColor=white)](downloads/Adaty.apk?raw=true)
-
-<br/>
-
-[📦 لو لم يبدأ التحميل مباشرة، اضغط هنا ثم اختر **Download** | Falls der Download nicht startet, hier tippen & **Download** wählen](downloads/Adaty.apk)
+[![تحميل التطبيق مباشرة | Adaty.apk Direkt Herunterladen](https://img.shields.io/badge/%F0%9F%93%A5%20%D8%AA%D8%AD%D9%85%D9%8A%D9%84%20%D8%A7%D9%84%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%D8%A9%20%7C%20Adaty.apk%20Direkt%20Herunterladen-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Kett45/K/releases/latest/download/Adaty.apk)
 
 </div>
 
@@ -22,7 +16,7 @@
 ## 🇸🇦 العربية — عاداتي (Adaty)
 
 ### 📲 طريقة تحميل وتثبيت التطبيق على الموبايل (3 خطوات)
-1. اضغط على زر **📥 تحميل التطبيق مباشرة (Adaty.apk)** بالأعلى (أو الرابط الاحتياطي تحته مباشرة).
+1. اضغط على زر **📥 تحميل التطبيق مباشرة (Adaty.apk)** بالأعلى ليبدأ تنزيل أحدث نسخة فوراً.
 2. بعد انتهاء التحميل، افتح ملف **`Adaty.apk`** من إشعارات الموبايل أو مجلد التنزيلات.
 3. اضغط **تثبيت (Install)** — ولو ظهر تنبيه «السماح بالتثبيت من هذا المصدر»، فعّله مرة واحدة فقط.
 > 💡 **معلومة مهمة:** الملف موقّع وجاهز للتثبيت فوراً، وكل تحديث جديد بيحمل نفس التوقيع، يعني تقدر تحدّث التطبيق فوق النسخة القديمة بدون ما تفقد أي عادة أو هدف أو تسجيل صوتي.
@@ -41,7 +35,7 @@
 ## 🇩🇪 Deutsch — Adaty
 
 ### 📲 Installation auf dem Android-Handy (3 Schritte)
-1. Tippe oben auf **📥 APK Direkt Herunterladen (Adaty.apk)** (oder auf den Ersatz-Link direkt darunter).
+1. Tippe oben auf **📥 Adaty.apk Direkt Herunterladen**, um die neueste Version sofort herunterzuladen.
 2. Öffne die heruntergeladene Datei **`Adaty.apk`** über deine Benachrichtigungen oder den Ordner *Downloads*.
 3. Tippe auf **Installieren** (falls gefragt, erlaube einmalig *Aus dieser Quelle installieren*).
 > 💡 **Gut zu wissen:** Die APK-Datei ist bereits signiert und sofort startklar — Updates behalten dieselbe Signatur, sodass beim Aktualisieren keine Gewohnheiten, Ziele oder Sprachnotizen verloren gehen.
