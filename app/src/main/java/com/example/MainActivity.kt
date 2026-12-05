@@ -11,15 +11,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -30,6 +25,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +33,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +101,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -243,6 +240,21 @@ private data class BottomTab(
     val testTag: String
 )
 
+@Stable
+private class ChromeBarsState {
+    var barsVisible by mutableStateOf(true)
+}
+
+@Stable
+private class AdatyModalState {
+    var showHabitEditor by mutableStateOf(false)
+    var editingHabit by mutableStateOf<HabitEntity?>(null)
+    var preselectedSlotId by mutableStateOf<Long?>(null)
+    var showGuideManually by mutableStateOf(false)
+    var onboardingDismissedThisSession by mutableStateOf(false)
+    var openAddAlarmFromWidget by mutableStateOf(false)
+}
+
 @Composable
 fun AdatyAppRoot(
     viewModel: AdatyViewModel,
@@ -250,63 +262,14 @@ fun AdatyAppRoot(
     pendingDeepLink: PendingDeepLink? = null,
     onDeepLinkConsumed: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeModeFlow.collectAsStateWithLifecycle()
     val strings = GermanStrings
     val direction = LayoutDirection.Ltr
 
     val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
-
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
-
-    var showHabitEditor by remember { mutableStateOf(false) }
-    var editingHabit by remember { mutableStateOf<HabitEntity?>(null) }
-    var preselectedSlotId by remember { mutableStateOf<Long?>(null) }
-    var showGuideManually by remember { mutableStateOf(false) }
-    var onboardingDismissedThisSession by remember { mutableStateOf(false) }
-    var openAddAlarmFromWidget by remember { mutableStateOf(false) }
-
-    var micDragX by remember { mutableFloatStateOf(0f) }
-    var micDragY by remember { mutableFloatStateOf(0f) }
-
-    // Helper lambdas for Export ZIP & Copy for AI
-    val handleExportZip: (ExportScope) -> Unit = { scope ->
-        viewModel.exportZip(
-            scope = scope,
-            monthKey = uiState.selectedMonth,
-            onReady = { zipFile ->
-                ExportBackupManager.launchShareZip(context, zipFile, strings.exportZipButton)
-            },
-            onError = {
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar(strings.exportErrorMsg)
-                }
-            }
-        )
-    }
-    val handleCopyForAi: (ExportScope) -> Unit = { scope ->
-        viewModel.buildCopyForAi(
-            scope = scope,
-            monthKey = uiState.selectedMonth,
-            onReady = { text ->
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Adaty AI Report", text))
-                coroutineScope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(strings.copyForAiSuccess)
-                }
-            },
-            onError = {
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar(strings.exportErrorMsg)
-                }
-            }
-        )
-    }
+    val barsState = remember { ChromeBarsState() }
+    val modalState = remember { AdatyModalState() }
 
     // Handle deep links from Home-Screen Widgets
     LaunchedEffect(pendingDeepLink?.id) {
@@ -322,15 +285,15 @@ fun AdatyAppRoot(
             else -> AdatyRoutes.MONTH
         }
         if (link.openAddAlarm) {
-            openAddAlarmFromWidget = true
+            modalState.openAddAlarmFromWidget = true
         }
         navController.navigate(route) {
             launchSingleTop = true
         }
         if (link.openAddHabit) {
-            editingHabit = null
-            preselectedSlotId = uiState.slots.firstOrNull()?.id
-            showHabitEditor = true
+            modalState.editingHabit = null
+            modalState.preselectedSlotId = viewModel.chromeConfigFlow.value.slots.firstOrNull()?.id
+            modalState.showHabitEditor = true
         }
         onDeepLinkConsumed()
     }
@@ -358,6 +321,534 @@ fun AdatyAppRoot(
             )
         }
     }
+
+    val barsScrollConnection = remember(barsState) {
+        var scrollAcc = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (VoiceRecordingService.state.value.isRecording) {
+                    if (!barsState.barsVisible) barsState.barsVisible = true
+                    scrollAcc = 0f
+                    return Offset.Zero
+                }
+                val dy = available.y
+                if (dy < -1f) {
+                    if (scrollAcc > 0f) scrollAcc = 0f
+                    scrollAcc += dy
+                    if (scrollAcc < -32f && barsState.barsVisible) {
+                        barsState.barsVisible = false
+                        scrollAcc = 0f
+                    }
+                } else if (dy > 1f) {
+                    if (scrollAcc < 0f) scrollAcc = 0f
+                    scrollAcc += dy
+                    if (scrollAcc > 14f && !barsState.barsVisible) {
+                        barsState.barsVisible = true
+                        scrollAcc = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val baseDensity = LocalDensity.current
+
+    CompositionLocalProvider(
+        LocalDensity provides baseDensity,
+        LocalAppStrings provides strings,
+        LocalLayoutDirection provides direction
+    ) {
+        AdatyTheme(themeMode = themeMode) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = {
+                    AdatySnackbarHost(
+                        snackbarHostState = snackbarHostState,
+                        barsState = barsState,
+                        baseDensity = baseDensity
+                    )
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(innerPadding)
+                        .nestedScroll(barsScrollConnection)
+                ) {
+                    AdatyNavHostContent(
+                        navController = navController,
+                        viewModel = viewModel,
+                        clockViewModel = clockViewModel,
+                        snackbarHostState = snackbarHostState,
+                        modalState = modalState,
+                        baseDensity = baseDensity
+                    )
+
+                    AdatyFloatingChromeOverlay(
+                        navController = navController,
+                        viewModel = viewModel,
+                        barsState = barsState,
+                        modalState = modalState,
+                        snackbarHostState = snackbarHostState,
+                        baseDensity = baseDensity,
+                        direction = direction
+                    )
+                }
+            }
+
+            AdatyModalOverlays(
+                viewModel = viewModel,
+                modalState = modalState
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdatySnackbarHost(
+    snackbarHostState: SnackbarHostState,
+    barsState: ChromeBarsState,
+    baseDensity: Density
+) {
+    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
+    val showBottomBar = barsState.barsVisible || recordingState.isRecording
+    val barLiftPx = with(baseDensity) { -68.dp.toPx() }
+    val snackTranslationYPx by animateFloatAsState(
+        targetValue = if (showBottomBar) barLiftPx else 0f,
+        animationSpec = tween(160),
+        label = "snack_bottom_translate"
+    )
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .padding(bottom = 20.dp)
+            .graphicsLayer { translationY = snackTranslationYPx }
+    )
+}
+
+@Composable
+private fun AdatyNavHostContent(
+    navController: NavHostController,
+    viewModel: AdatyViewModel,
+    clockViewModel: ClockViewModel,
+    snackbarHostState: SnackbarHostState,
+    modalState: AdatyModalState,
+    baseDensity: Density
+) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val handleExportZip: (ExportScope) -> Unit = remember(viewModel, context, strings, snackbarHostState, coroutineScope) {
+        { scope ->
+            viewModel.exportZip(
+                scope = scope,
+                monthKey = viewModel.uiState.value.selectedMonth,
+                onReady = { zipFile ->
+                    ExportBackupManager.launchShareZip(context, zipFile, strings.exportZipButton)
+                },
+                onError = {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(strings.exportErrorMsg)
+                    }
+                }
+            )
+        }
+    }
+
+    val handleCopyForAi: (ExportScope) -> Unit = remember(viewModel, context, strings, snackbarHostState, coroutineScope) {
+        { scope ->
+            viewModel.buildCopyForAi(
+                scope = scope,
+                monthKey = viewModel.uiState.value.selectedMonth,
+                onReady = { text ->
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Adaty AI Report", text))
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(strings.copyForAiSuccess)
+                    }
+                },
+                onError = {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(strings.exportErrorMsg)
+                    }
+                }
+            )
+        }
+    }
+
+    val onOpenDay: (DateKey) -> Unit = remember(viewModel, navController) {
+        { dateKey ->
+            viewModel.selectDate(dateKey)
+            navController.navigate(AdatyRoutes.DAY) { launchSingleTop = true }
+        }
+    }
+    val onOpenWeek: (String) -> Unit = remember(viewModel, navController) {
+        { weekKey ->
+            viewModel.selectWeek(weekKey)
+            navController.navigate(AdatyRoutes.WEEK) { launchSingleTop = true }
+        }
+    }
+    val onOpenStats: () -> Unit = remember(navController) {
+        { navController.navigate(AdatyRoutes.STATS) { launchSingleTop = true } }
+    }
+    val onOpenClock: () -> Unit = remember(navController) {
+        { navController.navigate(AdatyRoutes.CLOCK) { launchSingleTop = true } }
+    }
+    val onOpenAnalytics: () -> Unit = remember(navController) {
+        { navController.navigate(AdatyRoutes.ANALYTICS) { launchSingleTop = true } }
+    }
+    val onBack: () -> Unit = remember(navController) {
+        { navController.popBackStack() }
+    }
+    val onOpenAddHabitForSlot: (Long?) -> Unit = remember(viewModel, modalState) {
+        { slotId ->
+            modalState.editingHabit = null
+            modalState.preselectedSlotId = slotId ?: viewModel.chromeConfigFlow.value.slots.firstOrNull()?.id
+            modalState.showHabitEditor = true
+        }
+    }
+    val onOpenAddHabitDefault: () -> Unit = remember(onOpenAddHabitForSlot) {
+        { onOpenAddHabitForSlot(null) }
+    }
+    val onEditHabit: (HabitEntity) -> Unit = remember(modalState) {
+        { habit ->
+            modalState.editingHabit = habit
+            modalState.preselectedSlotId = habit.slotId
+            modalState.showHabitEditor = true
+        }
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = AdatyRoutes.DAY,
+        modifier = Modifier.fillMaxSize(),
+        enterTransition = { fadeIn(animationSpec = tween(110)) },
+        exitTransition = { fadeOut(animationSpec = tween(90)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(110)) },
+        popExitTransition = { fadeOut(animationSpec = tween(90)) }
+    ) {
+        composable(AdatyRoutes.MONTH) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            MonthScreen(
+                uiState = uiState,
+                onShiftMonth = remember(viewModel) { { viewModel.shiftMonth(it) } },
+                onSelectMonth = remember(viewModel) { { viewModel.selectMonth(it) } },
+                onJumpToday = remember(viewModel) { { viewModel.jumpToToday() } },
+                onOpenDay = onOpenDay,
+                onOpenWeek = onOpenWeek,
+                onOpenAddHabit = onOpenAddHabitDefault,
+                onAddMonthGoal = remember(viewModel) {
+                    { text ->
+                        viewModel.addGoal(
+                            scope = GoalScope.MONTH,
+                            periodKey = viewModel.uiState.value.selectedMonth.toIsoString(),
+                            text = text
+                        )
+                    }
+                },
+                onToggleGoal = remember(viewModel) { { viewModel.toggleGoal(it) } },
+                onEditGoal = remember(viewModel) { { goal, text -> viewModel.updateGoalText(goal, text) } },
+                onDeleteGoal = remember(viewModel, strings) {
+                    { goal ->
+                        viewModel.deleteGoalWithUndo(
+                            goal = goal,
+                            deletedMsg = strings.goalDeletedUndo,
+                            undoLabel = strings.undo
+                        )
+                    }
+                },
+                onMoveGoal = remember(viewModel) { { list, from, to -> viewModel.moveGoal(list, from, to) } },
+                onCarryOverMonthGoals = remember(viewModel) {
+                    { fromMonth, toMonth -> viewModel.carryOverGoals(GoalScope.MONTH, fromMonth, toMonth) }
+                },
+                onAddWeekGoal = remember(viewModel) {
+                    { weekKey, text ->
+                        viewModel.addGoal(scope = GoalScope.WEEK, periodKey = weekKey, text = text)
+                    }
+                },
+                onLinkGoal = remember(viewModel) { { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) } },
+                onCarryOverWeekGoals = remember(viewModel) {
+                    { fromWeek, toWeek -> viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek) }
+                },
+                onOpenStats = onOpenStats,
+                onCopyLastMonth = remember(viewModel, strings) {
+                    { targetMonth ->
+                        viewModel.copyLastMonth(
+                            targetMonth = targetMonth,
+                            successMsg = strings.copyLastMonthSuccess,
+                            nothingMsg = strings.copyLastMonthNothing
+                        )
+                    }
+                }
+            )
+        }
+
+        composable(AdatyRoutes.STATS) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            StatsScreen(
+                uiState = uiState,
+                onBack = onBack,
+                onShiftMonth = remember(viewModel) { { viewModel.shiftMonth(it) } },
+                onOpenDay = onOpenDay,
+                onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
+                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
+                onExportZip = handleExportZip,
+                onCopyForAi = handleCopyForAi
+            )
+        }
+
+        composable(AdatyRoutes.WEEK) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            WeekScreen(
+                uiState = uiState,
+                onBack = onBack,
+                onSelectWeek = remember(viewModel) { { viewModel.selectWeek(it) } },
+                onOpenDay = onOpenDay,
+                onAddWeekGoal = remember(viewModel) {
+                    { text ->
+                        viewModel.addGoal(
+                            scope = GoalScope.WEEK,
+                            periodKey = viewModel.uiState.value.selectedWeekKey,
+                            text = text
+                        )
+                    }
+                },
+                onToggleGoal = remember(viewModel) { { viewModel.toggleGoal(it) } },
+                onEditGoal = remember(viewModel) { { goal, text -> viewModel.updateGoalText(goal, text) } },
+                onDeleteGoal = remember(viewModel, strings) {
+                    { goal ->
+                        viewModel.deleteGoalWithUndo(
+                            goal = goal,
+                            deletedMsg = strings.goalDeletedUndo,
+                            undoLabel = strings.undo
+                        )
+                    }
+                },
+                onMoveGoal = remember(viewModel) { { list, from, to -> viewModel.moveGoal(list, from, to) } },
+                onLinkGoal = remember(viewModel) { { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) } },
+                onCarryOverWeekGoals = remember(viewModel) {
+                    { fromWeek, toWeek -> viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek) }
+                }
+            )
+        }
+
+        composable(AdatyRoutes.DAY) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            DayScreen(
+                uiState = uiState,
+                onShiftDate = remember(viewModel) { { viewModel.shiftDate(it) } },
+                onJumpToday = remember(viewModel) { { viewModel.jumpToToday() } },
+                onToggleCheckHabit = remember(viewModel, strings) {
+                    { dateIso, habit ->
+                        viewModel.toggleCheckHabit(
+                            dateIso = dateIso,
+                            habit = habit,
+                            checkedMsg = strings.habitCheckedUndo,
+                            uncheckedMsg = strings.habitUncheckedUndo,
+                            undoLabel = strings.undo
+                        )
+                    }
+                },
+                onSetNumberHabit = remember(viewModel) {
+                    { dateIso, habit, value -> viewModel.setNumberHabitValue(dateIso, habit, value) }
+                },
+                onUpdatePresets = remember(viewModel) {
+                    { habit, csv -> viewModel.updateHabitPresets(habit, csv) }
+                },
+                onOpenAddHabitForDay = onOpenAddHabitForSlot,
+                onEditHabit = onEditHabit,
+                onSaveNote = remember(viewModel) { { dateIso, text -> viewModel.saveDayNote(dateIso, text) } },
+                onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
+                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
+                onAddGoal = remember(viewModel) {
+                    { scope, periodKey, text, parentId, category, targetDate ->
+                        viewModel.addGoal(
+                            scope = scope,
+                            periodKey = periodKey,
+                            text = text,
+                            parentGoalId = parentId,
+                            category = category,
+                            targetDate = targetDate
+                        )
+                    }
+                },
+                onToggleGoal = remember(viewModel) { { viewModel.toggleGoal(it) } },
+                onUpdateGoal = remember(viewModel) { { goal -> viewModel.updateGoal(goal) } },
+                onDeleteGoal = remember(viewModel, strings) {
+                    { goal ->
+                        viewModel.deleteGoalWithUndo(
+                            goal = goal,
+                            deletedMsg = strings.goalDeletedUndo,
+                            undoLabel = strings.undo
+                        )
+                    }
+                },
+                onMoveGoal = remember(viewModel) { { list, from, to -> viewModel.moveGoal(list, from, to) } },
+                onLinkGoal = remember(viewModel) { { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) } },
+                onCarryOverGoals = remember(viewModel) {
+                    { scope, fromKey, toKey -> viewModel.carryOverGoals(scope, fromKey, toKey) }
+                },
+                onOpenWeek = onOpenWeek,
+                onOpenStats = onOpenStats,
+                onOpenClock = onOpenClock,
+                onManualFreeze = remember(viewModel, strings) {
+                    { dateIso, habitId ->
+                        viewModel.applyManualFreeze(
+                            dateIso = dateIso,
+                            habitId = habitId,
+                            successMsg = strings.streakManualFreezeApplied,
+                            noFreezesMsg = strings.streakNoFreezesLeft
+                        )
+                    }
+                },
+                onCreateCameraPhotoFile = remember(viewModel) {
+                    { dateIso -> viewModel.createNewDayPhotoFile(dateIso) }
+                },
+                onAddCameraPhoto = remember(viewModel) {
+                    { dateIso, file -> viewModel.addDayPhotoFromCameraFile(dateIso, file) }
+                },
+                onAddGalleryPhoto = remember(viewModel) {
+                    { dateIso, uri -> viewModel.addDayPhotoFromGalleryUri(dateIso, uri) }
+                },
+                onDeletePhoto = remember(viewModel) { { photo -> viewModel.deleteDayPhoto(photo) } }
+            )
+        }
+
+        composable(AdatyRoutes.HABITS) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            HabitsScreen(
+                uiState = uiState,
+                onAddHabit = onOpenAddHabitDefault,
+                onEditHabit = onEditHabit,
+                onArchiveHabit = remember(viewModel) { { habit, archive -> viewModel.archiveHabit(habit, archive) } },
+                onDeleteHabit = remember(viewModel) { { viewModel.deleteHabit(it) } },
+                onMoveHabitInSlot = remember(viewModel) {
+                    { list, from, to -> viewModel.moveHabitInSlot(list, from, to) }
+                }
+            )
+        }
+
+        composable(AdatyRoutes.CLOCK) {
+            ClockHubScreen(
+                clockViewModel = clockViewModel,
+                initialOpenAddAlarm = modalState.openAddAlarmFromWidget,
+                onAddAlarmConsumed = remember(modalState) { { modalState.openAddAlarmFromWidget = false } }
+            )
+        }
+
+        composable(AdatyRoutes.SETTINGS) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+            SettingsScreen(
+                uiState = uiState,
+                screenWidthDp = screenWidthDp,
+                baseDensity = baseDensity,
+                onSetLanguage = remember(viewModel) { { viewModel.setLanguage(it) } },
+                onSetThemeMode = remember(viewModel) { { viewModel.setThemeMode(it) } },
+                onSetDisplayScalePreset = remember(viewModel, screenWidthDp) {
+                    { viewModel.setDisplayScalePreset(it, screenWidthDp) }
+                },
+                onSetCustomUiScale = remember(viewModel) { { ui, font -> viewModel.setCustomUiScale(ui, font) } },
+                onSetCustomFontScale = remember(viewModel) { { font, ui -> viewModel.setCustomFontScale(font, ui) } },
+                onResetDisplayScaleToAuto = remember(viewModel) { { viewModel.resetDisplayScaleToAuto() } },
+                onUpdateVisibility = remember(viewModel) { { viewModel.updateVisibility(it) } },
+                onShowAllElements = remember(viewModel) { { viewModel.showAllElements() } },
+                onSetFirstDayMode = remember(viewModel) { { viewModel.setFirstDayMode(it) } },
+                onSetDayGoalsPosition = remember(viewModel) { { viewModel.setDayGoalsPosition(it) } },
+                onSetDefaultSleepWake = remember(viewModel) { { s, w -> viewModel.setDefaultSleepWake(s, w) } },
+                onSetDifferentSleepPerDay = remember(viewModel) { { viewModel.setDifferentSleepPerDay(it) } },
+                onSetSleepWakeForDay = remember(viewModel) { { d, s, w -> viewModel.setSleepWakeForDay(d, s, w) } },
+                onAddSlot = remember(viewModel) { { name, mins -> viewModel.addSlot(name, mins) } },
+                onUpdateSlot = remember(viewModel) { { viewModel.updateSlot(it) } },
+                onMoveSlot = remember(viewModel) { { list, from, to -> viewModel.moveSlot(list, from, to) } },
+                onDeleteSlot = remember(viewModel, coroutineScope, snackbarHostState, strings) {
+                    { slot ->
+                        viewModel.deleteSlot(slot) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(strings.cantDeleteLastSlot)
+                            }
+                        }
+                    }
+                },
+                onTestAlarm = remember(viewModel, strings) {
+                    { viewModel.scheduleTestAlarm(strings.testAlarmHabitName) }
+                },
+                onSetFreezeMode = remember(viewModel) { { viewModel.setFreezeMode(it) } },
+                onSetNightlySummary = remember(viewModel) { { enabled, mins -> viewModel.setNightlySummary(enabled, mins) } },
+                onExportZip = handleExportZip,
+                onCopyForAi = handleCopyForAi,
+                onCreateFullBackup = remember(viewModel, strings) {
+                    { uri ->
+                        viewModel.createFullBackup(
+                            destUri = uri,
+                            successMsg = strings.backupSuccessMsg,
+                            errorMsg = strings.backupErrorMsg
+                        )
+                    }
+                },
+                onRestoreFullBackup = remember(viewModel, strings) {
+                    { uri ->
+                        viewModel.restoreFullBackup(
+                            srcUri = uri,
+                            successMsg = strings.restoreSuccessMsg,
+                            errorMsg = strings.backupErrorMsg
+                        )
+                    }
+                },
+                onSetClockFaceStyle = remember(viewModel) { { style -> viewModel.setClockFaceStyle(style) } },
+                onOpenClock = onOpenClock,
+                onOpenGuide = remember(modalState) { { modalState.showGuideManually = true } },
+                onOpenAnalytics = onOpenAnalytics
+            )
+        }
+
+        composable(AdatyRoutes.ANALYTICS) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            AnalyticsArchiveScreen(
+                uiState = uiState,
+                onBack = onBack,
+                onOpenDay = onOpenDay,
+                onRenamePhoto = remember(viewModel) { { photo, title -> viewModel.renameDayPhoto(photo, title) } },
+                onDeletePhoto = remember(viewModel) { { photo -> viewModel.deleteDayPhoto(photo) } },
+                onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
+                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.AdatyFloatingChromeOverlay(
+    navController: NavHostController,
+    viewModel: AdatyViewModel,
+    barsState: ChromeBarsState,
+    modalState: AdatyModalState,
+    snackbarHostState: SnackbarHostState,
+    baseDensity: Density,
+    direction: LayoutDirection
+) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
+    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
+
+    LaunchedEffect(currentRoute, recordingState.isRecording) {
+        barsState.barsVisible = true
+    }
+
+    var micDragX by remember { mutableFloatStateOf(0f) }
+    var micDragY by remember { mutableFloatStateOf(0f) }
+    var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
 
     val tabs = remember(strings) {
         listOf(
@@ -399,48 +890,10 @@ fun AdatyAppRoot(
         )
     }
 
-    val visibility = uiState.settings.visibility
-
-    // Smart top notification pill appears ONLY on the Home screen (DAY) and is completely hidden elsewhere
+    val visibility = chromeConfig.settings.visibility
     val isHomeScreen = currentRoute == AdatyRoutes.DAY
     val showSmartTopTimeline = visibility.showTopTimelineBar && isHomeScreen
-
-    // Auto-hide bars on downward scroll, reappear immediately on upward scroll or route change
-    var barsVisible by remember { mutableStateOf(true) }
-    LaunchedEffect(currentRoute, recordingState.isRecording) {
-        barsVisible = true
-    }
-
-    val isRecordingState by rememberUpdatedState(recordingState.isRecording)
-    val barsScrollConnection = remember {
-        var scrollAcc = 0f
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (isRecordingState) {
-                    barsVisible = true
-                    scrollAcc = 0f
-                    return Offset.Zero
-                }
-                val dy = available.y
-                if (dy < -1f) {
-                    if (scrollAcc > 0f) scrollAcc = 0f
-                    scrollAcc += dy
-                    if (scrollAcc < -32f && barsVisible) {
-                        barsVisible = false
-                        scrollAcc = 0f
-                    }
-                } else if (dy > 1f) {
-                    if (scrollAcc < 0f) scrollAcc = 0f
-                    scrollAcc += dy
-                    if (scrollAcc > 14f && !barsVisible) {
-                        barsVisible = true
-                        scrollAcc = 0f
-                    }
-                }
-                return Offset.Zero
-            }
-        }
-    }
+    val showBottomBar = barsState.barsVisible || recordingState.isRecording
 
     val activeTabIndex = remember(currentRoute, tabs) {
         val resolvedRoute = when (currentRoute) {
@@ -452,821 +905,426 @@ fun AdatyAppRoot(
         tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(0)
     }
 
-    val navigateToTab: (String) -> Unit = { targetRoute ->
-        if (currentRoute != targetRoute) {
-            barsVisible = true
-            navController.navigate(targetRoute) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
+    val navigateToTab: (String) -> Unit = remember(navController, barsState) {
+        { targetRoute ->
+            val curr = navController.currentBackStackEntry?.destination?.route
+            if (curr != targetRoute) {
+                barsState.barsVisible = true
+                navController.navigate(targetRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                launchSingleTop = true
-                restoreState = true
             }
         }
     }
 
-    val baseDensity = LocalDensity.current
-    val scaledDensity = baseDensity
+    val barLiftPx = with(baseDensity) { -68.dp.toPx() }
+    val voiceLiftPx = with(baseDensity) { -62.dp.toPx() }
+    val swipeThresholdPx = with(baseDensity) { 46.dp.toPx() }
 
-    CompositionLocalProvider(
-        LocalDensity provides scaledDensity,
-        LocalAppStrings provides strings,
-        LocalLayoutDirection provides direction
+    val fabTranslationYPx by animateFloatAsState(
+        targetValue = if (showBottomBar) barLiftPx else 0f,
+        animationSpec = tween(160),
+        label = "fab_bottom_translate"
+    )
+
+    val currentTabIndexState by rememberUpdatedState(activeTabIndex)
+    val currentTabsState by rememberUpdatedState(tabs)
+    val currentDirState by rememberUpdatedState(direction)
+    val currentNavigateToTab by rememberUpdatedState(navigateToTab)
+
+    val swipeStep by remember(swipeThresholdPx, direction) {
+        androidx.compose.runtime.derivedStateOf {
+            val drag = bottomSwipeDragPx
+            if (abs(drag) < swipeThresholdPx * 0.45f) 0
+            else if (direction == LayoutDirection.Rtl) {
+                if (drag > 0f) 1 else -1
+            } else {
+                if (drag < 0f) 1 else -1
+            }
+        }
+    }
+    val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
+        if (swipeStep == 0) null
+        else tabs.getOrNull(activeTabIndex + swipeStep)
+    }
+
+    // 1. Floating Smart-Notification Top Day Timeline Pill (Home screen ONLY)
+    AnimatedVisibility(
+        visible = showSmartTopTimeline && barsState.barsVisible,
+        enter = slideInVertically(animationSpec = tween(180)) { -it } + fadeIn(tween(140)),
+        exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(tween(120)),
+        modifier = Modifier.align(Alignment.TopCenter)
     ) {
-        val haptic = LocalHapticFeedback.current
-        val showBottomBar = barsVisible || recordingState.isRecording
-        val barLiftPx = with(scaledDensity) { -68.dp.toPx() }
-        val fabTranslationYPx by animateFloatAsState(
-            targetValue = if (showBottomBar) barLiftPx else 0f,
-            animationSpec = tween(180),
-            label = "fab_bottom_translate"
+        PinnedDayTimelineBar(
+            settings = chromeConfig.settings,
+            slots = chromeConfig.slots,
+            onOpenClock = remember(navigateToTab) { { navigateToTab(AdatyRoutes.CLOCK) } }
         )
-        var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
-        val swipeThresholdPx = with(scaledDensity) { 46.dp.toPx() }
-        val currentTabIndexState by rememberUpdatedState(activeTabIndex)
-        val currentTabsState by rememberUpdatedState(tabs)
-        val currentDirState by rememberUpdatedState(direction)
-        val currentNavigateToTab by rememberUpdatedState(navigateToTab)
+    }
 
-        // Live Chrome-style target tab preview while swiping horizontally on the bottom bar (derivedStateOf prevents root recomposition on every drag pixel!)
-        val swipeStep by remember(swipeThresholdPx, direction) {
-            androidx.compose.runtime.derivedStateOf {
-                val drag = bottomSwipeDragPx
-                if (abs(drag) < swipeThresholdPx * 0.45f) 0
-                else if (direction == LayoutDirection.Rtl) {
-                    if (drag > 0f) 1 else -1
-                } else {
-                    if (drag < 0f) 1 else -1
+    // 2. Floating Add Habit FAB (rides smoothly above the auto-hiding bottom bar)
+    if (
+        visibility.showFloatingAddButton &&
+        !recordingState.isRecording &&
+        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
+    ) {
+        FloatingActionButton(
+            onClick = {
+                modalState.editingHabit = null
+                modalState.preselectedSlotId = chromeConfig.slots.firstOrNull()?.id
+                modalState.showHabitEditor = true
+            },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(
+                defaultElevation = 2.dp,
+                pressedElevation = 4.dp
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 20.dp)
+                .graphicsLayer { translationY = fabTranslationYPx }
+                .size(54.dp)
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.28f),
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .testTag("fab_add_habit")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = strings.addHabit,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+
+    // 3. Floating Voice Recording Overlay Bar — GPU translationY avoids layout/measure pass
+    VoiceRecordingOverlayBar(
+        recordingState = recordingState,
+        dragX = micDragX,
+        dragY = micDragY,
+        onStopAndSave = {
+            VoiceRecordingService.stopAndSave(context)
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = strings.voiceSavedMessage,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        },
+        onCancel = {
+            VoiceRecordingService.cancel(context)
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = strings.voiceCancelledMessage,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 12.dp)
+            .graphicsLayer { translationY = if (showBottomBar) voiceLiftPx else 0f }
+    )
+
+    // 4. Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
+    AnimatedVisibility(
+        visible = swipePreviewTab != null && showBottomBar,
+        enter = fadeIn(tween(90)),
+        exit = fadeOut(tween(100)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 90.dp)
+    ) {
+        swipePreviewTab?.let { target ->
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 2.dp,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = target.selectedIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = target.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
-        val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
-            if (swipeStep == 0) null
-            else tabs.getOrNull(activeTabIndex + swipeStep)
-        }
+    }
 
-        AdatyTheme(themeMode = uiState.settings.themeMode) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                snackbarHost = {
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier
-                            .padding(bottom = 20.dp)
-                            .graphicsLayer { translationY = fabTranslationYPx }
+    // 5. Subtle Bottom Handle when bottom bar is auto-hidden
+    if (!showBottomBar) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(0.45f)
+                .height(36.dp)
+                .clickable { barsState.barsVisible = true }
+                .pointerInput(barsState) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -6f) {
+                            barsState.barsVisible = true
+                        }
+                    }
+                }
+                .testTag("bottom_bar_summon_handle"),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .width(48.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
+            )
+        }
+    }
+
+    // 6. Floating Auto-Hiding Bottom Navigation Capsule (zero shadow layers, zero per-tab animators)
+    AnimatedVisibility(
+        visible = showBottomBar,
+        enter = slideInVertically(animationSpec = tween(170)) { it } + fadeIn(tween(130)),
+        exit = slideOutVertically(animationSpec = tween(150)) { it } + fadeOut(tween(110)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val outlineVarColor = MaterialTheme.colorScheme.outlineVariant
+        val navBorderBrush = remember(primaryColor, outlineVarColor) {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    primaryColor.copy(alpha = 0.45f),
+                    outlineVarColor.copy(alpha = 0.75f),
+                    Color(0xFF10F5A0).copy(alpha = 0.40f)
+                )
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 1.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                brush = navBorderBrush
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = bottomSwipeDragPx * 0.22f }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { bottomSwipeDragPx = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            bottomSwipeDragPx = (bottomSwipeDragPx + dragAmount)
+                                .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
+                        },
+                        onDragCancel = { bottomSwipeDragPx = 0f },
+                        onDragEnd = {
+                            val drag = bottomSwipeDragPx
+                            bottomSwipeDragPx = 0f
+                            if (abs(drag) >= swipeThresholdPx) {
+                                val step = if (currentDirState == LayoutDirection.Rtl) {
+                                    if (drag > 0f) 1 else -1
+                                } else {
+                                    if (drag < 0f) 1 else -1
+                                }
+                                val targetIdx = (currentTabIndexState + step)
+                                    .coerceIn(0, currentTabsState.lastIndex)
+                                if (targetIdx != currentTabIndexState) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentNavigateToTab(currentTabsState[targetIdx].route)
+                                }
+                            }
+                        }
                     )
                 }
-            ) { innerPadding ->
+                .testTag("chrome_swipe_bottom_bar")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(innerPadding)
-                        .nestedScroll(barsScrollConnection)
+                        .padding(top = 5.dp, bottom = 1.dp)
+                        .width(30.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = AdatyRoutes.DAY,
-                        modifier = Modifier.fillMaxSize(),
-                        enterTransition = {
-                            fadeIn(animationSpec = tween(150)) +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(150))
-                        },
-                        exitTransition = { fadeOut(animationSpec = tween(110)) },
-                        popEnterTransition = {
-                            fadeIn(animationSpec = tween(150)) +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(150))
-                        },
-                        popExitTransition = { fadeOut(animationSpec = tween(110)) }
-                    ) {
-                        composable(AdatyRoutes.MONTH) {
-                            MonthScreen(
-                                uiState = uiState,
-                                onShiftMonth = { viewModel.shiftMonth(it) },
-                                onSelectMonth = { viewModel.selectMonth(it) },
-                                onJumpToday = { viewModel.jumpToToday() },
-                                onOpenDay = { dateKey ->
-                                    viewModel.selectDate(dateKey)
-                                    navController.navigate(AdatyRoutes.DAY) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onOpenWeek = { weekKey ->
-                                    viewModel.selectWeek(weekKey)
-                                    navController.navigate(AdatyRoutes.WEEK) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onOpenAddHabit = {
-                                    editingHabit = null
-                                    preselectedSlotId = uiState.slots.firstOrNull()?.id
-                                    showHabitEditor = true
-                                },
-                                onAddMonthGoal = { text ->
-                                    viewModel.addGoal(
-                                        scope = GoalScope.MONTH,
-                                        periodKey = uiState.selectedMonth.toIsoString(),
-                                        text = text
-                                    )
-                                },
-                                onToggleGoal = { viewModel.toggleGoal(it) },
-                                onEditGoal = { goal, text -> viewModel.updateGoalText(goal, text) },
-                                onDeleteGoal = { goal ->
-                                    viewModel.deleteGoalWithUndo(
-                                        goal = goal,
-                                        deletedMsg = strings.goalDeletedUndo,
-                                        undoLabel = strings.undo
-                                    )
-                                },
-                                onMoveGoal = { list, from, to -> viewModel.moveGoal(list, from, to) },
-                                onCarryOverMonthGoals = { fromMonth, toMonth ->
-                                    viewModel.carryOverGoals(GoalScope.MONTH, fromMonth, toMonth)
-                                },
-                                onAddWeekGoal = { weekKey, text ->
-                                    viewModel.addGoal(
-                                        scope = GoalScope.WEEK,
-                                        periodKey = weekKey,
-                                        text = text
-                                    )
-                                },
-                                onLinkGoal = { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) },
-                                onCarryOverWeekGoals = { fromWeek, toWeek ->
-                                    viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek)
-                                },
-                                onOpenStats = {
-                                    navController.navigate(AdatyRoutes.STATS) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onCopyLastMonth = { targetMonth ->
-                                    viewModel.copyLastMonth(
-                                        targetMonth = targetMonth,
-                                        successMsg = strings.copyLastMonthSuccess,
-                                        nothingMsg = strings.copyLastMonthNothing
-                                    )
-                                }
-                            )
+                    tabs.forEachIndexed { idx, tab ->
+                        val selected = currentRoute == tab.route ||
+                            (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
+                            (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+
+                        val pillBg = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        } else {
+                            Color.Transparent
+                        }
+                        val iconTint = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
 
-                        composable(AdatyRoutes.STATS) {
-                            StatsScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onShiftMonth = { viewModel.shiftMonth(it) },
-                                onOpenDay = { dateKey ->
-                                    viewModel.selectDate(dateKey)
-                                    navController.navigate(AdatyRoutes.DAY) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onRenameVoiceNote = { note, title -> viewModel.renameVoiceNote(note, title) },
-                                onDeleteVoiceNote = { note -> viewModel.deleteVoiceNote(note) },
-                                onExportZip = handleExportZip,
-                                onCopyForAi = handleCopyForAi
-                            )
-                        }
-
-                        composable(AdatyRoutes.WEEK) {
-                            WeekScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onSelectWeek = { viewModel.selectWeek(it) },
-                                onOpenDay = { dateKey ->
-                                    viewModel.selectDate(dateKey)
-                                    navController.navigate(AdatyRoutes.DAY) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onAddWeekGoal = { text ->
-                                    viewModel.addGoal(
-                                        scope = GoalScope.WEEK,
-                                        periodKey = uiState.selectedWeekKey,
-                                        text = text
-                                    )
-                                },
-                                onToggleGoal = { viewModel.toggleGoal(it) },
-                                onEditGoal = { goal, text -> viewModel.updateGoalText(goal, text) },
-                                onDeleteGoal = { goal ->
-                                    viewModel.deleteGoalWithUndo(
-                                        goal = goal,
-                                        deletedMsg = strings.goalDeletedUndo,
-                                        undoLabel = strings.undo
-                                    )
-                                },
-                                onMoveGoal = { list, from, to -> viewModel.moveGoal(list, from, to) },
-                                onLinkGoal = { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) },
-                                onCarryOverWeekGoals = { fromWeek, toWeek ->
-                                    viewModel.carryOverGoals(GoalScope.WEEK, fromWeek, toWeek)
-                                }
-                            )
-                        }
-
-                        composable(AdatyRoutes.DAY) {
-                            DayScreen(
-                                uiState = uiState,
-                                onShiftDate = { viewModel.shiftDate(it) },
-                                onJumpToday = { viewModel.jumpToToday() },
-                                onToggleCheckHabit = { dateIso, habit ->
-                                    viewModel.toggleCheckHabit(
-                                        dateIso = dateIso,
-                                        habit = habit,
-                                        checkedMsg = strings.habitCheckedUndo,
-                                        uncheckedMsg = strings.habitUncheckedUndo,
-                                        undoLabel = strings.undo
-                                    )
-                                },
-                                onSetNumberHabit = { dateIso, habit, value ->
-                                    viewModel.setNumberHabitValue(dateIso, habit, value)
-                                },
-                                onUpdatePresets = { habit, csv ->
-                                    viewModel.updateHabitPresets(habit, csv)
-                                },
-                                onOpenAddHabitForDay = { slotId ->
-                                    editingHabit = null
-                                    preselectedSlotId = slotId ?: uiState.slots.firstOrNull()?.id
-                                    showHabitEditor = true
-                                },
-                                onEditHabit = { habit ->
-                                    editingHabit = habit
-                                    preselectedSlotId = habit.slotId
-                                    showHabitEditor = true
-                                },
-                                onSaveNote = { dateIso, text -> viewModel.saveDayNote(dateIso, text) },
-                                onRenameVoiceNote = { note, title -> viewModel.renameVoiceNote(note, title) },
-                                onDeleteVoiceNote = { note -> viewModel.deleteVoiceNote(note) },
-                                onAddGoal = { scope, periodKey, text, parentId, category, targetDate ->
-                                    viewModel.addGoal(
-                                        scope = scope,
-                                        periodKey = periodKey,
-                                        text = text,
-                                        parentGoalId = parentId,
-                                        category = category,
-                                        targetDate = targetDate
-                                    )
-                                },
-                                onToggleGoal = { viewModel.toggleGoal(it) },
-                                onUpdateGoal = { goal -> viewModel.updateGoal(goal) },
-                                onDeleteGoal = { goal ->
-                                    viewModel.deleteGoalWithUndo(
-                                        goal = goal,
-                                        deletedMsg = strings.goalDeletedUndo,
-                                        undoLabel = strings.undo
-                                    )
-                                },
-                                onMoveGoal = { list, from, to -> viewModel.moveGoal(list, from, to) },
-                                onLinkGoal = { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) },
-                                onCarryOverGoals = { scope, fromKey, toKey ->
-                                    viewModel.carryOverGoals(scope, fromKey, toKey)
-                                },
-                                onOpenWeek = { wk ->
-                                    viewModel.selectWeek(wk)
-                                    navController.navigate(AdatyRoutes.WEEK) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onOpenStats = {
-                                    navController.navigate(AdatyRoutes.STATS) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onOpenClock = {
-                                    navController.navigate(AdatyRoutes.CLOCK) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onManualFreeze = { dateIso, habitId ->
-                                    viewModel.applyManualFreeze(
-                                        dateIso = dateIso,
-                                        habitId = habitId,
-                                        successMsg = strings.streakManualFreezeApplied,
-                                        noFreezesMsg = strings.streakNoFreezesLeft
-                                    )
-                                },
-                                onCreateCameraPhotoFile = { dateIso ->
-                                    viewModel.createNewDayPhotoFile(dateIso)
-                                },
-                                onAddCameraPhoto = { dateIso, file ->
-                                    viewModel.addDayPhotoFromCameraFile(dateIso, file)
-                                },
-                                onAddGalleryPhoto = { dateIso, uri ->
-                                    viewModel.addDayPhotoFromGalleryUri(dateIso, uri)
-                                },
-                                onDeletePhoto = { photo ->
-                                    viewModel.deleteDayPhoto(photo)
-                                }
-                            )
-                        }
-
-                        composable(AdatyRoutes.HABITS) {
-                            HabitsScreen(
-                                uiState = uiState,
-                                onAddHabit = {
-                                    editingHabit = null
-                                    preselectedSlotId = uiState.slots.firstOrNull()?.id
-                                    showHabitEditor = true
-                                },
-                                onEditHabit = { habit ->
-                                    editingHabit = habit
-                                    preselectedSlotId = habit.slotId
-                                    showHabitEditor = true
-                                },
-                                onArchiveHabit = { habit, archive -> viewModel.archiveHabit(habit, archive) },
-                                onDeleteHabit = { viewModel.deleteHabit(it) },
-                                onMoveHabitInSlot = { list, from, to ->
-                                    viewModel.moveHabitInSlot(list, from, to)
-                                }
-                            )
-                        }
-
-                        composable(AdatyRoutes.CLOCK) {
-                            ClockHubScreen(
-                                clockViewModel = clockViewModel,
-                                initialOpenAddAlarm = openAddAlarmFromWidget,
-                                onAddAlarmConsumed = { openAddAlarmFromWidget = false }
-                            )
-                        }
-
-                        composable(AdatyRoutes.SETTINGS) {
-                            val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
-                            SettingsScreen(
-                                uiState = uiState,
-                                screenWidthDp = screenWidthDp,
-                                baseDensity = baseDensity,
-                                onSetLanguage = { viewModel.setLanguage(it) },
-                                onSetThemeMode = { viewModel.setThemeMode(it) },
-                                onSetDisplayScalePreset = { viewModel.setDisplayScalePreset(it, screenWidthDp) },
-                                onSetCustomUiScale = { ui, font -> viewModel.setCustomUiScale(ui, font) },
-                                onSetCustomFontScale = { font, ui -> viewModel.setCustomFontScale(font, ui) },
-                                onResetDisplayScaleToAuto = { viewModel.resetDisplayScaleToAuto() },
-                                onUpdateVisibility = { viewModel.updateVisibility(it) },
-                                onShowAllElements = { viewModel.showAllElements() },
-                                onSetFirstDayMode = { viewModel.setFirstDayMode(it) },
-                                onSetDayGoalsPosition = { viewModel.setDayGoalsPosition(it) },
-                                onSetDefaultSleepWake = { s, w -> viewModel.setDefaultSleepWake(s, w) },
-                                onSetDifferentSleepPerDay = { viewModel.setDifferentSleepPerDay(it) },
-                                onSetSleepWakeForDay = { d, s, w -> viewModel.setSleepWakeForDay(d, s, w) },
-                                onAddSlot = { name, mins -> viewModel.addSlot(name, mins) },
-                                onUpdateSlot = { viewModel.updateSlot(it) },
-                                onMoveSlot = { list, from, to -> viewModel.moveSlot(list, from, to) },
-                                onDeleteSlot = { slot ->
-                                    viewModel.deleteSlot(slot) {
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar(strings.cantDeleteLastSlot)
-                                        }
-                                    }
-                                },
-                                onTestAlarm = {
-                                    viewModel.scheduleTestAlarm(strings.testAlarmHabitName)
-                                },
-                                onSetFreezeMode = { viewModel.setFreezeMode(it) },
-                                onSetNightlySummary = { enabled, mins -> viewModel.setNightlySummary(enabled, mins) },
-                                onExportZip = handleExportZip,
-                                onCopyForAi = handleCopyForAi,
-                                onCreateFullBackup = { uri ->
-                                    viewModel.createFullBackup(
-                                        destUri = uri,
-                                        successMsg = strings.backupSuccessMsg,
-                                        errorMsg = strings.backupErrorMsg
-                                    )
-                                },
-                                onRestoreFullBackup = { uri ->
-                                    viewModel.restoreFullBackup(
-                                        srcUri = uri,
-                                        successMsg = strings.restoreSuccessMsg,
-                                        errorMsg = strings.backupErrorMsg
-                                    )
-                                },
-                                onSetClockFaceStyle = { style -> viewModel.setClockFaceStyle(style) },
-                                onOpenClock = {
-                                    navController.navigate(AdatyRoutes.CLOCK) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onOpenGuide = { showGuideManually = true },
-                                onOpenAnalytics = {
-                                    navController.navigate(AdatyRoutes.ANALYTICS) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                            )
-                        }
-
-                        composable(AdatyRoutes.ANALYTICS) {
-                            AnalyticsArchiveScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
-                                onOpenDay = { dateKey ->
-                                    viewModel.selectDate(dateKey)
-                                    navController.navigate(AdatyRoutes.DAY) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onRenamePhoto = { photo, title ->
-                                    viewModel.renameDayPhoto(photo, title)
-                                },
-                                onDeletePhoto = { photo ->
-                                    viewModel.deleteDayPhoto(photo)
-                                },
-                                onRenameVoiceNote = { note, title ->
-                                    viewModel.renameVoiceNote(note, title)
-                                },
-                                onDeleteVoiceNote = { note ->
-                                    viewModel.deleteVoiceNote(note)
-                                }
-                            )
-                        }
-                    }
-
-                    // 1. Floating Smart-Notification Top Day Timeline Pill (Home screen ONLY, hides smoothly on downward scroll)
-                    AnimatedVisibility(
-                        visible = showSmartTopTimeline && barsVisible,
-                        enter = slideInVertically(animationSpec = tween(220)) { -it } + fadeIn(tween(180)),
-                        exit = slideOutVertically(animationSpec = tween(200)) { -it } + fadeOut(tween(150)),
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    ) {
-                        PinnedDayTimelineBar(
-                            settings = uiState.settings,
-                            slots = uiState.slots,
-                            onOpenClock = { navigateToTab(AdatyRoutes.CLOCK) }
-                        )
-                    }
-
-                    // 2. Floating Add Habit FAB (rides smoothly above the auto-hiding bottom bar)
-                    if (
-                        visibility.showFloatingAddButton &&
-                        !recordingState.isRecording &&
-                        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
-                    ) {
-                        FloatingActionButton(
-                            onClick = {
-                                editingHabit = null
-                                preselectedSlotId = uiState.slots.firstOrNull()?.id
-                                showHabitEditor = true
-                            },
-                            shape = RoundedCornerShape(18.dp),
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            elevation = FloatingActionButtonDefaults.elevation(
-                                defaultElevation = 6.dp,
-                                pressedElevation = 8.dp
-                            ),
+                        Column(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp, bottom = 20.dp)
-                                .graphicsLayer { translationY = fabTranslationYPx }
-                                .size(54.dp)
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.28f),
-                                    shape = RoundedCornerShape(18.dp)
-                                )
-                                .testTag("fab_add_habit")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = strings.addHabit,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-
-                    // 3. Floating Voice Recording Overlay Bar — sits cleanly above bottom dock with ZERO layout shift!
-                    VoiceRecordingOverlayBar(
-                        recordingState = recordingState,
-                        dragX = micDragX,
-                        dragY = micDragY,
-                        onStopAndSave = {
-                            VoiceRecordingService.stopAndSave(context)
-                            coroutineScope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = strings.voiceSavedMessage,
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                        },
-                        onCancel = {
-                            VoiceRecordingService.cancel(context)
-                            coroutineScope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = strings.voiceCancelledMessage,
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = if (showBottomBar) 74.dp else 12.dp)
-                    )
-
-                    // 4. Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
-                    AnimatedVisibility(
-                        visible = swipePreviewTab != null && showBottomBar,
-                        enter = fadeIn(tween(100)),
-                        exit = fadeOut(tween(120)),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 90.dp)
-                    ) {
-                        swipePreviewTab?.let { target ->
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
-                                shadowElevation = 4.dp
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = target.selectedIcon,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = target.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 5. Subtle Bottom Handle when bottom bar is auto-hidden (tap or swipe up to summon immediately)
-                    if (!showBottomBar) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth(0.45f)
-                                .height(36.dp)
-                                .clickable { barsVisible = true }
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures { _, dragAmount ->
-                                        if (dragAmount < -6f) {
-                                            barsVisible = true
-                                        }
-                                    }
-                                }
-                                .testTag("bottom_bar_summon_handle"),
-                            contentAlignment = Alignment.BottomCenter
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { navigateToTab(tab.route) }
+                                .testTag(tab.testTag),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .padding(bottom = 6.dp)
                                     .width(48.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
-                            )
-                        }
-                    }
-
-                    // 6. Floating Auto-Hiding Bottom Navigation Capsule with Neon Sliding Indicator & Chrome-Style Swipe
-                    AnimatedVisibility(
-                        visible = showBottomBar,
-                        enter = slideInVertically(animationSpec = tween(200)) { it } + fadeIn(tween(160)),
-                        exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(tween(140)),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
-                        val outlineVarColor = MaterialTheme.colorScheme.outlineVariant
-                        val navBorderBrush = remember(primaryColor, outlineVarColor) {
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    primaryColor.copy(alpha = 0.45f),
-                                    outlineVarColor.copy(alpha = 0.75f),
-                                    Color(0xFF10F5A0).copy(alpha = 0.40f)
-                                )
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                            tonalElevation = 0.dp,
-                            shadowElevation = 8.dp,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                brush = navBorderBrush
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { translationX = bottomSwipeDragPx * 0.22f }
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { bottomSwipeDragPx = 0f },
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            bottomSwipeDragPx = (bottomSwipeDragPx + dragAmount)
-                                                .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
-                                        },
-                                        onDragCancel = { bottomSwipeDragPx = 0f },
-                                        onDragEnd = {
-                                            val drag = bottomSwipeDragPx
-                                            bottomSwipeDragPx = 0f
-                                            if (abs(drag) >= swipeThresholdPx) {
-                                                val step = if (currentDirState == LayoutDirection.Rtl) {
-                                                    if (drag > 0f) 1 else -1
-                                                } else {
-                                                    if (drag < 0f) 1 else -1
-                                                }
-                                                val targetIdx = (currentTabIndexState + step)
-                                                    .coerceIn(0, currentTabsState.lastIndex)
-                                                if (targetIdx != currentTabIndexState) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    currentNavigateToTab(currentTabsState[targetIdx].route)
-                                                }
-                                            }
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(pillBg)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(
+                                                width = 0.85.dp,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                shape = RoundedCornerShape(15.dp)
+                                            )
+                                        } else {
+                                            Modifier
                                         }
-                                    )
-                                }
-                                .testTag("chrome_swipe_bottom_bar")
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                // Subtle luminous horizontal swipe handle at top center
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 5.dp, bottom = 1.dp)
-                                        .width(30.dp)
-                                        .height(3.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(64.dp)
-                                        .padding(horizontal = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    tabs.forEachIndexed { idx, tab ->
-                                        val selected = currentRoute == tab.route ||
-                                            (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                                            (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
-
-                                        val pillScale by animateFloatAsState(
-                                            targetValue = if (selected) 1f else 0.88f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium
-                                            ),
-                                            label = "nav_pill_scale_${tab.route}"
-                                        )
-                                        val pillBg by animateColorAsState(
-                                            targetValue = if (selected) {
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                            animationSpec = tween(160),
-                                            label = "nav_pill_bg_${tab.route}"
-                                        )
-                                        val iconTint by animateColorAsState(
-                                            targetValue = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            animationSpec = tween(160),
-                                            label = "nav_icon_tint_${tab.route}"
-                                        )
-
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(56.dp)
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .clickable { navigateToTab(tab.route) }
-                                                .testTag(tab.testTag),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .graphicsLayer {
-                                                        scaleX = pillScale
-                                                        scaleY = pillScale
-                                                    }
-                                                    .width(48.dp)
-                                                    .height(30.dp)
-                                                    .clip(RoundedCornerShape(15.dp))
-                                                    .background(pillBg)
-                                                    .then(
-                                                        if (selected) {
-                                                            Modifier.border(
-                                                                width = 0.85.dp,
-                                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                                                shape = RoundedCornerShape(15.dp)
-                                                            )
-                                                        } else {
-                                                            Modifier
-                                                        }
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = tab.label,
-                                                    tint = iconTint,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (selected) {
-                                                    FontWeight.Bold
-                                                } else {
-                                                    FontWeight.Medium
-                                                },
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-
-                                        // Center Hold-to-Record Mic button in the bottom bar on the exact same icon & label level
-                                        if (idx == 1 && (visibility.showBottomMicButton || recordingState.isRecording)) {
-                                            TelegramMicButton(
-                                                recordingState = recordingState,
-                                                onShowHint = { msg ->
-                                                    coroutineScope.launch {
-                                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                                        snackbarHostState.showSnackbar(
-                                                            message = msg,
-                                                            duration = SnackbarDuration.Short
-                                                        )
-                                                    }
-                                                },
-                                                onDragProgress = { dx, dy ->
-                                                    micDragX = dx
-                                                    micDragY = dy
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
                             }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (idx == 1 && (visibility.showBottomMicButton || recordingState.isRecording)) {
+                            TelegramMicButton(
+                                recordingState = recordingState,
+                                onShowHint = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(
+                                            message = msg,
+                                            duration = SnackbarDuration.Short
+                                        )
+                                    }
+                                },
+                                onDragProgress = { dx, dy ->
+                                    micDragX = dx
+                                    micDragY = dy
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
-            }
-
-            if (showHabitEditor && uiState.slots.isNotEmpty()) {
-                val habitForEdit = editingHabit
-                val slotsOrdered = if (habitForEdit == null && preselectedSlotId != null) {
-                    val chosen = uiState.slots.firstOrNull { it.id == preselectedSlotId }
-                    if (chosen != null) listOf(chosen) + uiState.slots.filter { it.id != chosen.id }
-                    else uiState.slots
-                } else {
-                    uiState.slots
-                }
-                HabitEditorSheet(
-                    existingHabit = habitForEdit,
-                    existingReminder = habitForEdit?.let { uiState.remindersByHabitId[it.id] },
-                    slots = slotsOrdered,
-                    referenceDate = uiState.selectedDate,
-                    onDismiss = {
-                        showHabitEditor = false
-                        editingHabit = null
-                    },
-                    onSave = { habit, reminderDraft ->
-                        viewModel.saveHabit(habit, reminderDraft)
-                    }
-                )
-            }
-
-            // First-run onboarding guide (once when slots loaded and not completed yet) or reopened from Settings
-            val showOnboarding = showGuideManually ||
-                (!onboardingDismissedThisSession && uiState.slots.isNotEmpty() && !uiState.settings.onboardingCompleted)
-            if (showOnboarding) {
-                OnboardingGuideDialog(
-                    onFinish = {
-                        showGuideManually = false
-                        onboardingDismissedThisSession = true
-                        viewModel.setOnboardingCompleted(true)
-                    }
-                )
             }
         }
     }
 }
+
+@Composable
+private fun AdatyModalOverlays(
+    viewModel: AdatyViewModel,
+    modalState: AdatyModalState
+) {
+    val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
+
+    if (modalState.showHabitEditor && chromeConfig.slots.isNotEmpty()) {
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val habitForEdit = modalState.editingHabit
+        val slotsOrdered = remember(chromeConfig.slots, habitForEdit, modalState.preselectedSlotId) {
+            if (habitForEdit == null && modalState.preselectedSlotId != null) {
+                val chosen = chromeConfig.slots.firstOrNull { it.id == modalState.preselectedSlotId }
+                if (chosen != null) listOf(chosen) + chromeConfig.slots.filter { it.id != chosen.id }
+                else chromeConfig.slots
+            } else {
+                chromeConfig.slots
+            }
+        }
+        HabitEditorSheet(
+            existingHabit = habitForEdit,
+            existingReminder = habitForEdit?.let { uiState.remindersByHabitId[it.id] },
+            slots = slotsOrdered,
+            referenceDate = uiState.selectedDate,
+            onDismiss = {
+                modalState.showHabitEditor = false
+                modalState.editingHabit = null
+            },
+            onSave = { habit, reminderDraft ->
+                viewModel.saveHabit(habit, reminderDraft)
+            }
+        )
+    }
+
+    val showOnboarding = modalState.showGuideManually ||
+        (!modalState.onboardingDismissedThisSession &&
+            chromeConfig.slots.isNotEmpty() &&
+            !chromeConfig.settings.onboardingCompleted)
+    if (showOnboarding) {
+        OnboardingGuideDialog(
+            onFinish = {
+                modalState.showGuideManually = false
+                modalState.onboardingDismissedThisSession = true
+                viewModel.setOnboardingCompleted(true)
+            }
+        )
+    }
+}
+

@@ -213,8 +213,20 @@ fun AnalyticsArchiveScreen(
     val startIso = effectiveStart.toIsoString()
     val endIso = effectiveEnd.toIsoString()
 
-    // Build all days within [effectiveStart..effectiveEnd] that either exist in range or have data
-    val rangeData = remember(
+    // Build all days within [effectiveStart..effectiveEnd] off the Main thread
+    val emptyBundle = remember {
+        AnalyticsComputedBundle(
+            dayItems = emptyList(),
+            habitSummaries = emptyList(),
+            photos = emptyList(),
+            voiceNotes = emptyList(),
+            totalCompletedHabits = 0
+        )
+    }
+    val rangeData by produceState(
+        initialValue = emptyBundle,
+        effectiveStart,
+        effectiveEnd,
         startIso,
         endIso,
         sortNewestFirst,
@@ -222,126 +234,126 @@ fun AnalyticsArchiveScreen(
         uiState.entriesByDate,
         uiState.notesByDate,
         uiState.photosByDate,
-        uiState.voiceNotesByDate
+        uiState.voiceNotesByDate,
+        today
     ) {
-        // Generate day keys in range (capped at 730 days for instant performance, plus any older dates with explicit records)
-        val explicitIsosInRange = buildSet {
-            uiState.entriesByDate.keys.filterTo(this) { it in startIso..endIso }
-            uiState.notesByDate.keys.filterTo(this) { it in startIso..endIso }
-            uiState.photosByDate.keys.filterTo(this) { it in startIso..endIso }
-            uiState.voiceNotesByDate.keys.filterTo(this) { it in startIso..endIso }
-        }
+        value = withContext(Dispatchers.Default) {
+            val explicitIsosInRange = buildSet {
+                uiState.entriesByDate.keys.filterTo(this) { it in startIso..endIso }
+                uiState.notesByDate.keys.filterTo(this) { it in startIso..endIso }
+                uiState.photosByDate.keys.filterTo(this) { it in startIso..endIso }
+                uiState.voiceNotesByDate.keys.filterTo(this) { it in startIso..endIso }
+            }
 
-        val allIsos = LinkedHashSet<String>()
-        var cursor = effectiveStart
-        var steps = 0
-        while (cursor <= effectiveEnd && steps < 400) {
-            allIsos.add(cursor.toIsoString())
-            cursor = cursor.plusDays(1)
-            steps++
-        }
-        allIsos.addAll(explicitIsosInRange)
+            val allIsos = LinkedHashSet<String>()
+            var cursor = effectiveStart
+            var steps = 0
+            while (cursor <= effectiveEnd && steps < 400) {
+                allIsos.add(cursor.toIsoString())
+                cursor = cursor.plusDays(1)
+                steps++
+            }
+            allIsos.addAll(explicitIsosInRange)
 
-        val sortedIsos = if (sortNewestFirst) {
-            allIsos.sortedDescending()
-        } else {
-            allIsos.sorted()
-        }
-
-        val dayItems = sortedIsos.mapNotNull { iso ->
-            val dateKey = runCatching { DateKey.parse(iso) }.getOrNull() ?: return@mapNotNull null
-            val entriesForDay = uiState.entriesByDate[iso].orEmpty()
-            val summary = AdatyRepository.computeDaySummary(iso, uiState.habits, entriesForDay)
-            val completedHabits = uiState.habits
-                .filter { h -> h.appliesToDate(iso) && AdatyRepository.isEntryCompleted(h, entriesForDay[h.id]) }
-                .map { h -> h to entriesForDay[h.id]?.numberValue }
-            val noteText = uiState.notesByDate[iso].orEmpty().trim()
-            val photos = uiState.photosByDate[iso].orEmpty()
-            val voices = uiState.voiceNotesByDate[iso].orEmpty()
-
-            val hasActivity = completedHabits.isNotEmpty() ||
-                noteText.isNotEmpty() ||
-                photos.isNotEmpty() ||
-                voices.isNotEmpty() ||
-                iso == today.toIsoString()
-
-            if (!hasActivity && allIsos.size > 31) {
-                null
+            val sortedIsos = if (sortNewestFirst) {
+                allIsos.sortedDescending()
             } else {
-                DayActivityArchiveItem(
-                    dateKey = dateKey,
-                    dateIso = iso,
-                    totalHabits = summary.totalHabits,
-                    completedHabits = summary.completedHabits,
-                    score = summary.score,
-                    completedHabitList = completedHabits,
-                    noteText = noteText,
-                    photos = photos,
-                    voiceNotes = voices
-                )
-            }
-        }
-
-        // Photos in range ordered chronologically
-        val photosInRange = uiState.photosByDate
-            .filterKeys { it in startIso..endIso }
-            .values
-            .flatten()
-            .let { list ->
-                if (sortNewestFirst) list.sortedWith(compareByDescending<DayPhotoEntity> { it.date }.thenByDescending { it.createdAt })
-                else list.sortedWith(compareBy<DayPhotoEntity> { it.date }.thenBy { it.createdAt })
+                allIsos.sorted()
             }
 
-        // Voice recordings in range ordered chronologically
-        val voicesInRange = uiState.voiceNotesByDate
-            .filterKeys { it in startIso..endIso }
-            .values
-            .flatten()
-            .let { list ->
-                if (sortNewestFirst) list.sortedWith(compareByDescending<VoiceNoteEntity> { it.date }.thenByDescending { it.createdAt })
-                else list.sortedWith(compareBy<VoiceNoteEntity> { it.date }.thenBy { it.createdAt })
+            val todayIso = today.toIsoString()
+            val dayItems = sortedIsos.mapNotNull { iso ->
+                val dateKey = runCatching { DateKey.parse(iso) }.getOrNull() ?: return@mapNotNull null
+                val entriesForDay = uiState.entriesByDate[iso].orEmpty()
+                val summary = AdatyRepository.computeDaySummary(iso, uiState.habits, entriesForDay)
+                val completedHabits = uiState.habits
+                    .filter { h -> h.appliesToDate(iso) && AdatyRepository.isEntryCompleted(h, entriesForDay[h.id]) }
+                    .map { h -> h to entriesForDay[h.id]?.numberValue }
+                val noteText = uiState.notesByDate[iso].orEmpty().trim()
+                val photos = uiState.photosByDate[iso].orEmpty()
+                val voices = uiState.voiceNotesByDate[iso].orEmpty()
+
+                val hasActivity = completedHabits.isNotEmpty() ||
+                    noteText.isNotEmpty() ||
+                    photos.isNotEmpty() ||
+                    voices.isNotEmpty() ||
+                    iso == todayIso
+
+                if (!hasActivity && allIsos.size > 31) {
+                    null
+                } else {
+                    DayActivityArchiveItem(
+                        dateKey = dateKey,
+                        dateIso = iso,
+                        totalHabits = summary.totalHabits,
+                        completedHabits = summary.completedHabits,
+                        score = summary.score,
+                        completedHabitList = completedHabits,
+                        noteText = noteText,
+                        photos = photos,
+                        voiceNotes = voices
+                    )
+                }
             }
 
-        // Habits aggregated over range
-        val allRangeIsos = allIsos.toList()
-        val habitSummaries = uiState.habits
-            .filter { it.active }
-            .map { habit ->
-                var applicable = 0
-                var completed = 0
-                var sumNumber = 0.0
-                for (iso in allRangeIsos) {
-                    if (habit.appliesToDate(iso)) {
-                        applicable++
-                        val entry = uiState.entriesByDate[iso]?.get(habit.id)
-                        if (AdatyRepository.isEntryCompleted(habit, entry)) {
-                            completed++
-                        }
-                        if (entry?.numberValue != null) {
-                            sumNumber += entry.numberValue
+            val photosInRange = uiState.photosByDate
+                .filterKeys { it in startIso..endIso }
+                .values
+                .flatten()
+                .let { list ->
+                    if (sortNewestFirst) list.sortedWith(compareByDescending<DayPhotoEntity> { it.date }.thenByDescending { it.createdAt })
+                    else list.sortedWith(compareBy<DayPhotoEntity> { it.date }.thenBy { it.createdAt })
+                }
+
+            val voicesInRange = uiState.voiceNotesByDate
+                .filterKeys { it in startIso..endIso }
+                .values
+                .flatten()
+                .let { list ->
+                    if (sortNewestFirst) list.sortedWith(compareByDescending<VoiceNoteEntity> { it.date }.thenByDescending { it.createdAt })
+                    else list.sortedWith(compareBy<VoiceNoteEntity> { it.date }.thenBy { it.createdAt })
+                }
+
+            val allRangeIsos = allIsos.toList()
+            val habitSummaries = uiState.habits
+                .filter { it.active }
+                .map { habit ->
+                    var applicable = 0
+                    var completed = 0
+                    var sumNumber = 0.0
+                    for (iso in allRangeIsos) {
+                        if (habit.appliesToDate(iso)) {
+                            applicable++
+                            val entry = uiState.entriesByDate[iso]?.get(habit.id)
+                            if (AdatyRepository.isEntryCompleted(habit, entry)) {
+                                completed++
+                            }
+                            if (entry?.numberValue != null) {
+                                sumNumber += entry.numberValue
+                            }
                         }
                     }
+                    val ratio = if (applicable > 0) (completed.toFloat() / applicable.toFloat()).coerceIn(0f, 1f) else 0f
+                    HabitRangeSummaryItem(
+                        habit = habit,
+                        applicableDays = applicable,
+                        completedCount = completed,
+                        completionRatio = ratio,
+                        totalNumberSum = sumNumber
+                    )
                 }
-                val ratio = if (applicable > 0) (completed.toFloat() / applicable.toFloat()).coerceIn(0f, 1f) else 0f
-                HabitRangeSummaryItem(
-                    habit = habit,
-                    applicableDays = applicable,
-                    completedCount = completed,
-                    completionRatio = ratio,
-                    totalNumberSum = sumNumber
-                )
-            }
-            .sortedByDescending { it.completedCount }
+                .sortedByDescending { it.completedCount }
 
-        val totalCompletedChecks = habitSummaries.sumOf { it.completedCount }
+            val totalCompletedChecks = habitSummaries.sumOf { it.completedCount }
 
-        AnalyticsComputedBundle(
-            dayItems = dayItems,
-            habitSummaries = habitSummaries,
-            photos = photosInRange,
-            voiceNotes = voicesInRange,
-            totalCompletedHabits = totalCompletedChecks
-        )
+            AnalyticsComputedBundle(
+                dayItems = dayItems,
+                habitSummaries = habitSummaries,
+                photos = photosInRange,
+                voiceNotes = voicesInRange,
+                totalCompletedHabits = totalCompletedChecks
+            )
+        }
     }
 
     // Audio player state for voice recordings archive
@@ -450,7 +462,7 @@ fun AnalyticsArchiveScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = Color.Transparent,
-                shadowElevation = 6.dp,
+                shadowElevation = 0.dp,
                 border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -746,7 +758,7 @@ fun AnalyticsArchiveScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 3.dp,
+                            shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, scoreAccent.copy(alpha = 0.45f)),
                             onClick = { onOpenDay(dayItem.dateKey) },
                             modifier = Modifier
@@ -949,7 +961,7 @@ fun AnalyticsArchiveScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 3.dp,
+                            shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, hColor.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1060,7 +1072,7 @@ fun AnalyticsArchiveScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 3.dp,
+                            shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
                             onClick = { previewPhoto = photo },
                             modifier = Modifier
@@ -1171,7 +1183,7 @@ fun AnalyticsArchiveScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 3.dp,
+                            shadowElevation = 0.dp,
                             border = BorderStroke(
                                 width = 1.dp,
                                 color = if (isPlaying) adatyColors.emeraldAccent else voiceAccent.copy(alpha = 0.55f)

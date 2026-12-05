@@ -225,7 +225,7 @@ fun PinnedDayTimelineBar(
         Surface(
             shape = pillShape,
             color = Color.Transparent,
-            shadowElevation = 8.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(1.dp, borderBrush),
             modifier = Modifier
                 .fillMaxWidth()
@@ -391,7 +391,7 @@ fun DayTimelineCard(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("day_timeline_card")
@@ -558,6 +558,7 @@ private fun TimelineTrackCanvas(
     val outlineColor = if (darkHeaderStyle) Color(0xFF00F0FF).copy(alpha = 0.45f) else Color(0xFF00B8D4).copy(alpha = 0.45f)
 
     val totalHeight = (barHeightDp + 10f).dp
+    val capsulePath = remember { Path() }
 
     Canvas(
         modifier = Modifier
@@ -572,14 +573,13 @@ private fun TimelineTrackCanvas(
 
         fun xOf(minute: Int): Float = (minute.coerceIn(0, 1440) / 1440f) * totalWidth
 
-        val capsulePath = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(0f, barTop, totalWidth, barTop + barHeight),
-                    cornerRadius = corner
-                )
+        capsulePath.rewind()
+        capsulePath.addRoundRect(
+            RoundRect(
+                rect = Rect(0f, barTop, totalWidth, barTop + barHeight),
+                cornerRadius = corner
             )
-        }
+        )
 
         clipPath(capsulePath) {
             // 1. Base remaining waking track

@@ -310,7 +310,8 @@ fun VoiceRecordingOverlayBar(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 10.dp,
+            tonalElevation = 2.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth()
@@ -469,7 +470,7 @@ fun DayVoiceNotesSection(
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 0.5.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("day_voice_notes_section")

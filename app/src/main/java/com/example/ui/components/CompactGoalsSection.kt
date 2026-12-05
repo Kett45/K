@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -529,10 +528,7 @@ private fun CompactGoalRow(
     onToggle: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val boxBg by animateColorAsState(
-        targetValue = if (goal.done) MaterialTheme.colorScheme.primary else Color.Transparent,
-        label = "goal_check_bg"
-    )
+    val boxBg = if (goal.done) MaterialTheme.colorScheme.primary else Color.Transparent
     val boxBorder = if (goal.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
 
     Row(

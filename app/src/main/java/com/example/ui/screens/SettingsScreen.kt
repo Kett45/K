@@ -638,7 +638,7 @@ fun SettingsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
+                shadowElevation = 0.dp,
                 border = BorderStroke(
                     width = 1.5.dp,
                     color = MaterialTheme.colorScheme.primary
@@ -757,7 +757,7 @@ private fun SettingsCard(
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 4.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)

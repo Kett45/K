@@ -79,6 +79,12 @@ data class AdatyUiState(
     val monthGridSummaries: Map<String, DaySummary> = emptyMap()
 )
 
+@Immutable
+data class ChromeConfig(
+    val settings: AppSettings = AppSettings(),
+    val slots: List<SlotEntity> = emptyList()
+)
+
 class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = (application as AdatyApplication).repository
@@ -92,6 +98,32 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
+
+    val themeModeFlow: StateFlow<ThemeMode> = repo.settingsFlow
+        .map { it.themeMode }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.example.data.SettingsStore.readCachedThemeMode(application)
+        )
+
+    val chromeConfigFlow: StateFlow<ChromeConfig> = combine(
+        repo.settingsFlow,
+        repo.slotsFlow
+    ) { settings, slots ->
+        ChromeConfig(settings = settings, slots = slots)
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ChromeConfig(
+                settings = AppSettings(
+                    themeMode = com.example.data.SettingsStore.readCachedThemeMode(application)
+                )
+            )
+        )
 
     private val entriesMapFlow = repo.entriesFlow
         .map { entries ->

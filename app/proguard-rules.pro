@@ -19,3 +19,20 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Room & Data models
+-keep class com.example.data.** { *; }
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-keep @androidx.room.Dao class *
+-dontwarn androidx.room.**
+
+# Widgets & Alarm / Voice Services
+-keep class com.example.widget.** { *; }
+-keep class com.example.alarm.** { *; }
+-keep class com.example.voice.** { *; }
+
+# Keep Compose testTags & resources clean
+-dontwarn org.slf4j.**
+-dontwarn java.lang.invoke.**
+

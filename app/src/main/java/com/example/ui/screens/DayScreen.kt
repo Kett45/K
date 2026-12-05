@@ -7,10 +7,7 @@ import android.view.SoundEffectConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -303,7 +300,7 @@ fun DayScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = Color.Transparent,
-                        shadowElevation = 6.dp,
+                        shadowElevation = 0.dp,
                         border = BorderStroke(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
@@ -569,7 +566,7 @@ fun DayScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
+                        shadowElevation = 0.dp,
                         border = BorderStroke(1.dp, headerBorderBrush),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -751,7 +748,8 @@ fun DayScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.5.dp,
+                        shadowElevation = 0.dp,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -814,7 +812,7 @@ fun DayScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
+                        shadowElevation = 0.dp,
                         border = BorderStroke(
                             width = 1.dp,
                             color = if (allSlotDone) {
@@ -1023,7 +1021,8 @@ fun DayScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.5.dp,
+                        shadowElevation = 0.dp,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -1076,7 +1075,7 @@ fun DayScreen(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 2.dp,
+                    shadowElevation = 0.dp,
                     border = BorderStroke(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
@@ -1270,19 +1269,7 @@ private fun DayHabitItemRow(
     val completed = AdatyRepository.isEntryCompleted(habit, entry)
     val accent = Color(habit.colorHex)
 
-    val bgColor by animateColorAsState(
-        targetValue = if (completed) adatyColors.checkedCellBg.copy(alpha = 0.65f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "habit_cell_bg"
-    )
-    val checkScale by animateFloatAsState(
-        targetValue = if (completed) 1f else 0.90f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "habit_check_scale"
-    )
+    val bgColor = if (completed) adatyColors.checkedCellBg.copy(alpha = 0.65f) else Color.Transparent
     val contentColor = if (completed) adatyColors.checkedCellFg else MaterialTheme.colorScheme.onSurface
 
     Row(
@@ -1377,11 +1364,7 @@ private fun DayHabitItemRow(
                 border = BorderStroke(
                     width = 0.85.dp,
                     color = if (completed) adatyColors.emeraldAccent.copy(alpha = 0.55f) else accent.copy(alpha = 0.42f)
-                ),
-                modifier = Modifier.graphicsLayer {
-                    scaleX = checkScale
-                    scaleY = checkScale
-                }
+                )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -1409,10 +1392,6 @@ private fun DayHabitItemRow(
             // Interactive Neon Checkmark Squircle Button
             Box(
                 modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = checkScale
-                        scaleY = checkScale
-                    }
                     .size(28.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(

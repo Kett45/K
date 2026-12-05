@@ -158,7 +158,7 @@ fun HabitsScreen(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -195,7 +195,7 @@ fun HabitsScreen(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {

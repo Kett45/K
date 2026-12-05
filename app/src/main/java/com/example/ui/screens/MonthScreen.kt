@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,8 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -181,7 +181,7 @@ fun MonthScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 3.dp,
+                    shadowElevation = 0.dp,
                     border = BorderStroke(
                         width = 0.85.dp,
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
@@ -444,36 +444,40 @@ fun MonthScreen(
 
                 // Calendar Weeks
                 weekRows.forEach { weekRow ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        if (!isRtl) {
-                            WeekNumberPill(
-                                weekNumber = weekRow.weekNumber,
-                                onClick = { onOpenWeek(weekRow.weekKey) }
-                            )
-                        }
+                    androidx.compose.runtime.key(weekRow.weekKey) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (!isRtl) {
+                                WeekNumberPill(
+                                    weekNumber = weekRow.weekNumber,
+                                    onClick = { onOpenWeek(weekRow.weekKey) }
+                                )
+                            }
 
-                        weekRow.days.forEach { dateKey ->
-                            val inCurrentMonth = dateKey.month == monthKey.month && dateKey.year == monthKey.year
-                            val summary = summariesByDate[dateKey.toIsoString()]
-                            MonthDayCell(
-                                dateKey = dateKey,
-                                isToday = dateKey == today,
-                                inCurrentMonth = inCurrentMonth,
-                                summary = summary,
-                                onClick = { onOpenDay(dateKey) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                            weekRow.days.forEach { dateKey ->
+                                androidx.compose.runtime.key(dateKey.toIsoString()) {
+                                    val inCurrentMonth = dateKey.month == monthKey.month && dateKey.year == monthKey.year
+                                    val summary = summariesByDate[dateKey.toIsoString()]
+                                    MonthDayCell(
+                                        dateKey = dateKey,
+                                        isToday = dateKey == today,
+                                        inCurrentMonth = inCurrentMonth,
+                                        summary = summary,
+                                        onClick = { onOpenDay(dateKey) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
 
-                        if (isRtl) {
-                            WeekNumberPill(
-                                weekNumber = weekRow.weekNumber,
-                                onClick = { onOpenWeek(weekRow.weekKey) }
-                            )
+                            if (isRtl) {
+                                WeekNumberPill(
+                                    weekNumber = weekRow.weekNumber,
+                                    onClick = { onOpenWeek(weekRow.weekKey) }
+                                )
+                            }
                         }
                     }
                 }
@@ -774,7 +778,6 @@ private fun WeekNumberPill(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MonthDayCell(
     dateKey: DateKey,
@@ -839,25 +842,42 @@ private fun MonthDayCell(
                 color = numberColor
             )
 
-            // Small habit marks inside the day cell
             val marks = summary?.habitMarks.orEmpty()
             if (marks.isNotEmpty() && inCurrentMonth) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    maxItemsInEachRow = 4,
-                    modifier = Modifier.fillMaxWidth()
+                val visibleMarks = remember(marks) { marks.take(8) }
+                val checkedBg = adatyColors.checkedCellBg
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
                 ) {
-                    marks.take(8).forEach { mark ->
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (mark.completed) adatyColors.checkedCellBg
-                                    else Color(mark.colorHex).copy(alpha = 0.32f)
-                                )
+                    val count = visibleMarks.size
+                    val radius = 2.5.dp.toPx()
+                    val step = 7.dp.toPx()
+                    val row1Count = minOf(count, 4)
+                    val row2Count = (count - 4).coerceAtLeast(0)
+                    val y1 = if (row2Count > 0) size.height * 0.28f else size.height * 0.5f
+                    val y2 = size.height * 0.74f
+
+                    val startX1 = (size.width - (row1Count - 1) * step) / 2f
+                    for (i in 0 until row1Count) {
+                        val m = visibleMarks[i]
+                        drawCircle(
+                            color = if (m.completed) checkedBg else Color(m.colorHex).copy(alpha = 0.32f),
+                            radius = radius,
+                            center = Offset(startX1 + i * step, y1)
                         )
+                    }
+                    if (row2Count > 0) {
+                        val startX2 = (size.width - (row2Count - 1) * step) / 2f
+                        for (i in 0 until row2Count) {
+                            val m = visibleMarks[4 + i]
+                            drawCircle(
+                                color = if (m.completed) checkedBg else Color(m.colorHex).copy(alpha = 0.32f),
+                                radius = radius,
+                                center = Offset(startX2 + i * step, y2)
+                            )
+                        }
                     }
                 }
             } else {

@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -209,7 +208,7 @@ fun FlexibleGoalsHub(
             .testTag("flexible_goals_hub"),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 4.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
@@ -540,35 +539,39 @@ fun FlexibleGoalsHub(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             } else {
+                val childrenByParentId = remember(allGoals) {
+                    allGoals.filter { it.parentGoalId != null }.groupBy { it.parentGoalId }
+                }
+                val goalsById = remember(allGoals) {
+                    allGoals.associateBy { it.id }
+                }
                 visibleGoals.forEachIndexed { index, goal ->
-                    val children = remember(allGoals, goal.id) {
-                        allGoals.filter { it.parentGoalId == goal.id }
-                    }
-                    val parentGoal = remember(allGoals, goal.parentGoalId) {
-                        goal.parentGoalId?.let { pid -> allGoals.firstOrNull { it.id == pid } }
-                    }
+                    androidx.compose.runtime.key(goal.id) {
+                        val children = childrenByParentId[goal.id].orEmpty()
+                        val parentGoal = goal.parentGoalId?.let { pid -> goalsById[pid] }
 
-                    FlexibleGoalRow(
-                        goal = goal,
-                        today = today,
-                        childrenDone = children.count { it.done },
-                        childrenTotal = children.size,
-                        parentLabel = parentGoal?.text,
-                        onToggle = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleGoal(goal)
-                        },
-                        onOpenMenu = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menuGoal = goal
-                        }
-                    )
-
-                    if (index < visibleGoals.lastIndex) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                        FlexibleGoalRow(
+                            goal = goal,
+                            today = today,
+                            childrenDone = children.count { it.done },
+                            childrenTotal = children.size,
+                            parentLabel = parentGoal?.text,
+                            onToggle = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleGoal(goal)
+                            },
+                            onOpenMenu = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuGoal = goal
+                            }
                         )
+
+                        if (index < visibleGoals.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -802,10 +805,7 @@ private fun FlexibleGoalRow(
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
 
-    val boxBg by animateColorAsState(
-        targetValue = if (goal.done) adatyColors.emeraldAccent else Color.Transparent,
-        label = "flex_goal_check_bg"
-    )
+    val boxBg = if (goal.done) adatyColors.emeraldAccent else Color.Transparent
     val boxBorder = if (goal.done) adatyColors.emeraldAccent else MaterialTheme.colorScheme.outline
 
     val deadlineBadge: Pair<String, Boolean>? = remember(goal.targetDate, today, strings) {
