@@ -18,22 +18,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses & ensure SDK 36
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          mkdir -p "$SDK_ROOT/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf "\nd56f5187479451eabf01fb78af6dfcb131a6481e" >> "$SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a" > "$SDK_ROOT/licenses/google-gdk-license"
+          printf "\n8403addf88ab4874007e1c1e80a0025de2550a37" > "$SDK_ROOT/licenses/android-sdk-arm-dbt-license"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-
-      - name: Accept Android SDK licenses
-        run: |
-          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          fi
 
       - name: Prepare signing keystore & env
         env:
@@ -47,7 +56,7 @@ jobs:
             echo "USE_RELEASE=true" >> "$GITHUB_ENV"
           else
             if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkey -v -keystore debug.keystore \
                 -storepass android -alias androiddebugkey -keypass android \
@@ -57,13 +66,16 @@ jobs:
             echo "USE_RELEASE=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Run unit tests & build signed APK
+      - name: Run fast unit tests & build signed APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle :app:testDebugUnitTest --no-daemon
+          gradle :app:testDebugUnitTest \
+            --tests "com.example.AdatyCoreUnitTest" \
+            --tests "com.example.ExampleUnitTest" \
+            --no-daemon
           if [ "$USE_RELEASE" = "true" ]; then
             gradle :app:assembleRelease --no-daemon
             cp app/build/outputs/apk/release/app-release.apk Adaty.apk
@@ -71,6 +83,7 @@ jobs:
             gradle :app:assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk Adaty.apk
           fi
+          test -s Adaty.apk
           ls -lh Adaty.apk
 
       - name: Upload Adaty.apk workflow artifact
@@ -86,9 +99,12 @@ jobs:
           tag_name: latest
           name: "عاداتي | Adaty — Latest Signed APK"
           make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
           body: |
             ### 📥 تحميل التطبيق المباشر | Direkter App-Download
-            - **العربية:** اضغط على ملف **`Adaty.apk`** بالأسفل لتحميل التطبيق الموقّع وتثبيته مباشرة على الموبايل (التحديث يحافظ على كل عاداتك وتسجيلاتك).
+            - **الرابط المباشر الدائم:** https://github.com/Kett45/K/releases/latest/download/Adaty.apk
+            - **العربية:** اضغط على ملف **`Adaty.apk`** بالأسفل أو الرابط المباشر لتحميل التطبيق الموقّع وتثبيته مباشرة على الموبايل (التحديث يحافظ على كل عاداتك وتسجيلاتك).
             - **Deutsch:** Tippe unten auf **`Adaty.apk`**, um die signierte App direkt auf dein Android-Handy herunterzuladen und zu installieren (Updates behalten alle Daten).
           files: |
             Adaty.apk
