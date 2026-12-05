@@ -142,11 +142,14 @@ private val AdatyShapes = Shapes(
 
 @Composable
 fun AdatyTheme(
-    @Suppress("UNUSED_PARAMETER") themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
-    // Automatically follows the device's system light/dark mode
-    val isDark = isSystemInDarkTheme()
+    val isDark = when (themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
 
     val colorScheme = if (isDark) AdatyDarkColorScheme else AdatyLightColorScheme
     val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors

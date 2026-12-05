@@ -952,7 +952,17 @@ private fun MonthAndDaysPickerSheet(
 
             HorizontalDivider()
 
-            // Days of selected month with Good / Mixed / Bad badges
+            // Days of selected month with Good / Mixed / Bad badges (precomputed once instead of per scroll frame)
+            val pickerSummaries = remember(monthDays, uiState.habits, uiState.entriesByDate) {
+                monthDays.associate { d ->
+                    val iso = d.toIsoString()
+                    iso to AdatyRepository.computeDaySummary(
+                        dateIso = iso,
+                        allHabits = uiState.habits,
+                        entriesForDate = uiState.entriesByDate[iso].orEmpty()
+                    )
+                }
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -961,7 +971,7 @@ private fun MonthAndDaysPickerSheet(
             ) {
                 items(monthDays, key = { it.toIsoString() }) { dateKey ->
                     val iso = dateKey.toIsoString()
-                    val summary = AdatyRepository.computeDaySummary(
+                    val summary = pickerSummaries[iso] ?: AdatyRepository.computeDaySummary(
                         dateIso = iso,
                         allHabits = uiState.habits,
                         entriesForDate = uiState.entriesByDate[iso].orEmpty()

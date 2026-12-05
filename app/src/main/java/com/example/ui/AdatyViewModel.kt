@@ -98,30 +98,35 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             entries.groupBy { it.date }
                 .mapValues { (_, list) -> list.associateBy { it.habitId } }
         }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
     private val notesMapFlow = repo.notesFlow
         .map { notes ->
             notes.associate { it.date to it.text }
         }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
     private val remindersMapFlow = repo.remindersFlow
         .map { reminders ->
             reminders.associateBy { it.habitId }
         }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
     private val voiceNotesMapFlow = repo.voiceNotesFlow
         .map { voices ->
             voices.groupBy { it.date }
         }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
     private val dayPhotosMapFlow = repo.dayPhotosFlow
         .map { photos ->
             photos.groupBy { it.date }
         }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
     private val mediaMapFlow = combine(
@@ -197,15 +202,13 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val applicableForDay = habits.filter { it.appliesToDate(dateIso) }
-        val dayStreaks = applicableForDay.associate { habit ->
-            habit.id to StreakEngine.computeHabitStreakInfo(
-                habit = habit,
-                entriesByDate = entriesByDate,
-                freezes = freezes,
-                referenceDate = selectedDate,
-                sleepMinutes = sleepForDay
-            )
-        }
+        val dayStreaks = StreakEngine.computeHabitStreaksBatch(
+            habits = applicableForDay,
+            entriesByDate = entriesByDate,
+            freezes = freezes,
+            referenceDate = selectedDate,
+            sleepMinutes = sleepForDay
+        )
         val topStreak = dayStreaks.values.maxOfOrNull { it.currentStreak } ?: 0
 
         val dayMonthKey = MonthKey(selectedDate.year, selectedDate.month)
@@ -235,7 +238,9 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             dayFreezeBudget = dayFreezeBudget,
             monthFreezeBudget = monthFreezeBudget
         )
-    }.flowOn(Dispatchers.Default)
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<AdatyUiState> = combine(
         dataFlow,
@@ -269,7 +274,11 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = AdatyUiState()
+            initialValue = AdatyUiState(
+                settings = AppSettings(
+                    themeMode = com.example.data.SettingsStore.readCachedThemeMode(application)
+                )
+            )
         )
 
     private data class DataBundle(

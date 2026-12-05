@@ -46,9 +46,10 @@ class WidgetNumberPickerActivity : ComponentActivity() {
             return
         }
 
-        val db = AdatyDatabase.getInstance(applicationContext)
-        val settingsStore = SettingsStore(applicationContext)
-        val repo = AdatyRepository(applicationContext, db, settingsStore)
+        val app = applicationContext as? com.example.AdatyApplication
+        val db = app?.database ?: AdatyDatabase.getInstance(applicationContext)
+        val settingsStore = app?.settingsStore ?: SettingsStore(applicationContext)
+        val repo = app?.repository ?: AdatyRepository(applicationContext, db, settingsStore)
 
         setContent {
             val settings by settingsStore.settingsFlow.collectAsState(initial = AppSettings())
@@ -83,7 +84,6 @@ class WidgetNumberPickerActivity : ComponentActivity() {
                             onConfirmValue = { newVal ->
                                 scope.launch {
                                     repo.setNumberHabitValue(dateIso, h, newVal)
-                                    WidgetUpdater.refreshAll(applicationContext)
                                     finish()
                                 }
                             },

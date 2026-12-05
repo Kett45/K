@@ -9,6 +9,7 @@ import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -34,6 +35,8 @@ class AdatyApplication : Application() {
         appScope.launch {
             repository.ensureDefaultSlots()
             repository.ensureDefaultTimerPresets()
+            // Let first UI frame draw cleanly before scanning full history & scheduling alarms
+            delay(850L)
             repository.applyAutoFreezesIfNeeded()
             AlarmScheduler.rescheduleAllEnabled(this@AdatyApplication)
             val settings = runCatching {

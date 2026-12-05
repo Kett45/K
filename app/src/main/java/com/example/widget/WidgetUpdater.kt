@@ -82,49 +82,82 @@ object WidgetUpdater {
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
     )
     private var pendingRefreshJob: kotlinx.coroutines.Job? = null
+    private var pendingHabitRefreshJob: kotlinx.coroutines.Job? = null
+    private var pendingGoalRefreshJob: kotlinx.coroutines.Job? = null
     private val refreshLock = Any()
 
     fun refreshAll(context: Context) {
         val appContext = context.applicationContext
         synchronized(refreshLock) {
             pendingRefreshJob?.cancel()
+            pendingHabitRefreshJob?.cancel()
+            pendingGoalRefreshJob?.cancel()
             pendingRefreshJob = updaterScope.launch {
-                kotlinx.coroutines.delay(140L)
+                kotlinx.coroutines.delay(260L)
                 performRefreshAllOnIo(appContext)
             }
         }
     }
 
-    private fun performRefreshAllOnIo(appContext: Context) {
+    fun refreshHabitWidgets(context: Context) {
+        val appContext = context.applicationContext
+        synchronized(refreshLock) {
+            pendingHabitRefreshJob?.cancel()
+            pendingHabitRefreshJob = updaterScope.launch {
+                kotlinx.coroutines.delay(260L)
+                performRefreshHabitsOnIo(appContext)
+            }
+        }
+    }
+
+    fun refreshGoalWidgets(context: Context) {
+        val appContext = context.applicationContext
+        synchronized(refreshLock) {
+            pendingGoalRefreshJob?.cancel()
+            pendingGoalRefreshJob = updaterScope.launch {
+                kotlinx.coroutines.delay(260L)
+                performRefreshGoalsOnIo(appContext)
+            }
+        }
+    }
+
+    private suspend fun performRefreshHabitsOnIo(appContext: Context) {
         runCatching {
             val mgr = AppWidgetManager.getInstance(appContext)
-
-            // 1. Month Calendar Widgets
             val monthIds = mgr.getAppWidgetIds(ComponentName(appContext, MonthCalendarWidgetProvider::class.java))
             if (monthIds.isNotEmpty()) {
                 MonthCalendarWidgetProvider.updateWidgets(appContext, mgr, monthIds)
             }
-
-            // 2. Today Habits Widgets
             val habitIds = mgr.getAppWidgetIds(ComponentName(appContext, TodayHabitsWidgetProvider::class.java))
             if (habitIds.isNotEmpty()) {
-                TodayHabitsWidgetProvider.updateWidgets(appContext, mgr, habitIds)
+                TodayHabitsWidgetProvider.updateWidgetsSync(appContext, mgr, habitIds)
                 mgr.notifyAppWidgetViewDataChanged(habitIds, R.id.list_today_habits)
             }
+        }
+    }
 
-            // 3. Month Goals Widgets
+    private suspend fun performRefreshGoalsOnIo(appContext: Context) {
+        runCatching {
+            val mgr = AppWidgetManager.getInstance(appContext)
             val monthGoalIds = mgr.getAppWidgetIds(ComponentName(appContext, MonthGoalsWidgetProvider::class.java))
             if (monthGoalIds.isNotEmpty()) {
                 MonthGoalsWidgetProvider.updateWidgets(appContext, mgr, monthGoalIds)
                 mgr.notifyAppWidgetViewDataChanged(monthGoalIds, R.id.list_goals)
             }
-
-            // 4. Week Goals Widgets
             val weekGoalIds = mgr.getAppWidgetIds(ComponentName(appContext, WeekGoalsWidgetProvider::class.java))
             if (weekGoalIds.isNotEmpty()) {
                 WeekGoalsWidgetProvider.updateWidgets(appContext, mgr, weekGoalIds)
                 mgr.notifyAppWidgetViewDataChanged(weekGoalIds, R.id.list_goals)
             }
+        }
+    }
+
+    private suspend fun performRefreshAllOnIo(appContext: Context) {
+        runCatching {
+            val mgr = AppWidgetManager.getInstance(appContext)
+
+            performRefreshHabitsOnIo(appContext)
+            performRefreshGoalsOnIo(appContext)
 
             // 5. Clock & Alarm Multi-Style Widgets
             val clockIds = mgr.getAppWidgetIds(ComponentName(appContext, ClockWidgetProvider::class.java))

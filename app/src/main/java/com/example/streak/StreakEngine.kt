@@ -90,13 +90,14 @@ object StreakEngine {
     ): FreezeBudget {
         val monthPrefix = monthKey.toIsoString()
         val today = DateKey.today()
-        val dates = monthKey.allDates().filter { it <= today }
         var perfectDays = 0
-        for (d in dates) {
-            val iso = d.toIsoString()
-            val summary = AdatyRepository.computeDaySummary(iso, habits, entriesByDate[iso].orEmpty())
-            if (summary.totalHabits > 0 && summary.completedHabits == summary.totalHabits) {
-                perfectDays++
+        if (monthKey.firstDate() <= today) {
+            for (d in monthKey.allDates()) {
+                if (d > today) break
+                val iso = d.toIsoString()
+                if (AdatyRepository.isDayPerfect(iso, habits, entriesByDate[iso].orEmpty())) {
+                    perfectDays++
+                }
             }
         }
         val earned = perfectDays / 3
@@ -115,6 +116,37 @@ object StreakEngine {
         )
     }
 
+    fun computeHabitStreaksBatch(
+        habits: List<HabitEntity>,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezes: List<StreakFreezeEntity>,
+        referenceDate: DateKey = DateKey.today(),
+        nowMinutesOfDay: Int = currentMinutesOfDay(),
+        sleepMinutes: Int = 23 * 60
+    ): Map<Long, HabitStreakInfo> {
+        if (habits.isEmpty()) return emptyMap()
+        val epochByIso = HashMap<String, Int>(entriesByDate.size * 2 + 8)
+        for (dateIso in entriesByDate.keys) {
+            epochByIso[dateIso] = DateKey.parse(dateIso).epochDay
+        }
+        val freezesByHabit = freezes.groupBy { it.habitId }
+            .mapValues { (_, list) -> list.map { it.date }.toHashSet() }
+
+        val result = HashMap<Long, HabitStreakInfo>(habits.size * 2)
+        for (habit in habits) {
+            result[habit.id] = computeHabitStreakInfoInternal(
+                habit = habit,
+                entriesByDate = entriesByDate,
+                freezeDates = freezesByHabit[habit.id].orEmpty(),
+                referenceDate = referenceDate,
+                nowMinutesOfDay = nowMinutesOfDay,
+                sleepMinutes = sleepMinutes,
+                epochByIso = epochByIso
+            )
+        }
+        return result
+    }
+
     fun computeHabitStreakInfo(
         habit: HabitEntity,
         entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
@@ -128,7 +160,26 @@ object StreakEngine {
             .filter { it.habitId == habit.id }
             .map { it.date }
             .toHashSet()
+        return computeHabitStreakInfoInternal(
+            habit = habit,
+            entriesByDate = entriesByDate,
+            freezeDates = freezeDates,
+            referenceDate = referenceDate,
+            nowMinutesOfDay = nowMinutesOfDay,
+            sleepMinutes = sleepMinutes,
+            epochByIso = null
+        )
+    }
 
+    private fun computeHabitStreakInfoInternal(
+        habit: HabitEntity,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezeDates: Set<String>,
+        referenceDate: DateKey,
+        nowMinutesOfDay: Int,
+        sleepMinutes: Int,
+        epochByIso: MutableMap<String, Int>?
+    ): HabitStreakInfo {
         val todayIso = referenceDate.toIsoString()
         val yesterdayDate = referenceDate.plusDays(-1)
         val yesterdayIso = yesterdayDate.toIsoString()
@@ -161,13 +212,16 @@ object StreakEngine {
         }
 
         // Longest streak across all recorded history
-        val longest = computeLongestStreak(habit, entriesByDate, freezeDates).coerceAtLeast(streak)
+        val longest = computeLongestStreak(habit, entriesByDate, freezeDates, epochByIso).coerceAtLeast(streak)
 
         // Detect ember restart (user had a past streak/completion, missed yesterday, and restarted today)
-        val hadEarlierCompletion = entriesByDate.any { (date, map) ->
-            date <= twoDaysAgoIso && AdatyRepository.isEntryCompleted(habit, map[habit.id])
+        val isEmberRestart = if (doneToday && !doneYesterday && !frozenYesterday && streak == 1) {
+            entriesByDate.any { (date, map) ->
+                date <= twoDaysAgoIso && AdatyRepository.isEntryCompleted(habit, map[habit.id])
+            }
+        } else {
+            false
         }
-        val isEmberRestart = doneToday && !doneYesterday && !frozenYesterday && hadEarlierCompletion && streak == 1
 
         // Detect at-risk (today is real today, habit applies, not done yet, streak >= 2, within 4 hours of bedtime or after 18:00)
         val isRealToday = referenceDate == DateKey.today()
@@ -203,13 +257,16 @@ object StreakEngine {
     fun computeLongestStreak(
         habit: HabitEntity,
         entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
-        freezeDates: Set<String>
+        freezeDates: Set<String>,
+        epochByIso: MutableMap<String, Int>? = null
     ): Int {
         val completedEpochs = IntArray(entriesByDate.size)
         var completedCount = 0
         for ((dateIso, map) in entriesByDate) {
             if (AdatyRepository.isEntryCompleted(habit, map[habit.id])) {
-                completedEpochs[completedCount++] = DateKey.parse(dateIso).epochDay
+                val epoch = epochByIso?.getOrPut(dateIso) { DateKey.parse(dateIso).epochDay }
+                    ?: DateKey.parse(dateIso).epochDay
+                completedEpochs[completedCount++] = epoch
             }
         }
         if (completedCount == 0) return 0
@@ -220,7 +277,9 @@ object StreakEngine {
         } else {
             HashSet<Int>(freezeDates.size * 2).apply {
                 for (fIso in freezeDates) {
-                    add(DateKey.parse(fIso).epochDay)
+                    val epoch = epochByIso?.getOrPut(fIso) { DateKey.parse(fIso).epochDay }
+                        ?: DateKey.parse(fIso).epochDay
+                    add(epoch)
                 }
             }
         }

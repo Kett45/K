@@ -21,6 +21,25 @@ private val Context.adatySettingsDataStore: DataStore<Preferences> by preference
 
 class SettingsStore(private val context: Context) {
 
+    companion object {
+        private const val BOOT_PREFS = "adaty_fast_boot"
+        private const val KEY_FAST_THEME_MODE = "fast_theme_mode"
+
+        fun readCachedThemeMode(context: Context): ThemeMode {
+            val raw = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_FAST_THEME_MODE, ThemeMode.SYSTEM.name)
+            return runCatching { ThemeMode.valueOf(raw ?: ThemeMode.SYSTEM.name) }
+                .getOrDefault(ThemeMode.SYSTEM)
+        }
+
+        fun writeCachedThemeMode(context: Context, mode: ThemeMode) {
+            context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_FAST_THEME_MODE, mode.name)
+                .apply()
+        }
+    }
+
     private object Keys {
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -117,6 +136,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
+        writeCachedThemeMode(context, mode)
         context.adatySettingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 

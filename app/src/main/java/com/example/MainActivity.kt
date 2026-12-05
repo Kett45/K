@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -28,7 +30,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,6 +89,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -96,10 +98,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,11 +110,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import com.example.data.AppLanguage
 import com.example.data.DisplayScaleResolver
 import com.example.data.GoalScope
 import com.example.data.HabitEntity
+import com.example.data.SettingsStore
+import com.example.data.ThemeMode
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -172,10 +173,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        val cachedTheme = SettingsStore.readCachedThemeMode(this)
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val darkStart = when (cachedTheme) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> isNight
+        }
+        window.setBackgroundDrawable(
+            ColorDrawable(if (darkStart) 0xFF05080F.toInt() else 0xFFF0F7FA.toInt())
         )
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge(
+            statusBarStyle = if (darkStart) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            }
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -191,13 +206,6 @@ class MainActivity : ComponentActivity() {
                 pendingDeepLink = pendingLink,
                 onDeepLinkConsumed = { deepLinkFlow.value = null }
             )
-        }
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            applyImmersiveFullScreen()
         }
     }
 
@@ -457,59 +465,59 @@ fun AdatyAppRoot(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val baseDensity = LocalDensity.current
-        val screenWidthDp = maxWidth.value
-        val scaledDensity = baseDensity
+    val baseDensity = LocalDensity.current
+    val scaledDensity = baseDensity
 
-        CompositionLocalProvider(
-            LocalDensity provides scaledDensity,
-            LocalAppStrings provides strings,
-            LocalLayoutDirection provides direction
-        ) {
-            val haptic = LocalHapticFeedback.current
-            val clockViewModel: ClockViewModel = viewModel()
-            val showBottomBar = barsVisible || recordingState.isRecording
-            val fabBottomPadding by animateDpAsState(
-                targetValue = if (showBottomBar) 88.dp else 20.dp,
-                animationSpec = tween(180),
-                label = "fab_bottom_pad"
-            )
-            var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
-            val swipeThresholdPx = with(scaledDensity) { 46.dp.toPx() }
-            val currentTabIndexState by rememberUpdatedState(activeTabIndex)
-            val currentTabsState by rememberUpdatedState(tabs)
-            val currentDirState by rememberUpdatedState(direction)
-            val currentNavigateToTab by rememberUpdatedState(navigateToTab)
+    CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
+        LocalAppStrings provides strings,
+        LocalLayoutDirection provides direction
+    ) {
+        val haptic = LocalHapticFeedback.current
+        val showBottomBar = barsVisible || recordingState.isRecording
+        val barLiftPx = with(scaledDensity) { -68.dp.toPx() }
+        val fabTranslationYPx by animateFloatAsState(
+            targetValue = if (showBottomBar) barLiftPx else 0f,
+            animationSpec = tween(180),
+            label = "fab_bottom_translate"
+        )
+        var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
+        val swipeThresholdPx = with(scaledDensity) { 46.dp.toPx() }
+        val currentTabIndexState by rememberUpdatedState(activeTabIndex)
+        val currentTabsState by rememberUpdatedState(tabs)
+        val currentDirState by rememberUpdatedState(direction)
+        val currentNavigateToTab by rememberUpdatedState(navigateToTab)
 
-            // Live Chrome-style target tab preview while swiping horizontally on the bottom bar (derivedStateOf prevents root recomposition on every drag pixel!)
-            val swipeStep by remember(swipeThresholdPx, direction) {
-                androidx.compose.runtime.derivedStateOf {
-                    val drag = bottomSwipeDragPx
-                    if (abs(drag) < swipeThresholdPx * 0.45f) 0
-                    else if (direction == LayoutDirection.Rtl) {
-                        if (drag > 0f) 1 else -1
-                    } else {
-                        if (drag < 0f) 1 else -1
-                    }
+        // Live Chrome-style target tab preview while swiping horizontally on the bottom bar (derivedStateOf prevents root recomposition on every drag pixel!)
+        val swipeStep by remember(swipeThresholdPx, direction) {
+            androidx.compose.runtime.derivedStateOf {
+                val drag = bottomSwipeDragPx
+                if (abs(drag) < swipeThresholdPx * 0.45f) 0
+                else if (direction == LayoutDirection.Rtl) {
+                    if (drag > 0f) 1 else -1
+                } else {
+                    if (drag < 0f) 1 else -1
                 }
             }
-            val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
-                if (swipeStep == 0) null
-                else tabs.getOrNull(activeTabIndex + swipeStep)
-            }
+        }
+        val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
+            if (swipeStep == 0) null
+            else tabs.getOrNull(activeTabIndex + swipeStep)
+        }
 
-            AdatyTheme(themeMode = uiState.settings.themeMode) {
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    snackbarHost = {
-                        SnackbarHost(
-                            hostState = snackbarHostState,
-                            modifier = Modifier.padding(bottom = fabBottomPadding)
-                        )
-                    }
-                ) { innerPadding ->
+        AdatyTheme(themeMode = uiState.settings.themeMode) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .padding(bottom = 20.dp)
+                            .graphicsLayer { translationY = fabTranslationYPx }
+                    )
+                }
+            ) { innerPadding ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -780,6 +788,7 @@ fun AdatyAppRoot(
                         }
 
                         composable(AdatyRoutes.SETTINGS) {
+                            val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
                             SettingsScreen(
                                 uiState = uiState,
                                 screenWidthDp = screenWidthDp,
@@ -904,7 +913,8 @@ fun AdatyAppRoot(
                             ),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp, bottom = fabBottomPadding)
+                                .padding(end = 16.dp, bottom = 20.dp)
+                                .graphicsLayer { translationY = fabTranslationYPx }
                                 .size(54.dp)
                                 .border(
                                     width = 1.dp,
@@ -1049,7 +1059,7 @@ fun AdatyAppRoot(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset { IntOffset((bottomSwipeDragPx * 0.22f).roundToInt(), 0) }
+                                .graphicsLayer { translationX = bottomSwipeDragPx * 0.22f }
                                 .pointerInput(Unit) {
                                     detectHorizontalDragGestures(
                                         onDragStart = { bottomSwipeDragPx = 0f },
@@ -1248,15 +1258,14 @@ fun AdatyAppRoot(
             // First-run onboarding guide (once when slots loaded and not completed yet) or reopened from Settings
             val showOnboarding = showGuideManually ||
                 (!onboardingDismissedThisSession && uiState.slots.isNotEmpty() && !uiState.settings.onboardingCompleted)
-                if (showOnboarding) {
-                    OnboardingGuideDialog(
-                        onFinish = {
-                            showGuideManually = false
-                            onboardingDismissedThisSession = true
-                            viewModel.setOnboardingCompleted(true)
-                        }
-                    )
-                }
+            if (showOnboarding) {
+                OnboardingGuideDialog(
+                    onFinish = {
+                        showGuideManually = false
+                        onboardingDismissedThisSession = true
+                        viewModel.setOnboardingCompleted(true)
+                    }
+                )
             }
         }
     }

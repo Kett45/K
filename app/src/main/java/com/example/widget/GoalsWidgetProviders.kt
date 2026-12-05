@@ -73,12 +73,13 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val db = AdatyDatabase.getInstance(context)
+                        val app = context.applicationContext as? com.example.AdatyApplication
+                        val db = app?.database ?: AdatyDatabase.getInstance(context)
                         val goal = db.goalDao().observeAll().first().firstOrNull { it.id == goalId }
                         if (goal != null) {
-                            val repo = AdatyRepository(context, db, SettingsStore(context))
+                            val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                            val repo = app?.repository ?: AdatyRepository(context, db, settingsStore)
                             repo.toggleGoal(goal)
-                            WidgetUpdater.refreshAll(context)
                         }
                     } finally {
                         pendingResult.finish()
@@ -102,8 +103,10 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
         ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                val db = AdatyDatabase.getInstance(context)
-                val settings = runCatching { SettingsStore(context).settingsFlow.first() }
+                val app = context.applicationContext as? com.example.AdatyApplication
+                val db = app?.database ?: AdatyDatabase.getInstance(context)
+                val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                val settings = runCatching { settingsStore.settingsFlow.first() }
                     .getOrDefault(AppSettings())
                 val strings = stringsFor(settings.language)
                 val isRtl = settings.language == AppLanguage.AR
@@ -238,12 +241,13 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val db = AdatyDatabase.getInstance(context)
+                        val app = context.applicationContext as? com.example.AdatyApplication
+                        val db = app?.database ?: AdatyDatabase.getInstance(context)
                         val goal = db.goalDao().observeAll().first().firstOrNull { it.id == goalId }
                         if (goal != null) {
-                            val repo = AdatyRepository(context, db, SettingsStore(context))
+                            val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                            val repo = app?.repository ?: AdatyRepository(context, db, settingsStore)
                             repo.toggleGoal(goal)
-                            WidgetUpdater.refreshAll(context)
                         }
                     } finally {
                         pendingResult.finish()
@@ -266,8 +270,10 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
         ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                val db = AdatyDatabase.getInstance(context)
-                val settings = runCatching { SettingsStore(context).settingsFlow.first() }
+                val app = context.applicationContext as? com.example.AdatyApplication
+                val db = app?.database ?: AdatyDatabase.getInstance(context)
+                val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                val settings = runCatching { settingsStore.settingsFlow.first() }
                     .getOrDefault(AppSettings())
                 val strings = stringsFor(settings.language)
                 val isRtl = settings.language == AppLanguage.AR

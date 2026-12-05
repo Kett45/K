@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import androidx.core.content.ContextCompat
+import com.example.AdatyApplication
 import com.example.R
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
@@ -25,9 +26,11 @@ import com.example.util.formatNumberClean
 import com.example.util.formatTimeMinutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
 
 class TodayHabitsWidgetProvider : AppWidgetProvider() {
 
@@ -37,7 +40,13 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val pending = goAsync()
-        updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                updateWidgetsSync(context, appWidgetManager, appWidgetIds)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -57,13 +66,47 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                 context.startActivity(pickerIntent)
             } else {
                 val pendingResult = goAsync()
+                val appContext = context.applicationContext
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val db = AdatyDatabase.getInstance(context)
-                        val repo = AdatyRepository(context, db, SettingsStore(context))
-                        repo.toggleCheckHabit(dateIso, habitId)
-                        WidgetUpdater.refreshAll(context)
+                        val app = appContext as? AdatyApplication
+                        val db = app?.database ?: AdatyDatabase.getInstance(appContext)
+                        val settingsStore = app?.settingsStore ?: SettingsStore(appContext)
+                        val repo = app?.repository ?: AdatyRepository(appContext, db, settingsStore)
+
+                        justCheckedDates[habitId] = dateIso
+                        val newDone = repo.toggleCheckHabit(dateIso, habitId, refreshWidgets = false)
+                        if (!newDone) {
+                            justCheckedDates.remove(habitId)
+                        }
+
+                        val mgr = AppWidgetManager.getInstance(appContext)
+                        val widgetIds = mgr.getAppWidgetIds(
+                            android.content.ComponentName(appContext, TodayHabitsWidgetProvider::class.java)
+                        )
+
+                        if (widgetIds.isNotEmpty()) {
+                            updateWidgetsSync(appContext, mgr, widgetIds)
+                            mgr.notifyAppWidgetViewDataChanged(widgetIds, R.id.list_today_habits)
+                        }
+
+                        if (newDone) {
+                            delay(450L)
+                            justCheckedDates.remove(habitId)
+                            if (widgetIds.isNotEmpty()) {
+                                updateWidgetsSync(appContext, mgr, widgetIds)
+                                mgr.notifyAppWidgetViewDataChanged(widgetIds, R.id.list_today_habits)
+                            }
+                        }
+
+                        val monthIds = mgr.getAppWidgetIds(
+                            android.content.ComponentName(appContext, MonthCalendarWidgetProvider::class.java)
+                        )
+                        if (monthIds.isNotEmpty()) {
+                            MonthCalendarWidgetProvider.updateWidgets(appContext, mgr, monthIds)
+                        }
                     } finally {
+                        justCheckedDates.remove(habitId)
                         pendingResult.finish()
                     }
                 }
@@ -77,6 +120,11 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
         const val EXTRA_HABIT_TYPE = "extra_widget_habit_type"
         const val EXTRA_DATE_ISO = "extra_widget_date_iso"
 
+        private val justCheckedDates = ConcurrentHashMap<Long, String>()
+
+        fun isJustChecked(habitId: Long, dateIso: String): Boolean =
+            justCheckedDates[habitId] == dateIso
+
         fun updateWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -85,84 +133,99 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
         ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                val db = AdatyDatabase.getInstance(context)
-                val settings = runCatching { SettingsStore(context).settingsFlow.first() }
-                    .getOrDefault(AppSettings())
-                val strings = stringsFor(settings.language)
-                val today = DateKey.today()
-                val todayIso = today.toIsoString()
-
-                val habits = db.habitDao().observeAll().first()
-                val entriesForToday = db.dayEntryDao().observeForDate(todayIso).first()
-                    .associateBy { it.habitId }
-                val summary = AdatyRepository.computeDaySummary(todayIso, habits, entriesForToday)
-
-                for (widgetId in appWidgetIds) {
-                    val views = RemoteViews(context.packageName, R.layout.widget_today_habits)
-                    views.setTextViewText(
-                        R.id.txt_habits_title,
-                        "${strings.weekdayFull(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}"
-                    )
-                    views.setTextViewText(
-                        R.id.txt_habits_progress,
-                        "${summary.completedHabits}/${summary.totalHabits}"
-                    )
-                    views.setTextViewText(R.id.txt_habits_empty, strings.widgetNoHabitsToday)
-
-                    // Tap header -> open Day screen
-                    val openDayPi = PendingIntent.getActivity(
-                        context,
-                        widgetId * 50 + 1,
-                        WidgetDeepLink.buildOpenMainIntent(
-                            context = context,
-                            target = WidgetDeepLink.TARGET_DAY,
-                            dateIso = todayIso
-                        ),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    views.setOnClickPendingIntent(R.id.txt_habits_title, openDayPi)
-
-                    // Tap + -> open Add Habit
-                    val addPi = PendingIntent.getActivity(
-                        context,
-                        widgetId * 50 + 2,
-                        WidgetDeepLink.buildOpenMainIntent(
-                            context = context,
-                            target = WidgetDeepLink.TARGET_DAY,
-                            dateIso = todayIso,
-                            openAddHabit = true
-                        ),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    views.setOnClickPendingIntent(R.id.btn_habits_add, addPi)
-
-                    // Bind RemoteViewsService for scrollable grouped habits list
-                    val serviceIntent = Intent(context, TodayHabitsRemoteViewsService::class.java).apply {
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                        data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
-                    }
-                    views.setRemoteAdapter(R.id.list_today_habits, serviceIntent)
-                    views.setEmptyView(R.id.list_today_habits, R.id.txt_habits_empty)
-
-                    // PendingIntent template for clicking any habit row
-                    val clickTemplateIntent = Intent(context, TodayHabitsWidgetProvider::class.java).apply {
-                        action = ACTION_HABIT_CLICK
-                    }
-                    val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-                    val clickFlags = PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
-                    val clickTemplatePi = PendingIntent.getBroadcast(
-                        context,
-                        widgetId * 50 + 3,
-                        clickTemplateIntent,
-                        clickFlags
-                    )
-                    views.setPendingIntentTemplate(R.id.list_today_habits, clickTemplatePi)
-
-                    appWidgetManager.updateAppWidget(widgetId, views)
-                }
+                    updateWidgetsSync(context, appWidgetManager, appWidgetIds)
                 } finally {
                     onFinished?.invoke()
                 }
+            }
+        }
+
+        suspend fun updateWidgetsSync(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray
+        ) {
+            val app = context.applicationContext as? AdatyApplication
+            val db = app?.database ?: AdatyDatabase.getInstance(context)
+            val settingsStore = app?.settingsStore ?: SettingsStore(context)
+            val settings = runCatching { settingsStore.settingsFlow.first() }
+                .getOrDefault(AppSettings())
+            val strings = stringsFor(settings.language)
+            val today = DateKey.today()
+            val todayIso = today.toIsoString()
+
+            val habits = db.habitDao().observeAll().first()
+            val entriesForToday = db.dayEntryDao().observeForDate(todayIso).first()
+                .associateBy { it.habitId }
+            val summary = AdatyRepository.computeDaySummary(todayIso, habits, entriesForToday)
+            val emptyMessage = if (summary.totalHabits > 0 && summary.completedHabits >= summary.totalHabits) {
+                "✓ ${summary.completedHabits}/${summary.totalHabits} • ${strings.mascotMsgPerfectDay}"
+            } else {
+                strings.widgetNoHabitsToday
+            }
+
+            for (widgetId in appWidgetIds) {
+                val views = RemoteViews(context.packageName, R.layout.widget_today_habits)
+                views.setTextViewText(
+                    R.id.txt_habits_title,
+                    "${strings.weekdayFull(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}"
+                )
+                views.setTextViewText(
+                    R.id.txt_habits_progress,
+                    "${summary.completedHabits}/${summary.totalHabits}"
+                )
+                views.setTextViewText(R.id.txt_habits_empty, emptyMessage)
+
+                // Tap header -> open Day screen
+                val openDayPi = PendingIntent.getActivity(
+                    context,
+                    widgetId * 50 + 1,
+                    WidgetDeepLink.buildOpenMainIntent(
+                        context = context,
+                        target = WidgetDeepLink.TARGET_DAY,
+                        dateIso = todayIso
+                    ),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.txt_habits_title, openDayPi)
+
+                // Tap + -> open Add Habit
+                val addPi = PendingIntent.getActivity(
+                    context,
+                    widgetId * 50 + 2,
+                    WidgetDeepLink.buildOpenMainIntent(
+                        context = context,
+                        target = WidgetDeepLink.TARGET_DAY,
+                        dateIso = todayIso,
+                        openAddHabit = true
+                    ),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.btn_habits_add, addPi)
+
+                // Bind RemoteViewsService for scrollable grouped habits list
+                val serviceIntent = Intent(context, TodayHabitsRemoteViewsService::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                }
+                views.setRemoteAdapter(R.id.list_today_habits, serviceIntent)
+                views.setEmptyView(R.id.list_today_habits, R.id.txt_habits_empty)
+
+                // PendingIntent template for clicking any habit row
+                val clickTemplateIntent = Intent(context, TodayHabitsWidgetProvider::class.java).apply {
+                    action = ACTION_HABIT_CLICK
+                }
+                val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val clickFlags = PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
+                val clickTemplatePi = PendingIntent.getBroadcast(
+                    context,
+                    widgetId * 50 + 3,
+                    clickTemplateIntent,
+                    clickFlags
+                )
+                views.setPendingIntentTemplate(R.id.list_today_habits, clickTemplatePi)
+
+                appWidgetManager.updateAppWidget(widgetId, views)
             }
         }
     }
@@ -194,8 +257,10 @@ private class TodayHabitsRemoteViewsFactory(
 
     override fun onDataSetChanged() {
         runBlocking(Dispatchers.IO) {
-            val db = AdatyDatabase.getInstance(context)
-            val settings = runCatching { SettingsStore(context).settingsFlow.first() }
+            val app = context.applicationContext as? AdatyApplication
+            val db = app?.database ?: AdatyDatabase.getInstance(context)
+            val settingsStore = app?.settingsStore ?: SettingsStore(context)
+            val settings = runCatching { settingsStore.settingsFlow.first() }
                 .getOrDefault(AppSettings())
             val strings = stringsFor(settings.language)
             val today = DateKey.today()
@@ -216,15 +281,15 @@ private class TodayHabitsRemoteViewsFactory(
                 val slotHabits = habits.filter { it.slotId == slot.id }
                     .sortedWith(compareBy({ it.sortOrder }, { it.id }))
                 if (slotHabits.isEmpty()) continue
-                built.add(
-                    HabitsWidgetRow.SlotHeader(
-                        title = localizedSlotName(slot, strings),
-                        timeText = formatTimeMinutes(slot.timeMinutes)
-                    )
-                )
+
+                val visibleItems = mutableListOf<HabitsWidgetRow.HabitItem>()
                 for (h in slotHabits) {
                     val entry = todayEntries[h.id]
                     val completed = AdatyRepository.isEntryCompleted(h, entry)
+                    val showBriefCheck = TodayHabitsWidgetProvider.isJustChecked(h.id, todayIso)
+                    if (completed && !showBriefCheck) {
+                        continue
+                    }
                     val numDisp = if (h.habitTypeEnum() == HabitType.NUMBER) {
                         val cur = entry?.numberValue?.let { formatNumberClean(it) } ?: "0"
                         val target = h.targetValue?.let { " / ${formatNumberClean(it)}" } ?: ""
@@ -236,7 +301,7 @@ private class TodayHabitsRemoteViewsFactory(
                         referenceDate = today,
                         freezeDates = allFreezesByHabit[h.id].orEmpty()
                     )
-                    built.add(
+                    visibleItems.add(
                         HabitsWidgetRow.HabitItem(
                             habit = h,
                             completed = completed,
@@ -246,6 +311,15 @@ private class TodayHabitsRemoteViewsFactory(
                         )
                     )
                 }
+
+                if (visibleItems.isEmpty()) continue
+                built.add(
+                    HabitsWidgetRow.SlotHeader(
+                        title = localizedSlotName(slot, strings),
+                        timeText = formatTimeMinutes(slot.timeMinutes)
+                    )
+                )
+                built.addAll(visibleItems)
             }
             rows = built
         }
@@ -275,6 +349,7 @@ private class TodayHabitsRemoteViewsFactory(
                         setTextViewText(R.id.txt_habit_check_mark, "✓")
                         setTextColor(R.id.txt_habit_check_mark, ContextCompat.getColor(context, R.color.widget_checked_fg))
                         setTextColor(R.id.txt_habit_name, ContextCompat.getColor(context, R.color.widget_checked_fg))
+                        setViewVisibility(R.id.layout_streak_badge, View.GONE)
                     } else {
                         setInt(R.id.widget_habit_row_root, "setBackgroundResource", R.drawable.widget_habit_unchecked)
                         setTextViewText(
@@ -283,14 +358,15 @@ private class TodayHabitsRemoteViewsFactory(
                         )
                         setTextColor(R.id.txt_habit_check_mark, ContextCompat.getColor(context, R.color.widget_text_secondary))
                         setTextColor(R.id.txt_habit_name, ContextCompat.getColor(context, R.color.widget_text_primary))
-                    }
 
-                    // Show static flame badge when streak >= 3 days
-                    if (row.streakDays >= 3) {
+                        // Show motivational flame badge on all uncompleted habits
                         setViewVisibility(R.id.layout_streak_badge, View.VISIBLE)
-                        setTextViewText(R.id.txt_habit_streak, row.streakDays.toString())
-                    } else {
-                        setViewVisibility(R.id.layout_streak_badge, View.GONE)
+                        if (row.streakDays > 0) {
+                            setViewVisibility(R.id.txt_habit_streak, View.VISIBLE)
+                            setTextViewText(R.id.txt_habit_streak, row.streakDays.toString())
+                        } else {
+                            setViewVisibility(R.id.txt_habit_streak, View.GONE)
+                        }
                     }
 
                     if (row.numberDisplay != null) {
@@ -319,10 +395,11 @@ private class TodayHabitsRemoteViewsFactory(
     }
 
     override fun getLoadingView(): RemoteViews? = null
-
     override fun getViewTypeCount(): Int = 2
-
-    override fun getItemId(position: Int): Long = position.toLong()
-
-    override fun hasStableIds(): Boolean = false
+    override fun getItemId(position: Int): Long = when (val row = rows.getOrNull(position)) {
+        is HabitsWidgetRow.HabitItem -> row.habit.id
+        is HabitsWidgetRow.SlotHeader -> -1000L - position
+        null -> position.toLong()
+    }
+    override fun hasStableIds(): Boolean = true
 }

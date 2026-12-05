@@ -800,7 +800,11 @@ fun DayScreen(
                     }
                 }
             } else {
-                items(items = uiState.slots, key = { "slot_${it.id}" }) { slot ->
+                items(
+                    items = uiState.slots,
+                    key = { "slot_${it.id}" },
+                    contentType = { "slot_card" }
+                ) { slot ->
                     val slotHabits = habitsBySlot[slot.id].orEmpty()
                     val completedInSlot = remember(slotHabits, entriesForDay) {
                         slotHabits.count { h -> AdatyRepository.isEntryCompleted(h, entriesForDay[h.id]) }
@@ -958,31 +962,33 @@ fun DayScreen(
                                 ) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         slotHabits.forEachIndexed { index, habit ->
-                                            val entry = entriesForDay[habit.id]
-                                            val reminder = uiState.remindersByHabitId[habit.id]
-                                            val streakInfo = streakInfos[habit.id]
-                                            DayHabitItemRow(
-                                                habit = habit,
-                                                entry = entry,
-                                                reminder = reminder,
-                                                streakInfo = if (vis.showStreaksAndFreezes) streakInfo else null,
-                                                onTap = {
-                                                    view.playSoundEffect(SoundEffectConstants.CLICK)
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    if (habit.habitTypeEnum() == HabitType.CHECK) {
-                                                        onToggleCheckHabit(dateIso, habit)
-                                                    } else {
-                                                        numberDialogHabit = habit
-                                                    }
-                                                },
-                                                onLongPress = { onEditHabit(habit) }
-                                            )
-                                            if (index < slotHabits.lastIndex) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(start = 56.dp, end = 12.dp),
-                                                    thickness = 0.65.dp,
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                                            androidx.compose.runtime.key(habit.id) {
+                                                val entry = entriesForDay[habit.id]
+                                                val reminder = uiState.remindersByHabitId[habit.id]
+                                                val streakInfo = streakInfos[habit.id]
+                                                DayHabitItemRow(
+                                                    habit = habit,
+                                                    entry = entry,
+                                                    reminder = reminder,
+                                                    streakInfo = if (vis.showStreaksAndFreezes) streakInfo else null,
+                                                    onTap = {
+                                                        view.playSoundEffect(SoundEffectConstants.CLICK)
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        if (habit.habitTypeEnum() == HabitType.CHECK) {
+                                                            onToggleCheckHabit(dateIso, habit)
+                                                        } else {
+                                                            numberDialogHabit = habit
+                                                        }
+                                                    },
+                                                    onLongPress = { onEditHabit(habit) }
                                                 )
+                                                if (index < slotHabits.lastIndex) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(start = 56.dp, end = 12.dp),
+                                                        thickness = 0.65.dp,
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                                                    )
+                                                }
                                             }
                                         }
                                     }

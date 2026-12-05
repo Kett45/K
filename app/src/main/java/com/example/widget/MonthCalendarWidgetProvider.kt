@@ -78,8 +78,10 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
         ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                val db = AdatyDatabase.getInstance(context)
-                val settings = runCatching { SettingsStore(context).settingsFlow.first() }
+                val app = context.applicationContext as? com.example.AdatyApplication
+                val db = app?.database ?: AdatyDatabase.getInstance(context)
+                val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                val settings = runCatching { settingsStore.settingsFlow.first() }
                     .getOrDefault(com.example.data.AppSettings())
                 val strings = stringsFor(settings.language)
                 val isRtl = settings.language == AppLanguage.AR

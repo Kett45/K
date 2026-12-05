@@ -85,12 +85,6 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = ClockUiState()
         )
 
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            clockRepo.ensureDefaultTimerPresets()
-        }
-    }
-
     // --- Alarms ---
     fun saveClockAlarm(alarm: ClockAlarmEntity) {
         viewModelScope.launch { clockRepo.saveClockAlarm(alarm) }

@@ -186,7 +186,7 @@ class AdatyRepository(
     }
 
     // --- Day Entries ---
-    suspend fun toggleCheckHabit(dateIso: String, habitId: Long): Boolean {
+    suspend fun toggleCheckHabit(dateIso: String, habitId: Long, refreshWidgets: Boolean = true): Boolean {
         val current = db.dayEntryDao().getEntry(dateIso, habitId)
         val newDone = !(current?.done ?: false)
         db.dayEntryDao().upsert(
@@ -198,7 +198,9 @@ class AdatyRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        WidgetUpdater.refreshAll(context)
+        if (refreshWidgets) {
+            WidgetUpdater.refreshHabitWidgets(context)
+        }
         return newDone
     }
 
@@ -213,7 +215,7 @@ class AdatyRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshHabitWidgets(context)
     }
 
     suspend fun setNumberHabitValue(dateIso: String, habit: HabitEntity, value: Double?) {
@@ -231,7 +233,7 @@ class AdatyRepository(
                 )
             )
         }
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshHabitWidgets(context)
     }
 
     suspend fun markHabitDoneFromAlarm(habitId: Long) {
@@ -250,7 +252,7 @@ class AdatyRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshHabitWidgets(context)
     }
 
     // --- Day Notes ---
@@ -341,34 +343,34 @@ class AdatyRepository(
                 targetDate = targetDate?.trim()?.takeIf { it.isNotEmpty() }
             )
         )
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshGoalWidgets(context)
         return id
     }
 
     suspend fun toggleGoal(goal: GoalEntity) {
         db.goalDao().update(goal.copy(done = !goal.done))
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshGoalWidgets(context)
     }
 
     suspend fun updateGoal(goal: GoalEntity) {
         db.goalDao().update(goal)
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshGoalWidgets(context)
     }
 
     suspend fun deleteGoal(goal: GoalEntity) {
         db.goalDao().clearParentLinks(goal.id)
         db.goalDao().delete(goal)
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshGoalWidgets(context)
     }
 
     suspend fun restoreGoal(goal: GoalEntity) {
         db.goalDao().insert(goal)
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshGoalWidgets(context)
     }
 
     suspend fun reorderGoals(orderedGoals: List<GoalEntity>) {
         db.goalDao().updateAll(orderedGoals.mapIndexed { idx, g -> g.copy(sortOrder = idx) })
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshGoalWidgets(context)
     }
 
     suspend fun carryOverGoals(
@@ -399,7 +401,7 @@ class AdatyRepository(
             )
             added++
         }
-        if (added > 0) WidgetUpdater.refreshAll(context)
+        if (added > 0) WidgetUpdater.refreshGoalWidgets(context)
         return added
     }
 
@@ -419,7 +421,7 @@ class AdatyRepository(
         )
         if (toInsert.isNotEmpty()) {
             db.streakFreezeDao().insertAll(toInsert)
-            WidgetUpdater.refreshAll(context)
+            WidgetUpdater.refreshHabitWidgets(context)
         }
     }
 
@@ -446,7 +448,7 @@ class AdatyRepository(
                 createdAt = System.currentTimeMillis()
             )
         )
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.refreshHabitWidgets(context)
         return true
     }
 
@@ -573,6 +575,22 @@ class AdatyRepository(
                 state = state,
                 habitMarks = marks
             )
+        }
+
+        fun isDayPerfect(
+            dateIso: String,
+            allHabits: List<HabitEntity>,
+            entriesForDate: Map<Long, DayEntryEntity>
+        ): Boolean {
+            var count = 0
+            for (habit in allHabits) {
+                if (!habit.appliesToDate(dateIso)) continue
+                count++
+                if (!isEntryCompleted(habit, entriesForDate[habit.id])) {
+                    return false
+                }
+            }
+            return count > 0
         }
     }
 }

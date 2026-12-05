@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,10 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -55,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +82,7 @@ import com.example.export.ExportScope
 import com.example.localization.LocalAppStrings
 import com.example.stats.DayStatPoint
 import com.example.stats.GoalRingStat
+import com.example.stats.MonthlyStatsReport
 import com.example.stats.StatsEngine
 import com.example.streak.StreakEngine
 import com.example.ui.AdatyUiState
@@ -87,6 +90,8 @@ import com.example.ui.components.DayVoiceNotesSection
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,7 +110,8 @@ fun StatsScreen(
     val adatyColors = LocalAdatyColors.current
     val monthKey = uiState.selectedMonth
 
-    val report = remember(
+    val reportState by produceState<MonthlyStatsReport?>(
+        initialValue = null,
         monthKey,
         uiState.slots,
         uiState.habits,
@@ -114,20 +120,23 @@ fun StatsScreen(
         uiState.voiceNotesByDate,
         uiState.goals,
         uiState.freezes,
-        uiState.settings
+        uiState.settings,
+        strings
     ) {
-        StatsEngine.computeMonthStats(
-            monthKey = monthKey,
-            slots = uiState.slots,
-            habits = uiState.habits,
-            entriesByDate = uiState.entriesByDate,
-            notesByDate = uiState.notesByDate,
-            voiceNotesByDate = uiState.voiceNotesByDate,
-            goals = uiState.goals,
-            freezes = uiState.freezes,
-            startIsoDay = uiState.settings.resolvedStartIsoDay(),
-            strings = strings
-        )
+        value = withContext(Dispatchers.Default) {
+            StatsEngine.computeMonthStats(
+                monthKey = monthKey,
+                slots = uiState.slots,
+                habits = uiState.habits,
+                entriesByDate = uiState.entriesByDate,
+                notesByDate = uiState.notesByDate,
+                voiceNotesByDate = uiState.voiceNotesByDate,
+                goals = uiState.goals,
+                freezes = uiState.freezes,
+                startIsoDay = uiState.settings.resolvedStartIsoDay(),
+                strings = strings
+            )
+        }
     }
 
     val freezeBudget = uiState.selectedMonthFreezeBudget
@@ -135,14 +144,24 @@ fun StatsScreen(
     var selectedBadDay by remember { mutableStateOf<DayStatPoint?>(null) }
     var exportScope by remember { mutableStateOf(ExportScope.MONTH) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+    val report = reportState
+    if (report == null) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // --- Header ---
+        item(key = "stats_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -185,8 +204,10 @@ fun StatsScreen(
                 }
             }
         }
+        }
 
         // --- Overall Rate Hero Card ---
+        item(key = "stats_overall_hero") {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
@@ -274,8 +295,10 @@ fun StatsScreen(
                 }
             }
         }
+        }
 
         if (report.activeDaysCount == 0) {
+            item(key = "stats_no_data") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -289,9 +312,11 @@ fun StatsScreen(
                     modifier = Modifier.padding(18.dp)
                 )
             }
+            }
         } else {
             // --- Plain-Language Conclusions ---
             if (report.conclusions.isNotEmpty()) {
+                item(key = "stats_conclusions") {
                 StatsCard(title = strings.statsConclusionsTitle, icon = Icons.Filled.AutoAwesome) {
                     report.conclusions.forEach { line ->
                         Row(
@@ -313,9 +338,11 @@ fun StatsScreen(
                         }
                     }
                 }
+                }
             }
 
             // --- Monthly Score Chart (Paper 2-18 scale + daily curve) ---
+            item(key = "stats_daily_chart") {
             StatsCard(title = strings.statsDailyChartTitle, icon = Icons.Filled.Insights) {
                 Text(
                     text = strings.statsDailyChartSubtitle,
@@ -331,9 +358,11 @@ fun StatsScreen(
                     gridColor = MaterialTheme.colorScheme.outlineVariant
                 )
             }
+            }
 
             // --- Goal Completion Rings (Month + Each Week) ---
             if (report.monthGoalRing.total > 0 || report.weekGoalRings.any { it.total > 0 }) {
+                item(key = "stats_goal_rings") {
                 StatsCard(title = strings.statsGoalRingsTitle, icon = Icons.Filled.EmojiEvents) {
                     Row(
                         modifier = Modifier
@@ -356,10 +385,12 @@ fun StatsScreen(
                         }
                     }
                 }
+                }
             }
 
             // --- Best Days & Worst Days (tapping bad day opens note + voice player) ---
             if (report.bestDays.isNotEmpty() || report.worstDays.isNotEmpty()) {
+                item(key = "stats_best_worst_days") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -446,10 +477,12 @@ fun StatsScreen(
                         }
                     }
                 }
+                }
             }
 
             // --- Weak Periods (Slots Breakdown) ---
             if (report.slotStats.any { it.total > 0 }) {
+                item(key = "stats_weak_periods") {
                 StatsCard(title = strings.statsWeakPeriods, icon = Icons.Filled.Schedule) {
                     report.slotStats.filter { it.total > 0 }.forEach { s ->
                         val barColor = when {
@@ -465,10 +498,12 @@ fun StatsScreen(
                         )
                     }
                 }
+                }
             }
 
             // --- Weekday Performance ---
             if (report.weekdayStats.any { it.activeDays > 0 }) {
+                item(key = "stats_weekdays") {
                 StatsCard(title = strings.statsWeekdaysTitle, icon = Icons.Filled.Insights) {
                     report.weekdayStats.forEach { w ->
                         if (w.activeDays > 0) {
@@ -486,10 +521,12 @@ fun StatsScreen(
                         }
                     }
                 }
+                }
             }
 
             // --- Best Habits & Longest Streaks ---
             if (report.bestHabits.isNotEmpty()) {
+                item(key = "stats_best_habits") {
                 StatsCard(title = strings.statsBestHabits, icon = Icons.Filled.TrendingUp) {
                     report.bestHabits.forEach { h ->
                         StatBarRow(
@@ -500,9 +537,11 @@ fun StatsScreen(
                         )
                     }
                 }
+                }
             }
 
             if (report.weakHabits.isNotEmpty()) {
+                item(key = "stats_weak_habits") {
                 StatsCard(title = strings.statsWeakHabits, icon = Icons.Filled.TrendingDown) {
                     report.weakHabits.forEach { h ->
                         StatBarRow(
@@ -513,9 +552,11 @@ fun StatsScreen(
                         )
                     }
                 }
+                }
             }
 
             if (report.longestStreakHabits.isNotEmpty()) {
+                item(key = "stats_longest_streaks") {
                 StatsCard(title = strings.statsLongestStreaks, icon = Icons.Filled.LocalFireDepartment) {
                     report.longestStreakHabits.forEach { h ->
                         Row(
@@ -546,10 +587,12 @@ fun StatsScreen(
                         }
                     }
                 }
+                }
             }
         }
 
         // --- Direct Export & Copy for AI Card ---
+        item(key = "stats_export_card") {
         StatsCard(title = strings.exportSectionTitle, icon = Icons.Filled.Archive) {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
@@ -593,8 +636,11 @@ fun StatsScreen(
                 Text(strings.copyForAiButton, fontWeight = FontWeight.Bold)
             }
         }
+        }
 
-        Spacer(modifier = Modifier.height(92.dp))
+        item(key = "stats_bottom_spacer") {
+            Spacer(modifier = Modifier.height(92.dp))
+        }
     }
 
     // --- Bad Day Detail Bottom Sheet (Note + Playable Voice Notes) ---
