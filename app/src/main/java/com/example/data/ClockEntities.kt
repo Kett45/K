@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -15,6 +16,7 @@ enum class ClockAlertKind {
     }
 }
 
+@Immutable
 @Entity(tableName = "clock_alarms")
 data class ClockAlarmEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -45,6 +47,7 @@ data class ClockAlarmEntity(
     }
 }
 
+@Immutable
 @Entity(tableName = "timers")
 data class TimerEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -69,6 +72,7 @@ data class TimerEntity(
     }
 }
 
+@Immutable
 @Entity(tableName = "timer_presets")
 data class TimerPresetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -77,6 +81,7 @@ data class TimerPresetEntity(
     val sortOrder: Int = 0
 )
 
+@Immutable
 @Entity(
     tableName = "world_cities",
     indices = [Index(value = ["cityKey"], unique = true)]
@@ -92,12 +97,14 @@ data class WorldCityEntity(
     val sortOrder: Int = 0
 )
 
+@Immutable
 data class StopwatchLap(
     val lapNumber: Int,
     val lapSplitMs: Long,
     val totalElapsedMs: Long
 )
 
+@Immutable
 data class StopwatchState(
     val isRunning: Boolean = false,
     val startedAtEpochMs: Long? = null,

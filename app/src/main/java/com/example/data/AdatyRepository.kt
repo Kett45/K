@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import com.example.alarm.AlarmScheduler
 import com.example.export.ExportBackupManager
 import com.example.export.ExportScope
@@ -15,6 +16,7 @@ import java.io.File
 
 enum class DayCompletionState { EMPTY, GOOD, MIXED, BAD }
 
+@Immutable
 data class DaySummary(
     val dateIso: String,
     val totalHabits: Int,
@@ -24,6 +26,7 @@ data class DaySummary(
     val habitMarks: List<HabitMark>
 )
 
+@Immutable
 data class HabitMark(
     val habitId: Long,
     val colorHex: Long,

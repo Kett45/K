@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -53,6 +54,7 @@ enum class ClockFaceStyle {
     NEON_NIGHT
 }
 
+@Immutable
 data class UiVisibilitySettings(
     val showTopTimelineBar: Boolean = true,
     val showDayHeroCard: Boolean = false,
@@ -78,6 +80,7 @@ data class UiVisibilitySettings(
             showFloatingAddButton
 }
 
+@Immutable
 data class ResolvedDisplayScale(
     val uiScale: Float,
     val fontScale: Float,
@@ -141,6 +144,7 @@ object DisplayScaleResolver {
     }
 }
 
+@Immutable
 @Entity(tableName = "slots")
 data class SlotEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -150,6 +154,7 @@ data class SlotEntity(
     val defaultKey: String? = null // "start" | "midday" | "end" | null when user-renamed
 )
 
+@Immutable
 @Entity(
     tableName = "habits",
     indices = [Index("slotId")]
@@ -220,6 +225,7 @@ data class HabitEntity(
     }
 }
 
+@Immutable
 @Entity(
     tableName = "day_entries",
     primaryKeys = ["date", "habitId"],
@@ -241,6 +247,7 @@ data class DayEntryEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "day_notes")
 data class DayNoteEntity(
     @PrimaryKey val date: String, // YYYY-MM-DD
@@ -248,6 +255,7 @@ data class DayNoteEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(
     tableName = "goals",
     indices = [Index("scope", "periodKey"), Index("parentGoalId")]
@@ -280,6 +288,7 @@ data class GoalEntity(
     fun goalScopeEnum(): GoalScope = cachedGoalScope
 }
 
+@Immutable
 @Entity(
     tableName = "reminders",
     foreignKeys = [
@@ -316,6 +325,7 @@ data class ReminderEntity(
     }
 }
 
+@Immutable
 @Entity(
     tableName = "voice_notes",
     indices = [Index("date")]
@@ -329,6 +339,7 @@ data class VoiceNoteEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(
     tableName = "day_photos",
     indices = [Index("date")]
@@ -341,6 +352,7 @@ data class DayPhotoEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(
     tableName = "streak_freezes",
     primaryKeys = ["date", "habitId"],
@@ -360,11 +372,13 @@ data class StreakFreezeEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class SleepSchedule(
     val sleepMinutes: Int = 23 * 60, // 23:00
     val wakeMinutes: Int = 6 * 60 + 30 // 06:30
 )
 
+@Immutable
 data class AppSettings(
     val language: AppLanguage = AppLanguage.DE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

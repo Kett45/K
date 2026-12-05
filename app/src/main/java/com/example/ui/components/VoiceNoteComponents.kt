@@ -109,6 +109,7 @@ fun TelegramMicButton(
     recordingState: VoiceRecordingState,
     onShowHint: (String) -> Unit,
     onDragProgress: (dragX: Float, dragY: Float) -> Unit,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -119,6 +120,7 @@ fun TelegramMicButton(
     val currentStrings by rememberUpdatedState(strings)
     val currentOnShowHint by rememberUpdatedState(onShowHint)
     val currentOnDragProgress by rememberUpdatedState(onDragProgress)
+    val currentInteractive by rememberUpdatedState(interactive)
     val cancelThresholdPx = with(density) { 96.dp.toPx() }
 
     val micPermLauncher = rememberLauncherForActivityResult(
@@ -152,6 +154,7 @@ fun TelegramMicButton(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!currentInteractive) return@awaitEachGesture
                     down.consume()
                     val downTime = System.currentTimeMillis()
 

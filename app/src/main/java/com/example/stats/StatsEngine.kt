@@ -1,5 +1,6 @@
 package com.example.stats
 
+import androidx.compose.runtime.Immutable
 import com.example.data.AdatyRepository
 import com.example.data.AppLanguage
 import com.example.data.DayEntryEntity
@@ -17,6 +18,7 @@ import com.example.util.DateKey
 import com.example.util.MonthKey
 import kotlin.math.roundToInt
 
+@Immutable
 data class DayStatPoint(
     val dateKey: DateKey,
     val completed: Int,
@@ -27,6 +29,7 @@ data class DayStatPoint(
     val voiceCount: Int
 )
 
+@Immutable
 data class HabitStatItem(
     val habit: HabitEntity,
     val completedDays: Int,
@@ -35,6 +38,7 @@ data class HabitStatItem(
     val longestStreak: Int
 )
 
+@Immutable
 data class SlotStatItem(
     val slot: SlotEntity,
     val displayName: String,
@@ -43,6 +47,7 @@ data class SlotStatItem(
     val rate: Float
 )
 
+@Immutable
 data class WeekdayStatItem(
     val isoDay: Int,
     val label: String,
@@ -50,6 +55,7 @@ data class WeekdayStatItem(
     val activeDays: Int
 )
 
+@Immutable
 data class GoalRingStat(
     val title: String,
     val done: Int,
@@ -58,6 +64,7 @@ data class GoalRingStat(
     val rate: Float get() = if (total == 0) 0f else done.toFloat() / total.toFloat()
 }
 
+@Immutable
 data class MonthlyStatsReport(
     val monthKey: MonthKey,
     val overallRate: Float,

@@ -118,6 +118,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.example.export.ExportBackupManager
 import com.example.export.ExportScope
+import com.example.ui.ChromeConfig
 import com.example.localization.GermanStrings
 import com.example.localization.LocalAppStrings
 import com.example.ui.AdatyViewModel
@@ -416,7 +417,7 @@ private fun AdatySnackbarHost(
     val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
     val showBottomBar = barsState.barsVisible || recordingState.isRecording
     val barLiftPx = with(baseDensity) { -68.dp.toPx() }
-    val snackTranslationYPx by animateFloatAsState(
+    val snackTranslationYState = animateFloatAsState(
         targetValue = if (showBottomBar) barLiftPx else 0f,
         animationSpec = tween(160),
         label = "snack_bottom_translate"
@@ -425,7 +426,7 @@ private fun AdatySnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .padding(bottom = 20.dp)
-            .graphicsLayer { translationY = snackTranslationYPx }
+            .graphicsLayer { translationY = snackTranslationYState.value }
     )
 }
 
@@ -832,23 +833,16 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
     baseDensity: Density,
     direction: LayoutDirection
 ) {
-    val context = LocalContext.current
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
 
     val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
-    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
 
-    LaunchedEffect(currentRoute, recordingState.isRecording) {
+    LaunchedEffect(currentRoute) {
         barsState.barsVisible = true
     }
-
-    var micDragX by remember { mutableFloatStateOf(0f) }
-    var micDragY by remember { mutableFloatStateOf(0f) }
-    var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
 
     val tabs = remember(strings) {
         listOf(
@@ -893,7 +887,6 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
     val visibility = chromeConfig.settings.visibility
     val isHomeScreen = currentRoute == AdatyRoutes.DAY
     val showSmartTopTimeline = visibility.showTopTimelineBar && isHomeScreen
-    val showBottomBar = barsState.barsVisible || recordingState.isRecording
 
     val activeTabIndex = remember(currentRoute, tabs) {
         val resolvedRoute = when (currentRoute) {
@@ -921,20 +914,173 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
         }
     }
 
+    val onOpenClockFromTopBar: () -> Unit = remember(navigateToTab) {
+        { navigateToTab(AdatyRoutes.CLOCK) }
+    }
+
+    // 1. Floating Smart-Notification Top Day Timeline Pill (Home screen ONLY, kept alive for 0-recompose scroll)
+    if (showSmartTopTimeline) {
+        FloatingTopTimelineHost(
+            chromeConfig = chromeConfig,
+            barsState = barsState,
+            onOpenClock = onOpenClockFromTopBar,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+
+    // 2. Floating Add Habit FAB (rides smoothly above the auto-hiding bottom bar)
+    if (
+        visibility.showFloatingAddButton &&
+        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
+    ) {
+        FloatingFabHost(
+            barsState = barsState,
+            modalState = modalState,
+            firstSlotId = chromeConfig.slots.firstOrNull()?.id,
+            baseDensity = baseDensity,
+            addHabitContentDescription = strings.addHabit,
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
+    }
+
+    // 3. Bottom Navigation Capsule + Voice Recording Overlay + Summon Handle
+    FloatingBottomBarSection(
+        barsState = barsState,
+        tabs = tabs,
+        currentRoute = currentRoute,
+        activeTabIndex = activeTabIndex,
+        showBottomMicButton = visibility.showBottomMicButton,
+        baseDensity = baseDensity,
+        direction = direction,
+        coroutineScope = coroutineScope,
+        snackbarHostState = snackbarHostState,
+        navigateToTab = navigateToTab
+    )
+}
+
+@Composable
+private fun FloatingTopTimelineHost(
+    chromeConfig: ChromeConfig,
+    barsState: ChromeBarsState,
+    onOpenClock: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val barsVisible = barsState.barsVisible
+    val topBarVisState = animateFloatAsState(
+        targetValue = if (barsVisible) 1f else 0f,
+        animationSpec = tween(170),
+        label = "top_timeline_vis"
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            val p = topBarVisState.value
+            alpha = p
+            translationY = -(1f - p) * (size.height + 24f)
+        }
+    ) {
+        PinnedDayTimelineBar(
+            settings = chromeConfig.settings,
+            slots = chromeConfig.slots,
+            onOpenClock = onOpenClock,
+            interactive = barsVisible
+        )
+    }
+}
+
+@Composable
+private fun FloatingFabHost(
+    barsState: ChromeBarsState,
+    modalState: AdatyModalState,
+    firstSlotId: Long?,
+    baseDensity: Density,
+    addHabitContentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
+    if (recordingState.isRecording) return
+
     val barLiftPx = with(baseDensity) { -68.dp.toPx() }
+    val fabTranslationYState = animateFloatAsState(
+        targetValue = if (barsState.barsVisible) barLiftPx else 0f,
+        animationSpec = tween(160),
+        label = "fab_bottom_translate"
+    )
+
+    FloatingActionButton(
+        onClick = {
+            modalState.editingHabit = null
+            modalState.preselectedSlotId = firstSlotId
+            modalState.showHabitEditor = true
+        },
+        shape = RoundedCornerShape(18.dp),
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = 2.dp,
+            pressedElevation = 4.dp
+        ),
+        modifier = modifier
+            .padding(end = 16.dp, bottom = 20.dp)
+            .graphicsLayer { translationY = fabTranslationYState.value }
+            .size(54.dp)
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .testTag("fab_add_habit")
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = addHabitContentDescription,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.FloatingBottomBarSection(
+    barsState: ChromeBarsState,
+    tabs: List<BottomTab>,
+    currentRoute: String,
+    activeTabIndex: Int,
+    showBottomMicButton: Boolean,
+    baseDensity: Density,
+    direction: LayoutDirection,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    snackbarHostState: SnackbarHostState,
+    navigateToTab: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val haptic = LocalHapticFeedback.current
+    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(recordingState.isRecording) {
+        if (recordingState.isRecording) {
+            barsState.barsVisible = true
+        }
+    }
+
+    var micDragX by remember { mutableFloatStateOf(0f) }
+    var micDragY by remember { mutableFloatStateOf(0f) }
+    var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
+
+    val showBottomBar = barsState.barsVisible || recordingState.isRecording
     val voiceLiftPx = with(baseDensity) { -62.dp.toPx() }
     val swipeThresholdPx = with(baseDensity) { 46.dp.toPx() }
 
-    val fabTranslationYPx by animateFloatAsState(
-        targetValue = if (showBottomBar) barLiftPx else 0f,
+    val bottomBarVisState = animateFloatAsState(
+        targetValue = if (showBottomBar) 1f else 0f,
         animationSpec = tween(160),
-        label = "fab_bottom_translate"
+        label = "bottom_bar_vis"
     )
 
     val currentTabIndexState by rememberUpdatedState(activeTabIndex)
     val currentTabsState by rememberUpdatedState(tabs)
     val currentDirState by rememberUpdatedState(direction)
     val currentNavigateToTab by rememberUpdatedState(navigateToTab)
+    val currentShowBottomBar by rememberUpdatedState(showBottomBar)
 
     val swipeStep by remember(swipeThresholdPx, direction) {
         androidx.compose.runtime.derivedStateOf {
@@ -952,60 +1098,7 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
         else tabs.getOrNull(activeTabIndex + swipeStep)
     }
 
-    // 1. Floating Smart-Notification Top Day Timeline Pill (Home screen ONLY)
-    AnimatedVisibility(
-        visible = showSmartTopTimeline && barsState.barsVisible,
-        enter = slideInVertically(animationSpec = tween(180)) { -it } + fadeIn(tween(140)),
-        exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(tween(120)),
-        modifier = Modifier.align(Alignment.TopCenter)
-    ) {
-        PinnedDayTimelineBar(
-            settings = chromeConfig.settings,
-            slots = chromeConfig.slots,
-            onOpenClock = remember(navigateToTab) { { navigateToTab(AdatyRoutes.CLOCK) } }
-        )
-    }
-
-    // 2. Floating Add Habit FAB (rides smoothly above the auto-hiding bottom bar)
-    if (
-        visibility.showFloatingAddButton &&
-        !recordingState.isRecording &&
-        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
-    ) {
-        FloatingActionButton(
-            onClick = {
-                modalState.editingHabit = null
-                modalState.preselectedSlotId = chromeConfig.slots.firstOrNull()?.id
-                modalState.showHabitEditor = true
-            },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            elevation = FloatingActionButtonDefaults.elevation(
-                defaultElevation = 2.dp,
-                pressedElevation = 4.dp
-            ),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 20.dp)
-                .graphicsLayer { translationY = fabTranslationYPx }
-                .size(54.dp)
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = 0.28f),
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .testTag("fab_add_habit")
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = strings.addHabit,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-    }
-
-    // 3. Floating Voice Recording Overlay Bar — GPU translationY avoids layout/measure pass
+    // Floating Voice Recording Overlay Bar — GPU translationY avoids layout/measure pass
     VoiceRecordingOverlayBar(
         recordingState = recordingState,
         dragX = micDragX,
@@ -1036,7 +1129,7 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
             .graphicsLayer { translationY = if (showBottomBar) voiceLiftPx else 0f }
     )
 
-    // 4. Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
+    // Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
     AnimatedVisibility(
         visible = swipePreviewTab != null && showBottomBar,
         enter = fadeIn(tween(90)),
@@ -1074,7 +1167,7 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
         }
     }
 
-    // 5. Subtle Bottom Handle when bottom bar is auto-hidden
+    // Subtle Bottom Handle when bottom bar is auto-hidden
     if (!showBottomBar) {
         Box(
             modifier = Modifier
@@ -1103,14 +1196,16 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
         }
     }
 
-    // 6. Floating Auto-Hiding Bottom Navigation Capsule (zero shadow layers, zero per-tab animators)
-    AnimatedVisibility(
-        visible = showBottomBar,
-        enter = slideInVertically(animationSpec = tween(170)) { it } + fadeIn(tween(130)),
-        exit = slideOutVertically(animationSpec = tween(150)) { it } + fadeOut(tween(110)),
+    // Floating Auto-Hiding Bottom Navigation Capsule (kept alive in memory, GPU-only slide/fade)
+    Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(horizontal = 14.dp, vertical = 8.dp)
+            .graphicsLayer {
+                val p = bottomBarVisState.value
+                alpha = p
+                translationY = (1f - p) * (size.height + 40f)
+            }
     ) {
         val primaryColor = MaterialTheme.colorScheme.primary
         val outlineVarColor = MaterialTheme.colorScheme.outlineVariant
@@ -1137,14 +1232,21 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
                 .graphicsLayer { translationX = bottomSwipeDragPx * 0.22f }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
-                        onDragStart = { bottomSwipeDragPx = 0f },
+                        onDragStart = {
+                            if (currentShowBottomBar) bottomSwipeDragPx = 0f
+                        },
                         onHorizontalDrag = { change, dragAmount ->
+                            if (!currentShowBottomBar) return@detectHorizontalDragGestures
                             change.consume()
                             bottomSwipeDragPx = (bottomSwipeDragPx + dragAmount)
                                 .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
                         },
                         onDragCancel = { bottomSwipeDragPx = 0f },
                         onDragEnd = {
+                            if (!currentShowBottomBar) {
+                                bottomSwipeDragPx = 0f
+                                return@detectHorizontalDragGestures
+                            }
                             val drag = bottomSwipeDragPx
                             bottomSwipeDragPx = 0f
                             if (abs(drag) >= swipeThresholdPx) {
@@ -1206,7 +1308,7 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
                                 .weight(1f)
                                 .height(56.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .clickable { navigateToTab(tab.route) }
+                                .clickable(enabled = showBottomBar) { navigateToTab(tab.route) }
                                 .testTag(tab.testTag),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -1253,7 +1355,7 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
                             )
                         }
 
-                        if (idx == 1 && (visibility.showBottomMicButton || recordingState.isRecording)) {
+                        if (idx == 1 && (showBottomMicButton || recordingState.isRecording)) {
                             TelegramMicButton(
                                 recordingState = recordingState,
                                 onShowHint = { msg ->
@@ -1269,6 +1371,7 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
                                     micDragX = dx
                                     micDragY = dy
                                 },
+                                interactive = showBottomBar,
                                 modifier = Modifier.weight(1f)
                             )
                         }

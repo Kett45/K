@@ -1,8 +1,10 @@
 package com.example.localization
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.data.AppLanguage
 
+@Immutable
 interface AppStrings {
     val language: AppLanguage
     val appName: String

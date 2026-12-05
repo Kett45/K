@@ -1,5 +1,6 @@
 package com.example.streak
 
+import androidx.compose.runtime.Immutable
 import com.example.data.AdatyRepository
 import com.example.data.AppSettings
 import com.example.data.DayEntryEntity
@@ -40,6 +41,7 @@ enum class MascotMood {
     CELEBRATING
 }
 
+@Immutable
 data class HabitStreakInfo(
     val habitId: Long,
     val currentStreak: Int,
@@ -51,6 +53,7 @@ data class HabitStreakInfo(
     val isFrozenYesterday: Boolean = false
 )
 
+@Immutable
 data class FreezeBudget(
     val totalAllowed: Int,
     val usedThisMonth: Int,
@@ -59,6 +62,7 @@ data class FreezeBudget(
     val earnedFromPerfectDays: Int
 )
 
+@Immutable
 data class MascotState(
     val mood: MascotMood,
     val message: String,

@@ -2,10 +2,12 @@ package com.example.util
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
 
+@Immutable
 data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<DateKey> {
 
     @Transient
@@ -183,6 +185,7 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
     }
 }
 
+@Immutable
 data class MonthKey(val year: Int, val month: Int) : Comparable<MonthKey> {
     @Transient
     val isoString: String = DateKey.formatIsoMonth(year, month)
@@ -234,6 +237,7 @@ data class MonthKey(val year: Int, val month: Int) : Comparable<MonthKey> {
     }
 }
 
+@Immutable
 data class CalendarWeekRow(
     val weekKey: String,
     val weekNumber: Int,

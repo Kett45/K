@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.app.DatePickerDialog
 import android.graphics.BitmapFactory
 import android.media.MediaPlayer
+import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -62,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,6 +122,7 @@ private enum class AnalyticsTab(val labelDe: String) {
     RECORDINGS("Aufnahmen")
 }
 
+@Immutable
 private data class DayActivityArchiveItem(
     val dateKey: DateKey,
     val dateIso: String,
@@ -132,6 +135,7 @@ private data class DayActivityArchiveItem(
     val voiceNotes: List<VoiceNoteEntity>
 )
 
+@Immutable
 private data class HabitRangeSummaryItem(
     val habit: HabitEntity,
     val applicableDays: Int,
@@ -1369,6 +1373,7 @@ fun AnalyticsArchiveScreen(
     }
 }
 
+@Immutable
 private data class AnalyticsComputedBundle(
     val dayItems: List<DayActivityArchiveItem>,
     val habitSummaries: List<HabitRangeSummaryItem>,
@@ -1460,15 +1465,34 @@ private fun EmptyAnalyticsStateCard(
     }
 }
 
+private object PhotoThumbnailCache {
+    private val cache = object : LruCache<String, ImageBitmap>(12 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            return ((value.width.toLong() * value.height.toLong() * 4L) / 1024L)
+                .toInt()
+                .coerceAtLeast(1)
+        }
+    }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
 @Composable
 fun LocalPhotoThumbnail(
     filePath: String,
     modifier: Modifier = Modifier,
     maxDimensionPx: Int = 512
 ) {
-    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = filePath) {
-        value = withContext(Dispatchers.IO) {
-            decodeSampledBitmap(filePath, maxDimensionPx)?.asImageBitmap()
+    val cacheKey = "$filePath@$maxDimensionPx"
+    val cached = remember(cacheKey) { PhotoThumbnailCache.get(cacheKey) }
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = cacheKey) {
+        value = cached ?: withContext(Dispatchers.IO) {
+            decodeSampledBitmap(filePath, maxDimensionPx)?.asImageBitmap()?.also {
+                PhotoThumbnailCache.put(cacheKey, it)
+            }
         }
     }
 

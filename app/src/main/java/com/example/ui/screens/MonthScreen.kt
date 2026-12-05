@@ -445,6 +445,9 @@ fun MonthScreen(
                 // Calendar Weeks
                 weekRows.forEach { weekRow ->
                     androidx.compose.runtime.key(weekRow.weekKey) {
+                        val onWeekClick = remember(weekRow.weekKey, onOpenWeek) {
+                            { onOpenWeek(weekRow.weekKey) }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -453,7 +456,7 @@ fun MonthScreen(
                             if (!isRtl) {
                                 WeekNumberPill(
                                     weekNumber = weekRow.weekNumber,
-                                    onClick = { onOpenWeek(weekRow.weekKey) }
+                                    onClick = onWeekClick
                                 )
                             }
 
@@ -461,12 +464,15 @@ fun MonthScreen(
                                 androidx.compose.runtime.key(dateKey.toIsoString()) {
                                     val inCurrentMonth = dateKey.month == monthKey.month && dateKey.year == monthKey.year
                                     val summary = summariesByDate[dateKey.toIsoString()]
+                                    val onCellClick = remember(dateKey, onOpenDay) {
+                                        { onOpenDay(dateKey) }
+                                    }
                                     MonthDayCell(
                                         dateKey = dateKey,
                                         isToday = dateKey == today,
                                         inCurrentMonth = inCurrentMonth,
                                         summary = summary,
-                                        onClick = { onOpenDay(dateKey) },
+                                        onClick = onCellClick,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -475,7 +481,7 @@ fun MonthScreen(
                             if (isRtl) {
                                 WeekNumberPill(
                                     weekNumber = weekRow.weekNumber,
-                                    onClick = { onOpenWeek(weekRow.weekKey) }
+                                    onClick = onWeekClick
                                 )
                             }
                         }

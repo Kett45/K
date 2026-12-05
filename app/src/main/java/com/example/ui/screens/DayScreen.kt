@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,9 +71,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +88,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -190,21 +198,40 @@ fun DayScreen(
     val streakInfos = uiState.selectedDayStreaks
     val topActiveStreak = uiState.topActiveStreak
     val freezeBudget = uiState.selectedDayFreezeBudget
+    val vis = uiState.settings.visibility
 
-    val mascotState = remember(dateKey, summary, streakInfos, uiState.settings, strings) {
-        StreakEngine.computeMascotState(
-            dateKey = dateKey,
-            dayTotalHabits = summary.totalHabits,
-            dayCompletedHabits = summary.completedHabits,
-            streakInfos = streakInfos,
-            settings = uiState.settings,
-            strings = strings
-        )
+    val slotRenderModels = remember(uiState.slots, habitsBySlot, entriesForDay) {
+        uiState.slots.map { slot ->
+            val slotHabits = habitsBySlot[slot.id].orEmpty()
+            val completedInSlot = slotHabits.count { h ->
+                AdatyRepository.isEntryCompleted(h, entriesForDay[h.id])
+            }
+            Triple(slot, slotHabits, completedInSlot)
+        }
     }
-    val atRiskHabit = remember(applicableHabits, streakInfos) {
-        applicableHabits.firstOrNull { h ->
-            val st = streakInfos[h.id]
-            st != null && st.status == FlameStatus.AT_RISK && !st.isFrozenToday
+
+    val mascotState = remember(vis.showMascotCard, dateKey, summary, streakInfos, uiState.settings, strings) {
+        if (vis.showMascotCard) {
+            StreakEngine.computeMascotState(
+                dateKey = dateKey,
+                dayTotalHabits = summary.totalHabits,
+                dayCompletedHabits = summary.completedHabits,
+                streakInfos = streakInfos,
+                settings = uiState.settings,
+                strings = strings
+            )
+        } else {
+            null
+        }
+    }
+    val atRiskHabit = remember(vis.showMascotCard, applicableHabits, streakInfos) {
+        if (!vis.showMascotCard) {
+            null
+        } else {
+            applicableHabits.firstOrNull { h ->
+                val st = streakInfos[h.id]
+                st != null && st.status == FlameStatus.AT_RISK && !st.isFrozenToday
+            }
         }
     }
 
@@ -239,7 +266,6 @@ fun DayScreen(
 
     val dayVoiceNotes = uiState.voiceNotesByDate[dateIso].orEmpty()
     val dayPhotos = uiState.photosByDate[dateIso].orEmpty()
-    val vis = uiState.settings.visibility
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
@@ -290,9 +316,8 @@ fun DayScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = if (vis.showTopTimelineBar) 82.dp else 14.dp,
-                bottom = 104.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                bottom = 92.dp
+            )
         ) {
             // --- Luxury Obsidian & Neon Glass Hero Summary Card ---
             if (vis.showDayHeroCard) {
@@ -307,6 +332,7 @@ fun DayScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(bottom = 12.dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(heroGradient)
                             .testTag("home_hero_card")
@@ -570,6 +596,7 @@ fun DayScreen(
                         border = BorderStroke(1.dp, headerBorderBrush),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(bottom = 12.dp)
                             .testTag("day_compact_date_bar")
                     ) {
                         Row(
@@ -695,7 +722,7 @@ fun DayScreen(
             }
 
             // --- Mascot Companion (only rendered when enabled & active) ---
-            if (vis.showMascotCard && mascotState.mood != MascotMood.HIDDEN) {
+            if (vis.showMascotCard && mascotState != null && mascotState.mood != MascotMood.HIDDEN) {
                 item(key = "mascot_card") {
                     MascotCompanionCard(
                         mascotState = mascotState,
@@ -703,7 +730,8 @@ fun DayScreen(
                         atRiskHabitName = atRiskHabit?.name,
                         onManualFreeze = atRiskHabit?.let { habit ->
                             { onManualFreeze(dateIso, habit.id) }
-                        }
+                        },
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
             }
@@ -713,7 +741,7 @@ fun DayScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
+                        .padding(start = 2.dp, end = 2.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -750,7 +778,9 @@ fun DayScreen(
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 0.dp,
                         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
                     ) {
                         Column(
                             modifier = Modifier
@@ -798,197 +828,165 @@ fun DayScreen(
                     }
                 }
             } else {
-                items(
-                    items = uiState.slots,
-                    key = { "slot_${it.id}" },
-                    contentType = { "slot_card" }
-                ) { slot ->
-                    val slotHabits = habitsBySlot[slot.id].orEmpty()
-                    val completedInSlot = remember(slotHabits, entriesForDay) {
-                        slotHabits.count { h -> AdatyRepository.isEntryCompleted(h, entriesForDay[h.id]) }
-                    }
+                slotRenderModels.forEach { (slot, slotHabits, completedInSlot) ->
                     val allSlotDone = slotHabits.isNotEmpty() && completedInSlot == slotHabits.size
+                    item(
+                        key = "slot_header_${slot.id}",
+                        contentType = if (slotHabits.isEmpty()) "slot_empty_card" else "slot_header"
+                    ) {
+                        val outerBorderColor = if (allSlotDone) {
+                            adatyColors.emeraldAccent.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        }
+                        if (slotHabits.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 0.dp,
+                                border = BorderStroke(1.dp, outerBorderColor),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    SlotHeaderRow(
+                                        slot = slot,
+                                        totalCount = 0,
+                                        completedCount = 0,
+                                        allSlotDone = false,
+                                        onAddHabit = remember(slot.id, onOpenAddHabitForDay) {
+                                            { onOpenAddHabitForDay(slot.id) }
+                                        }
+                                    )
+                                    Text(
+                                        text = strings.noHabitsDay,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .slotCardTopCap(
+                                        cornerRadius = 22.dp,
+                                        strokeWidth = 1.dp,
+                                        backgroundColor = MaterialTheme.colorScheme.surface,
+                                        borderColor = outerBorderColor
+                                    )
+                                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp)
+                            ) {
+                                SlotHeaderRow(
+                                    slot = slot,
+                                    totalCount = slotHabits.size,
+                                    completedCount = completedInSlot,
+                                    allSlotDone = allSlotDone,
+                                    onAddHabit = remember(slot.id, onOpenAddHabitForDay) {
+                                        { onOpenAddHabitForDay(slot.id) }
+                                    }
+                                )
+                            }
+                        }
+                    }
 
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (allSlotDone) {
+                    if (slotHabits.isNotEmpty()) {
+                        itemsIndexed(
+                            items = slotHabits,
+                            key = { _, habit -> "slot_${slot.id}_habit_${habit.id}" },
+                            contentType = { _, _ -> "day_habit_row" }
+                        ) { index, habit ->
+                            val isFirst = index == 0
+                            val isLast = index == slotHabits.lastIndex
+                            val outerBorderColor = if (allSlotDone) {
                                 adatyColors.emeraldAccent.copy(alpha = 0.45f)
                             } else {
                                 MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                             }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Sleek Slot Header with Vertical Neon Accent Strip & Live Progress Pill
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.5.dp)
-                                            .height(18.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (allSlotDone) adatyColors.emeraldAccent
-                                                else MaterialTheme.colorScheme.primary
-                                            )
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = Icons.Filled.Schedule,
-                                        contentDescription = null,
-                                        tint = if (allSlotDone) adatyColors.emeraldAccent else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = localizedSlotName(slot, strings),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                                        border = BorderStroke(
-                                            width = 0.7.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-                                        )
-                                    ) {
-                                        Text(
-                                            text = formatTimeMinutes(slot.timeMinutes),
-                                            fontFamily = DisplayFontFamily,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    if (slotHabits.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = if (allSlotDone) {
-                                                adatyColors.emeraldSoft
-                                            } else {
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                            },
-                                            border = BorderStroke(
-                                                width = 0.7.dp,
-                                                color = if (allSlotDone) {
-                                                    adatyColors.emeraldAccent.copy(alpha = 0.45f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                                }
-                                            )
-                                        ) {
-                                            Text(
-                                                text = "$completedInSlot/${slotHabits.size}",
-                                                fontFamily = DisplayFontFamily,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (allSlotDone) {
-                                                    adatyColors.emeraldAccent
-                                                } else {
-                                                    MaterialTheme.colorScheme.primary
-                                                },
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
+                            val innerBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                            val innerBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
 
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                    border = BorderStroke(
-                                        width = 0.75.dp,
-                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                                    ),
-                                    onClick = { onOpenAddHabitForDay(slot.id) },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Add,
-                                            contentDescription = strings.addHabitToDay,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                            val entry = entriesForDay[habit.id]
+                            val reminder = uiState.remindersByHabitId[habit.id]
+                            val streakInfo = if (vis.showStreaksAndFreezes) streakInfos[habit.id] else null
+
+                            val onTap = remember(habit, dateIso, onToggleCheckHabit) {
+                                {
+                                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (habit.habitTypeEnum() == HabitType.CHECK) {
+                                        onToggleCheckHabit(dateIso, habit)
+                                    } else {
+                                        numberDialogHabit = habit
                                     }
                                 }
                             }
+                            val onLongPress = remember(habit, onEditHabit) {
+                                { onEditHabit(habit) }
+                            }
 
-                            // Unified Grouped Container for all Habit Rows in this Time Slot
-                            if (slotHabits.isEmpty()) {
-                                Text(
-                                    text = strings.noHabitsDay,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                            val outerModifier = if (isLast) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                                    .slotCardBottomCap(
+                                        cornerRadius = 22.dp,
+                                        strokeWidth = 1.dp,
+                                        backgroundColor = MaterialTheme.colorScheme.surface,
+                                        borderColor = outerBorderColor
+                                    )
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                             } else {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                                    border = BorderStroke(
-                                        width = 0.85.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        slotHabits.forEachIndexed { index, habit ->
-                                            androidx.compose.runtime.key(habit.id) {
-                                                val entry = entriesForDay[habit.id]
-                                                val reminder = uiState.remindersByHabitId[habit.id]
-                                                val streakInfo = streakInfos[habit.id]
-                                                DayHabitItemRow(
-                                                    habit = habit,
-                                                    entry = entry,
-                                                    reminder = reminder,
-                                                    streakInfo = if (vis.showStreaksAndFreezes) streakInfo else null,
-                                                    onTap = {
-                                                        view.playSoundEffect(SoundEffectConstants.CLICK)
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        if (habit.habitTypeEnum() == HabitType.CHECK) {
-                                                            onToggleCheckHabit(dateIso, habit)
-                                                        } else {
-                                                            numberDialogHabit = habit
-                                                        }
-                                                    },
-                                                    onLongPress = { onEditHabit(habit) }
-                                                )
-                                                if (index < slotHabits.lastIndex) {
-                                                    HorizontalDivider(
-                                                        modifier = Modifier.padding(start = 56.dp, end = 12.dp),
-                                                        thickness = 0.65.dp,
-                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-                                                    )
-                                                }
-                                            }
-                                        }
+                                Modifier
+                                    .fillMaxWidth()
+                                    .slotCardMiddleSlice(
+                                        strokeWidth = 1.dp,
+                                        backgroundColor = MaterialTheme.colorScheme.surface,
+                                        borderColor = outerBorderColor
+                                    )
+                                    .padding(horizontal = 12.dp)
+                            }
+
+                            val innerModifier = when {
+                                isFirst && isLast -> Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(innerBg)
+                                    .border(0.85.dp, innerBorder, RoundedCornerShape(16.dp))
+                                isFirst -> Modifier
+                                    .fillMaxWidth()
+                                    .slotCardTopCap(16.dp, 0.85.dp, innerBg, innerBorder)
+                                isLast -> Modifier
+                                    .fillMaxWidth()
+                                    .slotCardBottomCap(16.dp, 0.85.dp, innerBg, innerBorder)
+                                else -> Modifier
+                                    .fillMaxWidth()
+                                    .slotCardMiddleSlice(0.85.dp, innerBg, innerBorder)
+                            }
+
+                            Box(modifier = outerModifier) {
+                                Column(modifier = innerModifier) {
+                                    DayHabitItemRow(
+                                        habit = habit,
+                                        entry = entry,
+                                        reminder = reminder,
+                                        streakInfo = streakInfo,
+                                        onTap = onTap,
+                                        onLongPress = onLongPress
+                                    )
+                                    if (!isLast) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 56.dp, end = 12.dp),
+                                            thickness = 0.65.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                                        )
                                     }
                                 }
                             }
@@ -1010,7 +1008,8 @@ fun DayScreen(
                         onMoveGoal = onMoveGoal,
                         onLinkGoal = onLinkGoal,
                         onCarryOver = onCarryOverGoals,
-                        onOpenWeek = onOpenWeek
+                        onOpenWeek = onOpenWeek,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
             }
@@ -1023,7 +1022,9 @@ fun DayScreen(
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 0.dp,
                         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
                     ) {
                         Column(
                             modifier = Modifier
@@ -1082,6 +1083,7 @@ fun DayScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(bottom = 12.dp)
                         .testTag("day_photos_card")
                 ) {
                     Column(
@@ -1175,38 +1177,40 @@ fun DayScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 dayPhotos.forEach { photo ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(92.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .border(
-                                                width = 1.2.dp,
-                                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
-                                                shape = RoundedCornerShape(14.dp)
-                                            )
-                                            .clickable { previewPhoto = photo }
-                                            .testTag("day_photo_thumb_${photo.id}")
-                                    ) {
-                                        LocalPhotoThumbnail(
-                                            filePath = photo.filePath,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color.Black.copy(alpha = 0.65f),
-                                            onClick = { onDeletePhoto(photo) },
+                                    androidx.compose.runtime.key(photo.id) {
+                                        Box(
                                             modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(4.dp)
-                                                .size(24.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Delete,
-                                                    contentDescription = strings.delete,
-                                                    tint = Color(0xFFFF5252),
-                                                    modifier = Modifier.size(13.dp)
+                                                .size(92.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .border(
+                                                    width = 1.2.dp,
+                                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                                                    shape = RoundedCornerShape(14.dp)
                                                 )
+                                                .clickable { previewPhoto = photo }
+                                                .testTag("day_photo_thumb_${photo.id}")
+                                        ) {
+                                            LocalPhotoThumbnail(
+                                                filePath = photo.filePath,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.65f),
+                                                onClick = { onDeletePhoto(photo) },
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp)
+                                                    .size(24.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Delete,
+                                                        contentDescription = strings.delete,
+                                                        tint = Color(0xFFFF5252),
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1223,7 +1227,8 @@ fun DayScreen(
                     DayVoiceNotesSection(
                         voiceNotes = dayVoiceNotes,
                         onRename = onRenameVoiceNote,
-                        onDelete = onDeleteVoiceNote
+                        onDelete = onDeleteVoiceNote,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
             }
@@ -1418,3 +1423,206 @@ private fun DayHabitItemRow(
         }
     }
 }
+
+@Composable
+private fun SlotHeaderRow(
+    slot: com.example.data.SlotEntity,
+    totalCount: Int,
+    completedCount: Int,
+    allSlotDone: Boolean,
+    onAddHabit: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .height(18.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (allSlotDone) adatyColors.emeraldAccent
+                        else MaterialTheme.colorScheme.primary
+                    )
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Filled.Schedule,
+                contentDescription = null,
+                tint = if (allSlotDone) adatyColors.emeraldAccent else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = localizedSlotName(slot, strings),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                border = BorderStroke(
+                    width = 0.7.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                )
+            ) {
+                Text(
+                    text = formatTimeMinutes(slot.timeMinutes),
+                    fontFamily = DisplayFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+            if (totalCount > 0) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (allSlotDone) {
+                        adatyColors.emeraldSoft
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    },
+                    border = BorderStroke(
+                        width = 0.7.dp,
+                        color = if (allSlotDone) {
+                            adatyColors.emeraldAccent.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        }
+                    )
+                ) {
+                    Text(
+                        text = "$completedCount/$totalCount",
+                        fontFamily = DisplayFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (allSlotDone) {
+                            adatyColors.emeraldAccent
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            border = BorderStroke(
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+            ),
+            onClick = onAddHabit,
+            modifier = Modifier.size(30.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = strings.addHabitToDay,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun Modifier.slotCardTopCap(
+    cornerRadius: Dp,
+    strokeWidth: Dp,
+    backgroundColor: Color,
+    borderColor: Color
+): Modifier = this
+    .clip(RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius))
+    .background(backgroundColor)
+    .drawWithCache {
+        val strokePx = strokeWidth.toPx()
+        val half = strokePx / 2f
+        val r = cornerRadius.toPx().coerceAtMost(minOf(size.width / 2f, size.height))
+        val path = Path().apply {
+            moveTo(half, size.height)
+            lineTo(half, r)
+            arcTo(Rect(half, half, r * 2f - half, r * 2f - half), 180f, 90f, false)
+            lineTo(size.width - r, half)
+            arcTo(Rect(size.width - r * 2f + half, half, size.width - half, r * 2f - half), 270f, 90f, false)
+            lineTo(size.width - half, size.height)
+        }
+        onDrawBehind {
+            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+        }
+    }
+
+private fun Modifier.slotCardMiddleSlice(
+    strokeWidth: Dp,
+    backgroundColor: Color,
+    borderColor: Color
+): Modifier = this
+    .background(backgroundColor)
+    .drawBehind {
+        val strokePx = strokeWidth.toPx()
+        val half = strokePx / 2f
+        drawLine(
+            color = borderColor,
+            start = Offset(half, 0f),
+            end = Offset(half, size.height),
+            strokeWidth = strokePx
+        )
+        drawLine(
+            color = borderColor,
+            start = Offset(size.width - half, 0f),
+            end = Offset(size.width - half, size.height),
+            strokeWidth = strokePx
+        )
+    }
+
+private fun Modifier.slotCardBottomCap(
+    cornerRadius: Dp,
+    strokeWidth: Dp,
+    backgroundColor: Color,
+    borderColor: Color
+): Modifier = this
+    .clip(RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius))
+    .background(backgroundColor)
+    .drawWithCache {
+        val strokePx = strokeWidth.toPx()
+        val half = strokePx / 2f
+        val r = cornerRadius.toPx().coerceAtMost(minOf(size.width / 2f, size.height))
+        val path = Path().apply {
+            moveTo(half, 0f)
+            lineTo(half, size.height - r)
+            arcTo(
+                Rect(half, size.height - r * 2f + half, r * 2f - half, size.height - half),
+                180f,
+                -90f,
+                false
+            )
+            lineTo(size.width - r, size.height - half)
+            arcTo(
+                Rect(size.width - r * 2f + half, size.height - r * 2f + half, size.width - half, size.height - half),
+                90f,
+                -90f,
+                false
+            )
+            lineTo(size.width - half, 0f)
+        }
+        onDrawBehind {
+            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+        }
+    }

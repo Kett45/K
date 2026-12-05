@@ -244,19 +244,27 @@ fun HabitsScreen(
                         }
 
                         slotHabits.forEachIndexed { idx, habit ->
-                            val reminder = uiState.remindersByHabitId[habit.id]
-                            HabitManagerCard(
-                                habit = habit,
-                                reminder = reminder,
-                                canMoveUp = idx > 0,
-                                canMoveDown = idx < slotHabits.lastIndex,
-                                isArchived = showArchived,
-                                onEdit = { onEditHabit(habit) },
-                                onMoveUp = { onMoveHabitInSlot(slotHabits, idx, idx - 1) },
-                                onMoveDown = { onMoveHabitInSlot(slotHabits, idx, idx + 1) },
-                                onToggleArchive = { onArchiveHabit(habit, !showArchived) },
-                                onDelete = { habitPendingDelete = habit }
-                            )
+                            androidx.compose.runtime.key(habit.id) {
+                                val reminder = uiState.remindersByHabitId[habit.id]
+                                HabitManagerCard(
+                                    habit = habit,
+                                    reminder = reminder,
+                                    canMoveUp = idx > 0,
+                                    canMoveDown = idx < slotHabits.lastIndex,
+                                    isArchived = showArchived,
+                                    onEdit = remember(habit, onEditHabit) { { onEditHabit(habit) } },
+                                    onMoveUp = remember(slotHabits, idx, onMoveHabitInSlot) {
+                                        { onMoveHabitInSlot(slotHabits, idx, idx - 1) }
+                                    },
+                                    onMoveDown = remember(slotHabits, idx, onMoveHabitInSlot) {
+                                        { onMoveHabitInSlot(slotHabits, idx, idx + 1) }
+                                    },
+                                    onToggleArchive = remember(habit, showArchived, onArchiveHabit) {
+                                        { onArchiveHabit(habit, !showArchived) }
+                                    },
+                                    onDelete = remember(habit) { { habitPendingDelete = habit } }
+                                )
+                            }
                         }
                     }
                 }

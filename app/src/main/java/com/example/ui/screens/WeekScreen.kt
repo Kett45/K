@@ -198,11 +198,14 @@ fun WeekScreen(
         // 7 Days Below
         items(items = weekDays, key = { it.toIsoString() }) { dateKey ->
             val iso = dateKey.toIsoString()
-            val summary = AdatyRepository.computeDaySummary(
-                dateIso = iso,
-                allHabits = uiState.habits,
-                entriesForDate = uiState.entriesByDate[iso].orEmpty()
-            )
+            val entriesForDay = uiState.entriesByDate[iso].orEmpty()
+            val summary = remember(iso, uiState.habits, entriesForDay) {
+                AdatyRepository.computeDaySummary(
+                    dateIso = iso,
+                    allHabits = uiState.habits,
+                    entriesForDate = entriesForDay
+                )
+            }
             val note = uiState.notesByDate[iso].orEmpty()
             val isToday = dateKey == today
             val isFriday = dateKey.isFriday()
