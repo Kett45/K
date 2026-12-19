@@ -12,13 +12,9 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve line number info for readable crash traces while hiding full source paths
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
 # Room & Data models (narrow keeps so R8 can optimize/inline AdatyRepository, SettingsStore, ClockRepository)
 -keep class * extends androidx.room.RoomDatabase
@@ -29,10 +25,7 @@
 -keep @androidx.room.Entity class com.example.data.** { *; }
 -keep @androidx.room.Dao interface com.example.data.** { *; }
 -keep @androidx.room.Dao class com.example.data.** { *; }
--keepclassmembers enum com.example.data.** {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
+-keepclassmembers enum com.example.data.** { *; }
 -dontwarn androidx.room.**
 
 # Widgets & Alarm / Voice Services (invoked by Android framework / PendingIntent / Manifest)
@@ -41,10 +34,7 @@
 -keep class com.example.alarm.** { *; }
 -keep class com.example.voice.** { *; }
 -keep class com.example.export.ExportBackupManager { *; }
--keepclassmembers enum com.example.export.** {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
+-keepclassmembers enum com.example.export.** { *; }
 
 # Keep Compose testTags & resources clean
 -dontwarn org.slf4j.**
