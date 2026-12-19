@@ -15,8 +15,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,8 +105,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlin.math.abs
-import com.example.data.AppLanguage
-import com.example.data.DisplayScaleResolver
 import com.example.data.GoalScope
 import com.example.data.HabitEntity
 import com.example.data.SettingsStore
@@ -122,7 +118,6 @@ import com.example.ui.ChromeConfig
 import com.example.localization.GermanStrings
 import com.example.localization.LocalAppStrings
 import com.example.ui.AdatyViewModel
-import com.example.ui.ClockViewModel
 import com.example.ui.clock.ClockHubScreen
 import com.example.ui.components.HabitEditorSheet
 import com.example.ui.components.OnboardingGuideDialog
@@ -259,7 +254,6 @@ private class AdatyModalState {
 @Composable
 fun AdatyAppRoot(
     viewModel: AdatyViewModel,
-    clockViewModel: ClockViewModel = viewModel(),
     pendingDeepLink: PendingDeepLink? = null,
     onDeepLinkConsumed: () -> Unit = {}
 ) {
@@ -382,7 +376,6 @@ fun AdatyAppRoot(
                     AdatyNavHostContent(
                         navController = navController,
                         viewModel = viewModel,
-                        clockViewModel = clockViewModel,
                         snackbarHostState = snackbarHostState,
                         modalState = modalState,
                         baseDensity = baseDensity
@@ -434,7 +427,6 @@ private fun AdatySnackbarHost(
 private fun AdatyNavHostContent(
     navController: NavHostController,
     viewModel: AdatyViewModel,
-    clockViewModel: ClockViewModel,
     snackbarHostState: SnackbarHostState,
     modalState: AdatyModalState,
     baseDensity: Density
@@ -447,7 +439,7 @@ private fun AdatyNavHostContent(
         { scope ->
             viewModel.exportZip(
                 scope = scope,
-                monthKey = viewModel.uiState.value.selectedMonth,
+                monthKey = viewModel.currentSelectedMonth(),
                 onReady = { zipFile ->
                     ExportBackupManager.launchShareZip(context, zipFile, strings.exportZipButton)
                 },
@@ -464,7 +456,7 @@ private fun AdatyNavHostContent(
         { scope ->
             viewModel.buildCopyForAi(
                 scope = scope,
-                monthKey = viewModel.uiState.value.selectedMonth,
+                monthKey = viewModel.currentSelectedMonth(),
                 onReady = { text ->
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("Adaty AI Report", text))
@@ -534,7 +526,7 @@ private fun AdatyNavHostContent(
         popExitTransition = { fadeOut(animationSpec = tween(90)) }
     ) {
         composable(AdatyRoutes.MONTH) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.monthUiStateFlow.collectAsStateWithLifecycle()
             MonthScreen(
                 uiState = uiState,
                 onShiftMonth = remember(viewModel) { { viewModel.shiftMonth(it) } },
@@ -547,7 +539,7 @@ private fun AdatyNavHostContent(
                     { text ->
                         viewModel.addGoal(
                             scope = GoalScope.MONTH,
-                            periodKey = viewModel.uiState.value.selectedMonth.toIsoString(),
+                            periodKey = viewModel.currentSelectedMonth().toIsoString(),
                             text = text
                         )
                     }
@@ -590,7 +582,7 @@ private fun AdatyNavHostContent(
         }
 
         composable(AdatyRoutes.STATS) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.statsUiStateFlow.collectAsStateWithLifecycle()
             StatsScreen(
                 uiState = uiState,
                 onBack = onBack,
@@ -604,7 +596,7 @@ private fun AdatyNavHostContent(
         }
 
         composable(AdatyRoutes.WEEK) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.weekUiStateFlow.collectAsStateWithLifecycle()
             WeekScreen(
                 uiState = uiState,
                 onBack = onBack,
@@ -614,7 +606,7 @@ private fun AdatyNavHostContent(
                     { text ->
                         viewModel.addGoal(
                             scope = GoalScope.WEEK,
-                            periodKey = viewModel.uiState.value.selectedWeekKey,
+                            periodKey = viewModel.currentSelectedWeekKey(),
                             text = text
                         )
                     }
@@ -639,7 +631,7 @@ private fun AdatyNavHostContent(
         }
 
         composable(AdatyRoutes.DAY) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.dayUiStateFlow.collectAsStateWithLifecycle()
             DayScreen(
                 uiState = uiState,
                 onShiftDate = remember(viewModel) { { viewModel.shiftDate(it) } },
@@ -721,7 +713,7 @@ private fun AdatyNavHostContent(
         }
 
         composable(AdatyRoutes.HABITS) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.habitsUiStateFlow.collectAsStateWithLifecycle()
             HabitsScreen(
                 uiState = uiState,
                 onAddHabit = onOpenAddHabitDefault,
@@ -736,31 +728,15 @@ private fun AdatyNavHostContent(
 
         composable(AdatyRoutes.CLOCK) {
             ClockHubScreen(
-                clockViewModel = clockViewModel,
                 initialOpenAddAlarm = modalState.openAddAlarmFromWidget,
                 onAddAlarmConsumed = remember(modalState) { { modalState.openAddAlarmFromWidget = false } }
             )
         }
 
         composable(AdatyRoutes.SETTINGS) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+            val uiState by viewModel.settingsUiStateFlow.collectAsStateWithLifecycle()
             SettingsScreen(
                 uiState = uiState,
-                screenWidthDp = screenWidthDp,
-                baseDensity = baseDensity,
-                onSetLanguage = remember(viewModel) { { viewModel.setLanguage(it) } },
-                onSetThemeMode = remember(viewModel) { { viewModel.setThemeMode(it) } },
-                onSetDisplayScalePreset = remember(viewModel, screenWidthDp) {
-                    { viewModel.setDisplayScalePreset(it, screenWidthDp) }
-                },
-                onSetCustomUiScale = remember(viewModel) { { ui, font -> viewModel.setCustomUiScale(ui, font) } },
-                onSetCustomFontScale = remember(viewModel) { { font, ui -> viewModel.setCustomFontScale(font, ui) } },
-                onResetDisplayScaleToAuto = remember(viewModel) { { viewModel.resetDisplayScaleToAuto() } },
-                onUpdateVisibility = remember(viewModel) { { viewModel.updateVisibility(it) } },
-                onShowAllElements = remember(viewModel) { { viewModel.showAllElements() } },
-                onSetFirstDayMode = remember(viewModel) { { viewModel.setFirstDayMode(it) } },
-                onSetDayGoalsPosition = remember(viewModel) { { viewModel.setDayGoalsPosition(it) } },
                 onSetDefaultSleepWake = remember(viewModel) { { s, w -> viewModel.setDefaultSleepWake(s, w) } },
                 onSetDifferentSleepPerDay = remember(viewModel) { { viewModel.setDifferentSleepPerDay(it) } },
                 onSetSleepWakeForDay = remember(viewModel) { { d, s, w -> viewModel.setSleepWakeForDay(d, s, w) } },
@@ -779,7 +755,6 @@ private fun AdatyNavHostContent(
                 onTestAlarm = remember(viewModel, strings) {
                     { viewModel.scheduleTestAlarm(strings.testAlarmHabitName) }
                 },
-                onSetFreezeMode = remember(viewModel) { { viewModel.setFreezeMode(it) } },
                 onSetNightlySummary = remember(viewModel) { { enabled, mins -> viewModel.setNightlySummary(enabled, mins) } },
                 onExportZip = handleExportZip,
                 onCopyForAi = handleCopyForAi,
@@ -801,15 +776,12 @@ private fun AdatyNavHostContent(
                         )
                     }
                 },
-                onSetClockFaceStyle = remember(viewModel) { { style -> viewModel.setClockFaceStyle(style) } },
-                onOpenClock = onOpenClock,
-                onOpenGuide = remember(modalState) { { modalState.showGuideManually = true } },
                 onOpenAnalytics = onOpenAnalytics
             )
         }
 
         composable(AdatyRoutes.ANALYTICS) {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.analyticsUiStateFlow.collectAsStateWithLifecycle()
             AnalyticsArchiveScreen(
                 uiState = uiState,
                 onBack = onBack,
@@ -1390,7 +1362,7 @@ private fun AdatyModalOverlays(
     val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
 
     if (modalState.showHabitEditor && chromeConfig.slots.isNotEmpty()) {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val dayUiState by viewModel.dayUiStateFlow.collectAsStateWithLifecycle()
         val habitForEdit = modalState.editingHabit
         val slotsOrdered = remember(chromeConfig.slots, habitForEdit, modalState.preselectedSlotId) {
             if (habitForEdit == null && modalState.preselectedSlotId != null) {
@@ -1403,9 +1375,9 @@ private fun AdatyModalOverlays(
         }
         HabitEditorSheet(
             existingHabit = habitForEdit,
-            existingReminder = habitForEdit?.let { uiState.remindersByHabitId[it.id] },
+            existingReminder = habitForEdit?.let { dayUiState.remindersByHabitId[it.id] },
             slots = slotsOrdered,
-            referenceDate = uiState.selectedDate,
+            referenceDate = dayUiState.selectedDate,
             onDismiss = {
                 modalState.showHabitEditor = false
                 modalState.editingHabit = null

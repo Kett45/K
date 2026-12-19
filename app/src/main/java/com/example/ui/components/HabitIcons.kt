@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Work
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.data.SlotEntity
 import com.example.localization.AppStrings
@@ -62,8 +61,6 @@ val HabitColorPalette: List<Long> = listOf(
     0xFFFF4081, // Neon Hot Pink
     0xFF651FFF  // Deep Neon Ultraviolet
 )
-
-fun Color.Companion.fromHexLong(hex: Long): Color = Color(hex)
 
 fun localizedSlotName(slot: SlotEntity, strings: AppStrings): String = when {
     slot.defaultKey == "start" || slot.name == "بداية اليوم" -> strings.slotDefaultStart

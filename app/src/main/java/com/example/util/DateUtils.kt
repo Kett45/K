@@ -31,12 +31,6 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
 
     fun daysUntil(other: DateKey): Int = other.epochDay - this.epochDay
 
-    fun toCalendar(): Calendar = Calendar.getInstance().apply {
-        clear()
-        set(year, month - 1, day, 0, 0, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-
     /** ISO day of week: 1 = Monday ... 5 = Friday, 6 = Saturday, 7 = Sunday */
     fun isoDayOfWeek(): Int {
         // 1970-01-01 (epochDay 0) was a Thursday (ISO 4)

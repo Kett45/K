@@ -178,9 +178,6 @@ interface ReminderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(reminders: List<ReminderEntity>)
 
-    @Query("DELETE FROM reminders WHERE habitId = :habitId")
-    suspend fun deleteForHabit(habitId: Long)
-
     @Delete
     suspend fun delete(reminder: ReminderEntity)
 

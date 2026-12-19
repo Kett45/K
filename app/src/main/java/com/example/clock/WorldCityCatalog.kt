@@ -1,6 +1,5 @@
 package com.example.clock
 
-import com.example.data.AppLanguage
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -173,12 +172,6 @@ object WorldCityCatalog {
             utcOffsetLabel = utcLabel
         )
     }
-
-    fun displayCityName(spec: WorldCitySpec, language: AppLanguage): String =
-        if (language == AppLanguage.AR) spec.nameAr else spec.nameDe
-
-    fun displayCountryName(spec: WorldCitySpec, language: AppLanguage): String =
-        if (language == AppLanguage.AR) spec.countryAr else spec.countryDe
 
     private fun daySerial(cal: Calendar): Int {
         val y = cal.get(Calendar.YEAR)

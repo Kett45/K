@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,16 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -51,12 +46,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,7 +58,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -92,7 +84,8 @@ import com.example.data.HabitEntity
 import com.example.data.HabitType
 import com.example.data.VoiceNoteEntity
 import com.example.localization.LocalAppStrings
-import com.example.ui.AdatyUiState
+import com.example.ui.AnalyticsUiState
+import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.habitIconFor
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
@@ -147,7 +140,7 @@ private data class HabitRangeSummaryItem(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnalyticsArchiveScreen(
-    uiState: AdatyUiState,
+    uiState: AnalyticsUiState,
     onBack: () -> Unit,
     onOpenDay: (DateKey) -> Unit,
     onRenamePhoto: (DayPhotoEntity, String) -> Unit,
@@ -156,6 +149,11 @@ fun AnalyticsArchiveScreen(
     onDeleteVoiceNote: (VoiceNoteEntity) -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    if (!uiState.isLoaded) {
+        ScreenContentSkeleton(cardHeights = listOf(52, 64, 140, 140))
+        return
+    }
 
     val context = LocalContext.current
     val strings = LocalAppStrings.current

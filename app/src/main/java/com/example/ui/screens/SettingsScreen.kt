@@ -23,11 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
@@ -41,14 +38,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneLocked
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -77,28 +70,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.alarm.AlarmScheduler
-import com.example.data.AppLanguage
-import com.example.data.ClockFaceStyle
-import com.example.data.DayGoalsPosition
-import com.example.data.DisplayScalePreset
-import com.example.data.FirstDayMode
-import com.example.data.FreezeMode
 import com.example.data.SlotEntity
-import com.example.data.ThemeMode
-import com.example.data.UiVisibilitySettings
 import com.example.export.ExportScope
 import com.example.localization.LocalAppStrings
-import com.example.ui.AdatyUiState
-import com.example.ui.components.DisplayScaleSettingsCard
-import com.example.ui.components.VisibilitySettingsCard
+import com.example.ui.SettingsUiState
+import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
 import com.example.util.formatTimeMinutes
@@ -145,19 +127,7 @@ private fun readPermissionsSnapshot(context: Context): PermissionsSnapshot {
 
 @Composable
 fun SettingsScreen(
-    uiState: AdatyUiState,
-    screenWidthDp: Float = 390f,
-    baseDensity: Density = LocalDensity.current,
-    onSetLanguage: (AppLanguage) -> Unit,
-    onSetThemeMode: (ThemeMode) -> Unit,
-    onSetDisplayScalePreset: (DisplayScalePreset) -> Unit = {},
-    onSetCustomUiScale: (Float, Float) -> Unit = { _, _ -> },
-    onSetCustomFontScale: (Float, Float) -> Unit = { _, _ -> },
-    onResetDisplayScaleToAuto: () -> Unit = {},
-    onUpdateVisibility: ((UiVisibilitySettings) -> UiVisibilitySettings) -> Unit = {},
-    onShowAllElements: () -> Unit = {},
-    onSetFirstDayMode: (FirstDayMode) -> Unit,
-    onSetDayGoalsPosition: (DayGoalsPosition) -> Unit,
+    uiState: SettingsUiState,
     onSetDefaultSleepWake: (Int, Int) -> Unit,
     onSetDifferentSleepPerDay: (Boolean) -> Unit,
     onSetSleepWakeForDay: (Int, Int, Int) -> Unit,
@@ -166,15 +136,11 @@ fun SettingsScreen(
     onMoveSlot: (List<SlotEntity>, Int, Int) -> Unit,
     onDeleteSlot: (SlotEntity) -> Unit,
     onTestAlarm: () -> Unit,
-    onSetFreezeMode: (FreezeMode) -> Unit = {},
     onSetNightlySummary: (Boolean, Int) -> Unit = { _, _ -> },
     onExportZip: (ExportScope) -> Unit = {},
     onCopyForAi: (ExportScope) -> Unit = {},
     onCreateFullBackup: (Uri) -> Unit = {},
     onRestoreFullBackup: (Uri) -> Unit = {},
-    onSetClockFaceStyle: (ClockFaceStyle) -> Unit = {},
-    onOpenClock: () -> Unit = {},
-    onOpenGuide: () -> Unit = {},
     onOpenAnalytics: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
@@ -224,6 +190,11 @@ fun SettingsScreen(
     var slotToDelete by remember { mutableStateOf<SlotEntity?>(null) }
     var testAlarmNotice by remember { mutableStateOf(false) }
     var exportScope by remember { mutableStateOf(ExportScope.ALL) }
+
+    if (!uiState.isLoaded) {
+        ScreenContentSkeleton(cardHeights = listOf(42, 160, 148, 180))
+        return
+    }
 
     androidx.compose.foundation.lazy.LazyColumn(
         modifier = Modifier.fillMaxSize(),

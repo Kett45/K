@@ -43,7 +43,8 @@ import com.example.data.DayCompletionState
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
 import com.example.localization.LocalAppStrings
-import com.example.ui.AdatyUiState
+import com.example.ui.WeekUiState
+import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.CompactGoalsSection
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LocalAdatyColors
@@ -52,7 +53,7 @@ import com.example.util.DateKey
 
 @Composable
 fun WeekScreen(
-    uiState: AdatyUiState,
+    uiState: WeekUiState,
     onBack: () -> Unit,
     onSelectWeek: (String) -> Unit,
     onOpenDay: (DateKey) -> Unit,
@@ -64,6 +65,10 @@ fun WeekScreen(
     onLinkGoal: (GoalEntity, Long?) -> Unit,
     onCarryOverWeekGoals: (String, String) -> Unit
 ) {
+    if (!uiState.isLoaded) {
+        ScreenContentSkeleton(cardHeights = listOf(52, 110, 190, 120))
+        return
+    }
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
     val weekKey = uiState.selectedWeekKey

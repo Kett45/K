@@ -1,6 +1,5 @@
 package com.example.ui.clock
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,8 +38,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ClockAlarmEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.ClockViewModel
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class ClockSubTab {
     TIMER,
@@ -227,86 +220,6 @@ fun ClockHubScreen(
                 showAlarmEditor = false
                 editingAlarm = null
             }
-        )
-    }
-}
-
-@Composable
-fun AnalogClockDialCanvas(
-    timeMinutes: Int,
-    accentColor: Color,
-    dialSizeDp: Int = 56,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier.size(dialSizeDp.dp)) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val radius = size.minDimension / 2f - 2.dp.toPx()
-
-        drawCircle(
-            color = Color.White.copy(alpha = 0.14f),
-            radius = radius,
-            center = Offset(cx, cy)
-        )
-        drawCircle(
-            color = accentColor.copy(alpha = 0.85f),
-            radius = radius,
-            center = Offset(cx, cy),
-            style = Stroke(width = 2.dp.toPx())
-        )
-
-        for (i in 0 until 12) {
-            val angleRad = Math.toRadians((i * 30 - 90).toDouble())
-            val outerR = radius - 3.dp.toPx()
-            val innerR = if (i % 3 == 0) radius - 7.dp.toPx() else radius - 5.dp.toPx()
-            drawLine(
-                color = Color.White.copy(alpha = if (i % 3 == 0) 0.9f else 0.45f),
-                start = Offset(
-                    cx + (innerR * cos(angleRad)).toFloat(),
-                    cy + (innerR * sin(angleRad)).toFloat()
-                ),
-                end = Offset(
-                    cx + (outerR * cos(angleRad)).toFloat(),
-                    cy + (outerR * sin(angleRad)).toFloat()
-                ),
-                strokeWidth = if (i % 3 == 0) 2.dp.toPx() else 1.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-        }
-
-        val hours = (timeMinutes / 60) % 12
-        val minutes = timeMinutes % 60
-
-        val hourAngle = Math.toRadians(((hours + minutes / 60.0) * 30.0 - 90.0))
-        val hourLen = radius * 0.52f
-        drawLine(
-            color = Color.White,
-            start = Offset(cx, cy),
-            end = Offset(
-                cx + (hourLen * cos(hourAngle)).toFloat(),
-                cy + (hourLen * sin(hourAngle)).toFloat()
-            ),
-            strokeWidth = 2.6.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        val minAngle = Math.toRadians((minutes * 6.0 - 90.0))
-        val minLen = radius * 0.74f
-        drawLine(
-            color = accentColor,
-            start = Offset(cx, cy),
-            end = Offset(
-                cx + (minLen * cos(minAngle)).toFloat(),
-                cy + (minLen * sin(minAngle)).toFloat()
-            ),
-            strokeWidth = 2.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        drawCircle(
-            color = accentColor,
-            radius = 3.dp.toPx(),
-            center = Offset(cx, cy)
         )
     }
 }

@@ -316,14 +316,6 @@ class VoiceRecordingService : Service() {
             }
         }
 
-        fun lock(context: Context) {
-            runCatching {
-                context.startService(Intent(context, VoiceRecordingService::class.java).apply {
-                    action = ACTION_LOCK
-                })
-            }
-        }
-
         fun stopAndSave(context: Context) {
             runCatching {
                 context.startService(Intent(context, VoiceRecordingService::class.java).apply {

@@ -80,7 +80,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -106,9 +105,11 @@ import com.example.streak.FlameStatus
 import com.example.streak.HabitStreakInfo
 import com.example.streak.MascotMood
 import com.example.streak.StreakEngine
-import com.example.ui.AdatyUiState
+import com.example.ui.DayUiState
 import com.example.ui.components.AnimatedFlameBadge
 import com.example.ui.components.ConfettiCelebrationOverlay
+import com.example.ui.components.DayCoreSkeletonContent
+import com.example.ui.components.DaySecondarySkeletonCard
 import com.example.ui.components.DayVoiceNotesSection
 import com.example.ui.components.FlexibleGoalsHub
 import com.example.ui.components.MascotCompanionCard
@@ -131,7 +132,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun DayScreen(
-    uiState: AdatyUiState,
+    uiState: DayUiState,
     onShiftDate: (Int) -> Unit,
     onJumpToday: () -> Unit,
     onToggleCheckHabit: (String, HabitEntity) -> Unit,
@@ -158,6 +159,15 @@ fun DayScreen(
     onAddGalleryPhoto: (String, Uri) -> Unit = { _, _ -> },
     onDeletePhoto: (DayPhotoEntity) -> Unit = {}
 ) {
+    if (!uiState.isCoreLoaded) {
+        DayCoreSkeletonContent(
+            modifier = Modifier.padding(
+                top = if (uiState.settings.visibility.showTopTimelineBar) 68.dp else 0.dp
+            )
+        )
+        return
+    }
+
     val context = LocalContext.current
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
@@ -169,7 +179,7 @@ fun DayScreen(
     val today = remember { DateKey.today() }
     val isFriday = dateKey.isFriday()
 
-    val entriesForDay = uiState.entriesByDate[dateIso].orEmpty()
+    val entriesForDay = uiState.entriesForDay
     val summary = remember(dateIso, uiState.habits, entriesForDay) {
         AdatyRepository.computeDaySummary(dateIso, uiState.habits, entriesForDay)
     }
@@ -186,7 +196,7 @@ fun DayScreen(
         }
     }
 
-    val storedNote = uiState.notesByDate[dateIso].orEmpty()
+    val storedNote = uiState.dayNote
     var noteDraft by remember(dateIso) { mutableStateOf(storedNote) }
     LaunchedEffect(storedNote, dateIso) {
         if (noteDraft != storedNote) noteDraft = storedNote
@@ -210,8 +220,16 @@ fun DayScreen(
         }
     }
 
-    val mascotState = remember(vis.showMascotCard, dateKey, summary, streakInfos, uiState.settings, strings) {
-        if (vis.showMascotCard) {
+    val mascotState = remember(
+        uiState.isSecondaryLoaded,
+        vis.showMascotCard,
+        dateKey,
+        summary,
+        streakInfos,
+        uiState.settings,
+        strings
+    ) {
+        if (uiState.isSecondaryLoaded && vis.showMascotCard) {
             StreakEngine.computeMascotState(
                 dateKey = dateKey,
                 dayTotalHabits = summary.totalHabits,
@@ -224,8 +242,8 @@ fun DayScreen(
             null
         }
     }
-    val atRiskHabit = remember(vis.showMascotCard, applicableHabits, streakInfos) {
-        if (!vis.showMascotCard) {
+    val atRiskHabit = remember(uiState.isSecondaryLoaded, vis.showMascotCard, applicableHabits, streakInfos) {
+        if (!uiState.isSecondaryLoaded || !vis.showMascotCard) {
             null
         } else {
             applicableHabits.firstOrNull { h ->
@@ -235,15 +253,23 @@ fun DayScreen(
         }
     }
 
-    // Trigger confetti on Perfect Day (100%) or Milestone reached
+    // Trigger confetti on Perfect Day (100%) or Milestone reached (after Stage 2 baseline loads)
     var confettiTrigger by remember { mutableStateOf(0) }
+    var confettiBaselineReady by remember(dateIso) { mutableStateOf(false) }
     var lastCelebratedScore by remember(dateIso) { mutableStateOf(summary.score) }
     var lastCelebratedMilestone by remember(dateIso) {
         mutableStateOf(streakInfos.values.mapNotNull { it.milestoneToday }.maxOrNull())
     }
-    LaunchedEffect(summary.score, streakInfos) {
-        val hitPerfect = summary.totalHabits > 0 && summary.score >= 1f && lastCelebratedScore < 1f
+    LaunchedEffect(uiState.isSecondaryLoaded, summary.score, streakInfos) {
+        if (!uiState.isSecondaryLoaded) return@LaunchedEffect
         val curMilestone = streakInfos.values.mapNotNull { it.milestoneToday }.maxOrNull()
+        if (!confettiBaselineReady) {
+            confettiBaselineReady = true
+            lastCelebratedScore = summary.score
+            lastCelebratedMilestone = curMilestone
+            return@LaunchedEffect
+        }
+        val hitPerfect = summary.totalHabits > 0 && summary.score >= 1f && lastCelebratedScore < 1f
         val hitNewMilestone = curMilestone != null && curMilestone != lastCelebratedMilestone
         if (hitPerfect || hitNewMilestone) {
             confettiTrigger++
@@ -264,8 +290,8 @@ fun DayScreen(
         )
     }
 
-    val dayVoiceNotes = uiState.voiceNotesByDate[dateIso].orEmpty()
-    val dayPhotos = uiState.photosByDate[dateIso].orEmpty()
+    val dayVoiceNotes = uiState.dayVoiceNotes
+    val dayPhotos = uiState.dayPhotos
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
@@ -722,7 +748,7 @@ fun DayScreen(
             }
 
             // --- Mascot Companion (only rendered when enabled & active) ---
-            if (vis.showMascotCard && mascotState != null && mascotState.mood != MascotMood.HIDDEN) {
+            if (vis.showMascotCard && uiState.isSecondaryLoaded && mascotState != null && mascotState.mood != MascotMood.HIDDEN) {
                 item(key = "mascot_card") {
                     MascotCompanionCard(
                         mascotState = mascotState,
@@ -998,26 +1024,39 @@ fun DayScreen(
             // --- Section 2: Unified Multi-Horizon Flexible Goals Hub ---
             if (vis.showGoalsSection) {
                 item(key = "flexible_goals_hub") {
-                    FlexibleGoalsHub(
-                        referenceDate = dateKey,
-                        allGoals = uiState.goals,
-                        onAddGoal = onAddGoal,
-                        onToggleGoal = onToggleGoal,
-                        onUpdateGoal = onUpdateGoal,
-                        onDeleteGoal = onDeleteGoal,
-                        onMoveGoal = onMoveGoal,
-                        onLinkGoal = onLinkGoal,
-                        onCarryOver = onCarryOverGoals,
-                        onOpenWeek = onOpenWeek,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
+                    if (!uiState.isSecondaryLoaded) {
+                        DaySecondarySkeletonCard(
+                            heightDp = 84,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    } else {
+                        FlexibleGoalsHub(
+                            referenceDate = dateKey,
+                            allGoals = uiState.goals,
+                            onAddGoal = onAddGoal,
+                            onToggleGoal = onToggleGoal,
+                            onUpdateGoal = onUpdateGoal,
+                            onDeleteGoal = onDeleteGoal,
+                            onMoveGoal = onMoveGoal,
+                            onLinkGoal = onLinkGoal,
+                            onCarryOver = onCarryOverGoals,
+                            onOpenWeek = onOpenWeek,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    }
                 }
             }
 
             // --- Section 3: Day Note Card ---
             if (vis.showDayNoteCard) {
                 item(key = "day_note_card") {
-                    Surface(
+                    if (!uiState.isSecondaryLoaded) {
+                        DaySecondarySkeletonCard(
+                            heightDp = 76,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    } else {
+                        Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 0.dp,
@@ -1068,11 +1107,18 @@ fun DayScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
             // --- Section 4: Daily Photos Capture & Attachment (Tagesfotos) ---
             item(key = "day_photos_card") {
+                if (!uiState.isMediaLoaded) {
+                    DaySecondarySkeletonCard(
+                        heightDp = 76,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                } else {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -1219,17 +1265,25 @@ fun DayScreen(
                         }
                     }
                 }
+                }
             }
 
             // --- Section 5: Per-Day Voice Recordings ---
             if (vis.showVoiceNotesSection) {
                 item(key = "day_voice_notes") {
-                    DayVoiceNotesSection(
-                        voiceNotes = dayVoiceNotes,
-                        onRename = onRenameVoiceNote,
-                        onDelete = onDeleteVoiceNote,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
+                    if (!uiState.isMediaLoaded) {
+                        DaySecondarySkeletonCard(
+                            heightDp = 64,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    } else {
+                        DayVoiceNotesSection(
+                            voiceNotes = dayVoiceNotes,
+                            onRename = onRenameVoiceNote,
+                            onDelete = onDeleteVoiceNote,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    }
                 }
             }
         }

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -79,8 +78,9 @@ import com.example.data.DaySummary
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
 import com.example.localization.LocalAppStrings
-import com.example.ui.AdatyUiState
+import com.example.ui.MonthUiState
 import com.example.ui.components.CompactGoalsSection
+import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateGridHelper
@@ -90,7 +90,7 @@ import com.example.util.MonthKey
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MonthScreen(
-    uiState: AdatyUiState,
+    uiState: MonthUiState,
     onShiftMonth: (Int) -> Unit,
     onSelectMonth: (MonthKey) -> Unit,
     onJumpToday: () -> Unit,
@@ -109,6 +109,10 @@ fun MonthScreen(
     onOpenStats: () -> Unit = {},
     onCopyLastMonth: (MonthKey) -> Unit = {}
 ) {
+    if (!uiState.isLoaded) {
+        ScreenContentSkeleton(cardHeights = listOf(52, 260, 120, 120))
+        return
+    }
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
     val layoutDirection = LocalLayoutDirection.current
@@ -897,7 +901,7 @@ private fun MonthDayCell(
 @Composable
 private fun MonthAndDaysPickerSheet(
     currentMonth: MonthKey,
-    uiState: AdatyUiState,
+    uiState: MonthUiState,
     onSelectMonth: (MonthKey) -> Unit,
     onOpenDay: (DateKey) -> Unit,
     onDismiss: () -> Unit

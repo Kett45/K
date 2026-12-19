@@ -70,37 +70,6 @@ object ClockMath {
     }
 
     /**
-     * Returns a compact human-readable countdown such as "2d 4h 15m", "3h 20m", "14m", or "<1m".
-     */
-    fun formatCountdown(
-        diffMillis: Long,
-        daysShort: String,
-        hoursShort: String,
-        minutesShort: String,
-        lessThanMinuteLabel: String
-    ): String {
-        val safeMs = diffMillis.coerceAtLeast(0L)
-        val totalMinutes = (safeMs + 30_000L) / 60_000L
-        if (totalMinutes <= 0L) return lessThanMinuteLabel
-        val days = totalMinutes / (24 * 60)
-        val hours = (totalMinutes % (24 * 60)) / 60
-        val mins = totalMinutes % 60
-        return buildString {
-            if (days > 0L) {
-                append(days).append(daysShort)
-                if (hours > 0L || mins > 0L) append(' ')
-            }
-            if (hours > 0L) {
-                append(hours).append(hoursShort)
-                if (mins > 0L) append(' ')
-            }
-            if (mins > 0L || (days == 0L && hours == 0L)) {
-                append(mins).append(minutesShort)
-            }
-        }
-    }
-
-    /**
      * Formats stopwatch milliseconds as `MM:SS.cc` or `HH:MM:SS.cc` (always Latin digits).
      */
     fun formatStopwatchMs(ms: Long): String {

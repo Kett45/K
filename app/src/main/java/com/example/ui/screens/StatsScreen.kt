@@ -84,9 +84,9 @@ import com.example.stats.DayStatPoint
 import com.example.stats.GoalRingStat
 import com.example.stats.MonthlyStatsReport
 import com.example.stats.StatsEngine
-import com.example.streak.StreakEngine
-import com.example.ui.AdatyUiState
+import com.example.ui.StatsUiState
 import com.example.ui.components.DayVoiceNotesSection
+import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
@@ -97,7 +97,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(
-    uiState: AdatyUiState,
+    uiState: StatsUiState,
     onBack: () -> Unit,
     onShiftMonth: (Int) -> Unit,
     onOpenDay: (DateKey) -> Unit,
@@ -106,6 +106,10 @@ fun StatsScreen(
     onExportZip: (ExportScope) -> Unit,
     onCopyForAi: (ExportScope) -> Unit
 ) {
+    if (!uiState.isLoaded) {
+        ScreenContentSkeleton(cardHeights = listOf(52, 160, 180, 120))
+        return
+    }
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
     val monthKey = uiState.selectedMonth
@@ -146,12 +150,7 @@ fun StatsScreen(
 
     val report = reportState
     if (report == null) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator()
-        }
+        ScreenContentSkeleton(cardHeights = listOf(52, 160, 180, 120))
         return
     }
 

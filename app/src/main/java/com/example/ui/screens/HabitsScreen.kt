@@ -62,7 +62,8 @@ import com.example.data.HabitScope
 import com.example.data.HabitType
 import com.example.data.ReminderEntity
 import com.example.localization.LocalAppStrings
-import com.example.ui.AdatyUiState
+import com.example.ui.HabitsUiState
+import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
@@ -70,13 +71,17 @@ import com.example.util.formatTimeMinutes
 
 @Composable
 fun HabitsScreen(
-    uiState: AdatyUiState,
+    uiState: HabitsUiState,
     onAddHabit: () -> Unit,
     onEditHabit: (HabitEntity) -> Unit,
     onArchiveHabit: (HabitEntity, Boolean) -> Unit,
     onDeleteHabit: (HabitEntity) -> Unit,
     onMoveHabitInSlot: (List<HabitEntity>, Int, Int) -> Unit
 ) {
+    if (!uiState.isLoaded) {
+        ScreenContentSkeleton(cardHeights = listOf(48, 140, 140, 110))
+        return
+    }
     val strings = LocalAppStrings.current
     var showArchived by remember { mutableStateOf(false) }
     var habitPendingDelete by remember { mutableStateOf<HabitEntity?>(null) }

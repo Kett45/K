@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.data.AppSettings
 import com.example.data.SlotEntity
-import com.example.data.ThemeMode
 import com.example.localization.LocalAppStrings
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
@@ -341,188 +334,6 @@ fun PinnedDayTimelineBar(
                         darkHeaderStyle = adatyColors.isDark,
                         barHeightDp = 7.5f
                     )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Legacy helper kept for optional standalone reuse.
- */
-@Composable
-fun CompactDayTimelineHeader(
-    settings: AppSettings,
-    slots: List<SlotEntity>,
-    modifier: Modifier = Modifier
-) {
-    PinnedDayTimelineBar(
-        settings = settings,
-        slots = slots,
-        modifier = modifier
-    )
-}
-
-/**
- * Full Day Timeline card (kept available for detail views if needed).
- */
-@Composable
-fun DayTimelineCard(
-    dateKey: DateKey,
-    settings: AppSettings,
-    slots: List<SlotEntity>,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalAppStrings.current
-    val today = remember { DateKey.today() }
-    val nowMinutes = rememberCurrentMinuteOfDay()
-    val isToday = dateKey == today
-    val isPastDay = dateKey < today
-    val effectiveMinute = when {
-        isToday -> nowMinutes
-        isPastDay -> 1440
-        else -> 0
-    }
-    val metrics = remember(effectiveMinute, dateKey, settings) {
-        computeTimelineMetrics(effectiveMinute, dateKey, settings)
-    }
-    val isDark = isSystemInDarkTheme()
-
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-        shadowElevation = 0.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("day_timeline_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.AccessTime,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = strings.timelineTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = formatTimeMinutes(nowMinutes),
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "${strings.timelinePassedLabel}: ${metrics.percentFinished}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "${strings.timelineRemainingLabel}: ${
-                            formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours && isToday)
-                        }",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            TimelineTrackCanvas(
-                nowMinutes = effectiveMinute,
-                wakeMinutes = metrics.wakeMinutes,
-                sleepMinutes = metrics.sleepMinutes,
-                slots = slots,
-                showArrow = isToday,
-                darkHeaderStyle = isDark,
-                barHeightDp = 12f
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.WbSunny,
-                            contentDescription = null,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = formatTimeMinutes(metrics.wakeMinutes),
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Bedtime,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = formatTimeMinutes(metrics.sleepMinutes),
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    slots.take(3).forEach { slot ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondary)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = formatTimeMinutes(slot.timeMinutes),
-                                fontFamily = DisplayFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
                 }
             }
         }

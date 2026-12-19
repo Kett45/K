@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.Color
 
 // Primary: Luminous Electric Cyan
 val NavyPrimaryLight = Color(0xFF00B8D4)
-val NavyPrimaryDeep = Color(0xFF0091EA)
 val NavyContainerLight = Color(0xFFE0FCFF)
 val NavyOnContainerLight = Color(0xFF003D4D)
 
@@ -50,7 +49,6 @@ val MintSuccess = Color(0xFF00C853)
 val MintSuccessSoft = Color(0xFFDCFFE9)
 val MintSuccessDark = Color(0xFF052E1C)
 
-val AmberMixed = Color(0xFFFFAB00)
 val AmberMixedSoft = Color(0xFFFFF4D6)
 val AmberMixedDark = Color(0xFF332104)
 

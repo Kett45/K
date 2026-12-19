@@ -5,15 +5,12 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AdatyApplication
-import com.example.clock.WorldCitySpec
 import com.example.data.ClockAlarmEntity
 import com.example.data.ClockFaceStyle
 import com.example.data.HabitEntity
 import com.example.data.ReminderEntity
-import com.example.data.StopwatchState
 import com.example.data.TimerEntity
 import com.example.data.TimerPresetEntity
-import com.example.data.WorldCityEntity
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,8 +28,6 @@ data class ClockUiState(
     val activeHabits: List<HabitEntity> = emptyList(),
     val timers: List<TimerEntity> = emptyList(),
     val timerPresets: List<TimerPresetEntity> = emptyList(),
-    val stopwatch: StopwatchState = StopwatchState(),
-    val worldCities: List<WorldCityEntity> = emptyList(),
     val clockFaceStyle: ClockFaceStyle = ClockFaceStyle.DIGITAL_MODERN
 )
 
@@ -50,18 +45,16 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
 
     private val timersAndClockToolsFlow = combine(
         clockRepo.timersFlow,
-        clockRepo.timerPresetsFlow,
-        clockRepo.stopwatchFlow,
-        clockRepo.worldCitiesFlow
-    ) { timers, presets, stopwatch, cities ->
-        ClockToolsSlice(timers, presets, stopwatch, cities)
+        clockRepo.timerPresetsFlow
+    ) { timers, presets ->
+        timers to presets
     }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<ClockUiState> = combine(
         alarmsAndHabitsFlow,
         timersAndClockToolsFlow,
         appRepo.settingsFlow
-    ) { (alarms, reminders, habits), tools, settings ->
+    ) { (alarms, reminders, habits), (timers, presets), settings ->
         val byId = habits.associateBy { it.id }
         val activeHabits = habits.filter { it.active }
         val validHabitReminders = reminders.filter { r ->
@@ -73,10 +66,8 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
             habitReminders = validHabitReminders,
             habitsById = byId,
             activeHabits = activeHabits,
-            timers = tools.timers,
-            timerPresets = tools.presets,
-            stopwatch = tools.stopwatch,
-            worldCities = tools.cities,
+            timers = timers,
+            timerPresets = presets,
             clockFaceStyle = settings.clockFaceStyle
         )
     }
@@ -161,47 +152,10 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { clockRepo.deleteTimerPreset(preset) }
     }
 
-    // --- Stopwatch ---
-    fun startStopwatch() {
-        viewModelScope.launch { clockRepo.startStopwatch() }
-    }
-
-    fun pauseStopwatch() {
-        viewModelScope.launch { clockRepo.pauseStopwatch() }
-    }
-
-    fun lapStopwatch() {
-        viewModelScope.launch { clockRepo.lapStopwatch() }
-    }
-
-    fun resetStopwatch() {
-        viewModelScope.launch { clockRepo.resetStopwatch() }
-    }
-
-    // --- World Clock ---
-    fun addWorldCity(spec: WorldCitySpec) {
-        viewModelScope.launch { clockRepo.addWorldCity(spec) }
-    }
-
-    fun deleteWorldCity(city: WorldCityEntity) {
-        viewModelScope.launch { clockRepo.deleteWorldCity(city) }
-    }
-
-    fun moveWorldCity(cities: List<WorldCityEntity>, fromIndex: Int, toIndex: Int) {
-        viewModelScope.launch { clockRepo.moveWorldCity(cities, fromIndex, toIndex) }
-    }
-
     fun setClockFaceStyle(style: ClockFaceStyle) {
         viewModelScope.launch {
             appRepo.settingsStore.setClockFaceStyle(style)
             WidgetUpdater.refreshAll(getApplication())
         }
     }
-
-    private data class ClockToolsSlice(
-        val timers: List<TimerEntity>,
-        val presets: List<TimerPresetEntity>,
-        val stopwatch: StopwatchState,
-        val cities: List<WorldCityEntity>
-    )
 }

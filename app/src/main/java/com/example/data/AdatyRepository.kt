@@ -50,6 +50,18 @@ class AdatyRepository(
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
     val clock: ClockRepository = ClockRepository(context, db, settingsStore)
 
+    fun entriesForDateFlow(dateIso: String): Flow<List<DayEntryEntity>> =
+        db.dayEntryDao().observeForDate(dateIso)
+
+    fun noteForDateFlow(dateIso: String): Flow<DayNoteEntity?> =
+        db.dayNoteDao().observeForDate(dateIso)
+
+    fun voiceNotesForDateFlow(dateIso: String): Flow<List<VoiceNoteEntity>> =
+        db.voiceNoteDao().observeForDate(dateIso)
+
+    fun photosForDateFlow(dateIso: String): Flow<List<DayPhotoEntity>> =
+        db.dayPhotoDao().observeForDate(dateIso)
+
     suspend fun ensureDefaultTimerPresets() = clock.ensureDefaultTimerPresets()
 
     suspend fun ensureDefaultSlots() {
