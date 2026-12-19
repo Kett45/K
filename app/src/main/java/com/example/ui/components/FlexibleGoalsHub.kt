@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,78 +94,98 @@ import com.example.util.MonthKey
 
 private const val CUSTOM_PERIOD_KEY = "custom"
 
+private val GoalScopesOrder = listOf(
+    GoalScope.WEEK,
+    GoalScope.MONTH,
+    GoalScope.QUARTER,
+    GoalScope.YEAR,
+    GoalScope.CUSTOM,
+    GoalScope.DAY
+)
+
+private val GoalsHeaderShape = RoundedCornerShape(18.dp)
+private val GoalsRowShape = RoundedCornerShape(14.dp)
+private val GoalsPillShape = RoundedCornerShape(11.dp)
+private val GoalsBtnShape = RoundedCornerShape(10.dp)
+private val GoalsIconShape = RoundedCornerShape(8.dp)
+private val GoalsBadgeShape = RoundedCornerShape(6.dp)
+private val GoalsCapsuleShape = RoundedCornerShape(999.dp)
+
 /**
- * Executive Multi-Horizon Goals Hub right on the Home screen.
- * Supports: Day, Week, Month, Quarter (3 Months), Year, and Custom freeform goals
- * with categories/projects, optional target deadlines, parent linking, and carry-over.
+ * Holds UI selection and derived visible list state for the virtualized Goals Hub.
+ * Expensive modal-only lookups (carry-over count, available parent goals) are deferred
+ * until a modal sheet or dialog is actually opened.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-fun FlexibleGoalsHub(
+@Stable
+class FlexibleGoalsHubState(
     referenceDate: DateKey,
-    allGoals: List<GoalEntity>,
-    onAddGoal: (scope: GoalScope, periodKey: String, text: String, parentGoalId: Long?, category: String?, targetDate: String?) -> Unit,
-    onToggleGoal: (GoalEntity) -> Unit,
-    onUpdateGoal: (GoalEntity) -> Unit,
-    onDeleteGoal: (GoalEntity) -> Unit,
-    onMoveGoal: (List<GoalEntity>, Int, Int) -> Unit,
-    onLinkGoal: (GoalEntity, Long?) -> Unit,
-    onCarryOver: (GoalScope, String, String) -> Unit,
-    onOpenWeek: (String) -> Unit,
-    modifier: Modifier = Modifier
+    val today: DateKey
 ) {
-    val strings = LocalAppStrings.current
-    val adatyColors = LocalAdatyColors.current
-    val haptic = LocalHapticFeedback.current
+    var selectedScope by mutableStateOf(GoalScope.WEEK)
+    var weekKey by mutableStateOf(referenceDate.toIsoWeekKey())
+    var monthKey by mutableStateOf(MonthKey(referenceDate.year, referenceDate.month))
+    var quarterKey by mutableStateOf(referenceDate.toQuarterKey())
+    var yearKey by mutableStateOf(referenceDate.toYearKey())
+    var selectedCustomCategory by mutableStateOf<String?>(null)
+
+    var quickInput by mutableStateOf("")
+    var menuGoal by mutableStateOf<GoalEntity?>(null)
+    var editorGoal by mutableStateOf<GoalEntity?>(null)
+    var showCreateSheet by mutableStateOf(false)
+    var showCarryOverConfirm by mutableStateOf(false)
+
+    var activePeriodKey by mutableStateOf(referenceDate.toIsoWeekKey())
+        internal set
+    var prevPeriodKey by mutableStateOf<String?>(null)
+        internal set
+    var customCategories by mutableStateOf<List<String>>(emptyList())
+        internal set
+    var visibleGoals by mutableStateOf<List<GoalEntity>>(emptyList())
+        internal set
+    var scopeGoalStats by mutableStateOf<Map<GoalScope, Pair<Int, Int>>>(emptyMap())
+        internal set
+    var childrenByParentId by mutableStateOf<Map<Long?, List<GoalEntity>>>(emptyMap())
+        internal set
+    var goalsById by mutableStateOf<Map<Long, GoalEntity>>(emptyMap())
+        internal set
+    var doneCount by mutableStateOf(0)
+        internal set
+    var totalCount by mutableStateOf(0)
+        internal set
+    var progress by mutableStateOf(0f)
+        internal set
+}
+
+@Composable
+fun rememberFlexibleGoalsHubState(
+    referenceDate: DateKey,
+    allGoals: List<GoalEntity>
+): FlexibleGoalsHubState {
     val today = remember { DateKey.today() }
+    val state = remember(referenceDate) { FlexibleGoalsHubState(referenceDate, today) }
 
-    val scopes = remember {
-        listOf(
-            GoalScope.WEEK,
-            GoalScope.MONTH,
-            GoalScope.QUARTER,
-            GoalScope.YEAR,
-            GoalScope.CUSTOM,
-            GoalScope.DAY
-        )
-    }
-
-    var selectedScope by remember { mutableStateOf(GoalScope.WEEK) }
-    var weekKey by remember(referenceDate) { mutableStateOf(referenceDate.toIsoWeekKey()) }
-    var monthKey by remember(referenceDate) { mutableStateOf(MonthKey(referenceDate.year, referenceDate.month)) }
-    var quarterKey by remember(referenceDate) { mutableStateOf(referenceDate.toQuarterKey()) }
-    var yearKey by remember(referenceDate) { mutableStateOf(referenceDate.toYearKey()) }
-    var selectedCustomCategory by remember { mutableStateOf<String?>(null) }
-
-    var quickInput by remember { mutableStateOf("") }
-    var menuGoal by remember { mutableStateOf<GoalEntity?>(null) }
-    var editorGoal by remember { mutableStateOf<GoalEntity?>(null) }
-    var showCreateSheet by remember { mutableStateOf(false) }
-    var showCarryOverConfirm by remember { mutableStateOf(false) }
-
-    val activePeriodKey = when (selectedScope) {
+    val activePeriodKey = when (state.selectedScope) {
         GoalScope.DAY -> referenceDate.toIsoString()
-        GoalScope.WEEK -> weekKey
-        GoalScope.MONTH -> monthKey.toIsoString()
-        GoalScope.QUARTER -> quarterKey
-        GoalScope.YEAR -> yearKey
+        GoalScope.WEEK -> state.weekKey
+        GoalScope.MONTH -> state.monthKey.toIsoString()
+        GoalScope.QUARTER -> state.quarterKey
+        GoalScope.YEAR -> state.yearKey
         GoalScope.CUSTOM -> CUSTOM_PERIOD_KEY
     }
-
-    val prevPeriodKey: String? = when (selectedScope) {
+    val prevPeriodKey: String? = when (state.selectedScope) {
         GoalScope.DAY -> referenceDate.plusDays(-1).toIsoString()
-        GoalScope.WEEK -> DateGridHelper.shiftWeekKey(weekKey, -1)
-        GoalScope.MONTH -> monthKey.plusMonths(-1).toIsoString()
-        GoalScope.QUARTER -> DateGridHelper.shiftQuarterKey(quarterKey, -1)
-        GoalScope.YEAR -> DateGridHelper.shiftYearKey(yearKey, -1)
+        GoalScope.WEEK -> DateGridHelper.shiftWeekKey(state.weekKey, -1)
+        GoalScope.MONTH -> state.monthKey.plusMonths(-1).toIsoString()
+        GoalScope.QUARTER -> DateGridHelper.shiftQuarterKey(state.quarterKey, -1)
+        GoalScope.YEAR -> DateGridHelper.shiftYearKey(state.yearKey, -1)
         GoalScope.CUSTOM -> null
     }
 
-    val rawScopeGoals = remember(allGoals, selectedScope, activePeriodKey) {
-        if (selectedScope == GoalScope.CUSTOM) {
+    val rawScopeGoals = remember(allGoals, state.selectedScope, activePeriodKey) {
+        if (state.selectedScope == GoalScope.CUSTOM) {
             allGoals.filter { it.scope == GoalScope.CUSTOM.name }
         } else {
-            allGoals.filter { it.scope == selectedScope.name && it.periodKey == activePeriodKey }
+            allGoals.filter { it.scope == state.selectedScope.name && it.periodKey == activePeriodKey }
         }
     }
 
@@ -173,54 +196,191 @@ fun FlexibleGoalsHub(
             .distinct()
     }
 
-    val visibleGoals = remember(rawScopeGoals, selectedScope, selectedCustomCategory) {
-        if (selectedScope == GoalScope.CUSTOM && selectedCustomCategory != null) {
-            rawScopeGoals.filter { it.category == selectedCustomCategory }
+    val visibleGoals = remember(rawScopeGoals, state.selectedScope, state.selectedCustomCategory) {
+        if (state.selectedScope == GoalScope.CUSTOM && state.selectedCustomCategory != null) {
+            rawScopeGoals.filter { it.category == state.selectedCustomCategory }
         } else {
             rawScopeGoals
         }
     }
 
-    val prevUnfinishedCount = remember(allGoals, selectedScope, prevPeriodKey) {
-        if (prevPeriodKey == null) 0
-        else allGoals.count { it.scope == selectedScope.name && it.periodKey == prevPeriodKey && !it.done }
+    val scopeGoalStats = remember(allGoals, referenceDate, state.weekKey, state.monthKey, state.quarterKey, state.yearKey) {
+        val dayIso = referenceDate.toIsoString()
+        val monthIso = state.monthKey.toIsoString()
+        GoalScopesOrder.associateWith { scope ->
+            val pKey = when (scope) {
+                GoalScope.DAY -> dayIso
+                GoalScope.WEEK -> state.weekKey
+                GoalScope.MONTH -> monthIso
+                GoalScope.QUARTER -> state.quarterKey
+                GoalScope.YEAR -> state.yearKey
+                GoalScope.CUSTOM -> CUSTOM_PERIOD_KEY
+            }
+            var total = 0
+            var done = 0
+            for (g in allGoals) {
+                val matches = if (scope == GoalScope.CUSTOM) {
+                    g.scope == GoalScope.CUSTOM.name
+                } else {
+                    g.scope == scope.name && g.periodKey == pKey
+                }
+                if (matches) {
+                    total++
+                    if (g.done) done++
+                }
+            }
+            total to done
+        }
     }
 
-    val availableParentGoals = remember(allGoals, selectedScope, referenceDate, weekKey, monthKey, quarterKey, yearKey) {
-        parentGoalsForScope(
-            scope = selectedScope,
-            allGoals = allGoals,
-            weekKey = weekKey,
-            monthIso = monthKey.toIsoString(),
-            quarterKey = quarterKey,
-            yearKey = yearKey
+    val childrenByParentId = remember(allGoals) {
+        allGoals.filter { it.parentGoalId != null }.groupBy { it.parentGoalId }
+    }
+    val goalsById = remember(allGoals) {
+        allGoals.associateBy { it.id }
+    }
+
+    var done = 0
+    for (g in visibleGoals) {
+        if (g.done) done++
+    }
+    val total = visibleGoals.size
+
+    state.activePeriodKey = activePeriodKey
+    state.prevPeriodKey = prevPeriodKey
+    state.customCategories = customCategories
+    state.visibleGoals = visibleGoals
+    state.scopeGoalStats = scopeGoalStats
+    state.childrenByParentId = childrenByParentId
+    state.goalsById = goalsById
+    state.doneCount = done
+    state.totalCount = total
+    state.progress = if (total > 0) done.toFloat() / total.toFloat() else 0f
+
+    return state
+}
+
+/**
+ * Emits the Multi-Horizon Goals Hub as independent, flat, virtualized LazyColumn items
+ * so offscreen goal rows are never composed or measured while scrolling the Home screen.
+ */
+fun LazyListScope.flexibleGoalsHubItems(
+    state: FlexibleGoalsHubState,
+    referenceDate: DateKey,
+    onToggleGoal: (GoalEntity) -> Unit,
+    onAddGoal: (scope: GoalScope, periodKey: String, text: String, parentGoalId: Long?, category: String?, targetDate: String?) -> Unit,
+    onOpenWeek: (String) -> Unit
+) {
+    item(key = "goals_hub_header", contentType = "goals_hub_header") {
+        FlexibleGoalsHubHeader(
+            state = state,
+            referenceDate = referenceDate,
+            onOpenWeek = onOpenWeek
         )
     }
 
-    val doneCount = visibleGoals.count { it.done }
-    val totalCount = visibleGoals.size
-    val progress = if (totalCount > 0) doneCount.toFloat() / totalCount.toFloat() else 0f
+    if (state.visibleGoals.isEmpty()) {
+        item(key = "goals_hub_empty", contentType = "goals_hub_empty") {
+            val strings = LocalAppStrings.current
+            Surface(
+                shape = GoalsRowShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 0.dp,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 5.dp)
+            ) {
+                Text(
+                    text = strings.goalsEmptyHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                )
+            }
+        }
+    } else {
+        itemsIndexed(
+            items = state.visibleGoals,
+            key = { _, goal -> "goal_row_${goal.id}" },
+            contentType = { _, _ -> "goal_row" }
+        ) { _, goal ->
+            val haptic = LocalHapticFeedback.current
+            val children = state.childrenByParentId[goal.id].orEmpty()
+            var childrenDone = 0
+            for (c in children) {
+                if (c.done) childrenDone++
+            }
+            val parentLabel = goal.parentGoalId?.let { pid -> state.goalsById[pid]?.text }
+
+            Surface(
+                shape = GoalsRowShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 0.dp,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 5.dp)
+            ) {
+                FlexibleGoalRow(
+                    goal = goal,
+                    today = state.today,
+                    childrenDone = childrenDone,
+                    childrenTotal = children.size,
+                    parentLabel = parentLabel,
+                    onToggle = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleGoal(goal)
+                    },
+                    onOpenMenu = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        state.menuGoal = goal
+                    }
+                )
+            }
+        }
+    }
+
+    item(key = "goals_hub_quick_add", contentType = "goals_hub_quick_add") {
+        FlexibleGoalsQuickAddRow(
+            state = state,
+            onAddGoal = onAddGoal
+        )
+    }
+}
+
+@Composable
+private fun FlexibleGoalsHubHeader(
+    state: FlexibleGoalsHubState,
+    referenceDate: DateKey,
+    onOpenWeek: (String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
 
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
+            .padding(bottom = 6.dp)
             .testTag("flexible_goals_hub"),
-        shape = RoundedCornerShape(22.dp),
+        shape = GoalsHeaderShape,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.52f)
         )
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
         ) {
             // --- Calm Breathable Header ---
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -231,7 +391,7 @@ fun FlexibleGoalsHub(
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GoalsIconShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -254,12 +414,12 @@ fun FlexibleGoalsHub(
                         )
                         Text(
                             text = formatPeriodLabel(
-                                scope = selectedScope,
+                                scope = state.selectedScope,
                                 referenceDate = referenceDate,
-                                weekKey = weekKey,
-                                monthKey = monthKey,
-                                quarterKey = quarterKey,
-                                yearKey = yearKey,
+                                weekKey = state.weekKey,
+                                monthKey = state.monthKey,
+                                quarterKey = state.quarterKey,
+                                yearKey = state.yearKey,
                                 strings = strings
                             ),
                             style = MaterialTheme.typography.labelSmall,
@@ -273,9 +433,9 @@ fun FlexibleGoalsHub(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 FilledTonalButton(
-                    onClick = { showCreateSheet = true },
+                    onClick = { state.showCreateSheet = true },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = GoalsBtnShape,
                     modifier = Modifier
                         .height(32.dp)
                         .testTag("goals_hub_add_detailed_btn")
@@ -292,36 +452,6 @@ fun FlexibleGoalsHub(
                 }
             }
 
-            // Precompute 6-horizon counts once per goals/period change instead of 12 list scans per frame
-            val scopeGoalStats = remember(allGoals, referenceDate, weekKey, monthKey, quarterKey, yearKey) {
-                val dayIso = referenceDate.toIsoString()
-                val monthIso = monthKey.toIsoString()
-                scopes.associateWith { scope ->
-                    val pKey = when (scope) {
-                        GoalScope.DAY -> dayIso
-                        GoalScope.WEEK -> weekKey
-                        GoalScope.MONTH -> monthIso
-                        GoalScope.QUARTER -> quarterKey
-                        GoalScope.YEAR -> yearKey
-                        GoalScope.CUSTOM -> CUSTOM_PERIOD_KEY
-                    }
-                    var total = 0
-                    var done = 0
-                    for (g in allGoals) {
-                        val matches = if (scope == GoalScope.CUSTOM) {
-                            g.scope == GoalScope.CUSTOM.name
-                        } else {
-                            g.scope == scope.name && g.periodKey == pKey
-                        }
-                        if (matches) {
-                            total++
-                            if (g.done) done++
-                        }
-                    }
-                    total to done
-                }
-            }
-
             // --- Horizontal 6-Horizon Switcher Pills ---
             Row(
                 modifier = Modifier
@@ -331,12 +461,12 @@ fun FlexibleGoalsHub(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                scopes.forEach { scope ->
-                    val selected = scope == selectedScope
-                    val (scopeCount, scopeDone) = scopeGoalStats[scope] ?: (0 to 0)
+                GoalScopesOrder.forEach { scope ->
+                    val selected = scope == state.selectedScope
+                    val (scopeCount, scopeDone) = state.scopeGoalStats[scope] ?: (0 to 0)
 
                     Surface(
-                        shape = RoundedCornerShape(11.dp),
+                        shape = GoalsPillShape,
                         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                         border = BorderStroke(
@@ -344,13 +474,11 @@ fun FlexibleGoalsHub(
                             color = if (selected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
                         ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(11.dp))
-                            .clickable {
-                                selectedScope = scope
-                                selectedCustomCategory = null
-                            }
-                            .testTag("goal_scope_tab_${scope.name.lowercase()}")
+                        onClick = {
+                            state.selectedScope = scope
+                            state.selectedCustomCategory = null
+                        },
+                        modifier = Modifier.testTag("goal_scope_tab_${scope.name.lowercase()}")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -398,37 +526,36 @@ fun FlexibleGoalsHub(
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (totalCount > 0 && doneCount == totalCount) adatyColors.emeraldSoft
+                        shape = GoalsCapsuleShape,
+                        color = if (state.totalCount > 0 && state.doneCount == state.totalCount) adatyColors.emeraldSoft
                         else MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "$doneCount/$totalCount",
+                            text = "${state.doneCount}/${state.totalCount}",
                             fontFamily = DisplayFontFamily,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (totalCount > 0 && doneCount == totalCount) adatyColors.emeraldAccent
+                            color = if (state.totalCount > 0 && state.doneCount == state.totalCount) adatyColors.emeraldAccent
                             else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                     LinearProgressIndicator(
-                        progress = { progress },
+                        progress = { state.progress },
                         modifier = Modifier
                             .weight(1f)
                             .height(5.dp)
-                            .clip(RoundedCornerShape(999.dp)),
+                            .clip(GoalsCapsuleShape),
                         color = adatyColors.emeraldAccent,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }
 
-                // Period navigation arrows for Week / Month / Quarter / Year
-                if (selectedScope in listOf(GoalScope.WEEK, GoalScope.MONTH, GoalScope.QUARTER, GoalScope.YEAR)) {
+                if (state.selectedScope != GoalScope.DAY && state.selectedScope != GoalScope.CUSTOM) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (selectedScope == GoalScope.WEEK) {
+                        if (state.selectedScope == GoalScope.WEEK) {
                             TextButton(
-                                onClick = { onOpenWeek(weekKey) },
+                                onClick = { onOpenWeek(state.weekKey) },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                 modifier = Modifier.height(32.dp)
                             ) {
@@ -441,11 +568,11 @@ fun FlexibleGoalsHub(
                         }
                         IconButton(
                             onClick = {
-                                when (selectedScope) {
-                                    GoalScope.WEEK -> weekKey = DateGridHelper.shiftWeekKey(weekKey, -1)
-                                    GoalScope.MONTH -> monthKey = monthKey.plusMonths(-1)
-                                    GoalScope.QUARTER -> quarterKey = DateGridHelper.shiftQuarterKey(quarterKey, -1)
-                                    GoalScope.YEAR -> yearKey = DateGridHelper.shiftYearKey(yearKey, -1)
+                                when (state.selectedScope) {
+                                    GoalScope.WEEK -> state.weekKey = DateGridHelper.shiftWeekKey(state.weekKey, -1)
+                                    GoalScope.MONTH -> state.monthKey = state.monthKey.plusMonths(-1)
+                                    GoalScope.QUARTER -> state.quarterKey = DateGridHelper.shiftQuarterKey(state.quarterKey, -1)
+                                    GoalScope.YEAR -> state.yearKey = DateGridHelper.shiftYearKey(state.yearKey, -1)
                                     else -> Unit
                                 }
                             },
@@ -459,11 +586,11 @@ fun FlexibleGoalsHub(
                         }
                         IconButton(
                             onClick = {
-                                when (selectedScope) {
-                                    GoalScope.WEEK -> weekKey = DateGridHelper.shiftWeekKey(weekKey, 1)
-                                    GoalScope.MONTH -> monthKey = monthKey.plusMonths(1)
-                                    GoalScope.QUARTER -> quarterKey = DateGridHelper.shiftQuarterKey(quarterKey, 1)
-                                    GoalScope.YEAR -> yearKey = DateGridHelper.shiftYearKey(yearKey, 1)
+                                when (state.selectedScope) {
+                                    GoalScope.WEEK -> state.weekKey = DateGridHelper.shiftWeekKey(state.weekKey, 1)
+                                    GoalScope.MONTH -> state.monthKey = state.monthKey.plusMonths(1)
+                                    GoalScope.QUARTER -> state.quarterKey = DateGridHelper.shiftQuarterKey(state.quarterKey, 1)
+                                    GoalScope.YEAR -> state.yearKey = DateGridHelper.shiftYearKey(state.yearKey, 1)
                                     else -> Unit
                                 }
                             },
@@ -479,8 +606,7 @@ fun FlexibleGoalsHub(
                 }
             }
 
-            // Custom category filter chips when CUSTOM scope has categories
-            if (selectedScope == GoalScope.CUSTOM && customCategories.isNotEmpty()) {
+            if (state.selectedScope == GoalScope.CUSTOM && state.customCategories.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -489,13 +615,12 @@ fun FlexibleGoalsHub(
                         .padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val allSelected = selectedCustomCategory == null
+                    val allSelected = state.selectedCustomCategory == null
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (allSelected) adatyColors.emeraldSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { selectedCustomCategory = null }
+                        shape = GoalsCapsuleShape,
+                        color = if (allSelected) adatyColors.emeraldSoft
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        onClick = { state.selectedCustomCategory = null }
                     ) {
                         Text(
                             text = strings.exportScopeAll,
@@ -505,14 +630,13 @@ fun FlexibleGoalsHub(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
-                    customCategories.forEach { cat ->
-                        val catSel = selectedCustomCategory == cat
+                    state.customCategories.forEach { cat ->
+                        val catSel = state.selectedCustomCategory == cat
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (catSel) adatyColors.emeraldSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { selectedCustomCategory = if (catSel) null else cat }
+                            shape = GoalsCapsuleShape,
+                            color = if (catSel) adatyColors.emeraldSoft
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            onClick = { state.selectedCustomCategory = if (catSel) null else cat }
                         ) {
                             Text(
                                 text = cat,
@@ -525,143 +649,129 @@ fun FlexibleGoalsHub(
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+@Composable
+private fun FlexibleGoalsQuickAddRow(
+    state: FlexibleGoalsHubState,
+    onAddGoal: (scope: GoalScope, periodKey: String, text: String, parentGoalId: Long?, category: String?, targetDate: String?) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
 
-            // Goals List (SwipeToDismissBox removed to prevent vertical scroll hijacking on mobile!)
-            if (visibleGoals.isEmpty()) {
-                Text(
-                    text = strings.goalsEmptyHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                )
-            } else {
-                val childrenByParentId = remember(allGoals) {
-                    allGoals.filter { it.parentGoalId != null }.groupBy { it.parentGoalId }
-                }
-                val goalsById = remember(allGoals) {
-                    allGoals.associateBy { it.id }
-                }
-                visibleGoals.forEachIndexed { index, goal ->
-                    androidx.compose.runtime.key(goal.id) {
-                        val children = childrenByParentId[goal.id].orEmpty()
-                        val parentGoal = goal.parentGoalId?.let { pid -> goalsById[pid] }
-
-                        FlexibleGoalRow(
-                            goal = goal,
-                            today = today,
-                            childrenDone = children.count { it.done },
-                            childrenTotal = children.size,
-                            parentLabel = parentGoal?.text,
-                            onToggle = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleGoal(goal)
-                            },
-                            onOpenMenu = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuGoal = goal
-                            }
-                        )
-
-                        if (index < visibleGoals.lastIndex) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-
-            // Fast One-Line Quick Add
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (quickInput.isEmpty()) {
-                        Text(
-                            text = strings.addGoalPlaceholder,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    BasicTextField(
-                        value = quickInput,
-                        onValueChange = { quickInput = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                if (quickInput.isNotBlank()) {
-                                    onAddGoal(
-                                        selectedScope,
-                                        activePeriodKey,
-                                        quickInput.trim(),
-                                        null,
-                                        selectedCustomCategory,
-                                        null
-                                    )
-                                    quickInput = ""
-                                }
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("goals_hub_quick_input")
+    Surface(
+        shape = GoalsRowShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 0.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 1.dp, bottom = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (state.quickInput.isEmpty()) {
+                    Text(
+                        text = strings.addGoalPlaceholder,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (quickInput.isNotBlank()) {
-                    IconButton(
-                        onClick = {
-                            onAddGoal(
-                                selectedScope,
-                                activePeriodKey,
-                                quickInput.trim(),
-                                null,
-                                selectedCustomCategory,
-                                null
-                            )
-                            quickInput = ""
-                        },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("goals_hub_quick_add_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = strings.add,
-                            tint = adatyColors.emeraldAccent,
-                            modifier = Modifier.size(20.dp)
+                BasicTextField(
+                    value = state.quickInput,
+                    onValueChange = { state.quickInput = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (state.quickInput.isNotBlank()) {
+                                onAddGoal(
+                                    state.selectedScope,
+                                    state.activePeriodKey,
+                                    state.quickInput.trim(),
+                                    null,
+                                    state.selectedCustomCategory,
+                                    null
+                                )
+                                state.quickInput = ""
+                            }
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("goals_hub_quick_input")
+                )
+            }
+            if (state.quickInput.isNotBlank()) {
+                IconButton(
+                    onClick = {
+                        onAddGoal(
+                            state.selectedScope,
+                            state.activePeriodKey,
+                            state.quickInput.trim(),
+                            null,
+                            state.selectedCustomCategory,
+                            null
                         )
-                    }
+                        state.quickInput = ""
+                    },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("goals_hub_quick_add_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = strings.add,
+                        tint = adatyColors.emeraldAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
     }
+}
 
-    // Long-press Action Sheet
-    menuGoal?.let { target ->
-        val idx = visibleGoals.indexOfFirst { it.id == target.id }
-        ModalBottomSheet(onDismissRequest = { menuGoal = null }) {
+/**
+ * Deferred modal host for the Goals Hub. Heavy sheets/dialogs and their data lookups
+ * are composed strictly when a modal is opened.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FlexibleGoalsHubModals(
+    state: FlexibleGoalsHubState,
+    referenceDate: DateKey,
+    allGoals: List<GoalEntity>,
+    onAddGoal: (scope: GoalScope, periodKey: String, text: String, parentGoalId: Long?, category: String?, targetDate: String?) -> Unit,
+    onUpdateGoal: (GoalEntity) -> Unit,
+    onDeleteGoal: (GoalEntity) -> Unit,
+    onMoveGoal: (List<GoalEntity>, Int, Int) -> Unit,
+    onLinkGoal: (GoalEntity, Long?) -> Unit,
+    onCarryOver: (GoalScope, String, String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+
+    state.menuGoal?.let { target ->
+        val idx = state.visibleGoals.indexOfFirst { it.id == target.id }
+        ModalBottomSheet(onDismissRequest = { state.menuGoal = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -680,8 +790,8 @@ fun FlexibleGoalsHub(
                     headlineContent = { Text(strings.edit) },
                     leadingContent = { Icon(Icons.Filled.Edit, contentDescription = null) },
                     modifier = Modifier.clickable {
-                        editorGoal = target
-                        menuGoal = null
+                        state.editorGoal = target
+                        state.menuGoal = null
                     }
                 )
                 if (idx > 0) {
@@ -689,18 +799,18 @@ fun FlexibleGoalsHub(
                         headlineContent = { Text(strings.moveUp) },
                         leadingContent = { Icon(Icons.Filled.ArrowUpward, contentDescription = null) },
                         modifier = Modifier.clickable {
-                            onMoveGoal(visibleGoals, idx, idx - 1)
-                            menuGoal = null
+                            onMoveGoal(state.visibleGoals, idx, idx - 1)
+                            state.menuGoal = null
                         }
                     )
                 }
-                if (idx in 0 until visibleGoals.lastIndex) {
+                if (idx in 0 until state.visibleGoals.lastIndex) {
                     ListItem(
                         headlineContent = { Text(strings.moveDown) },
                         leadingContent = { Icon(Icons.Filled.ArrowDownward, contentDescription = null) },
                         modifier = Modifier.clickable {
-                            onMoveGoal(visibleGoals, idx, idx + 1)
-                            menuGoal = null
+                            onMoveGoal(state.visibleGoals, idx, idx + 1)
+                            state.menuGoal = null
                         }
                     )
                 }
@@ -710,7 +820,7 @@ fun FlexibleGoalsHub(
                         leadingContent = { Icon(Icons.Filled.LinkOff, contentDescription = null) },
                         modifier = Modifier.clickable {
                             onLinkGoal(target, null)
-                            menuGoal = null
+                            state.menuGoal = null
                         }
                     )
                 }
@@ -721,76 +831,74 @@ fun FlexibleGoalsHub(
                     },
                     modifier = Modifier.clickable {
                         onDeleteGoal(target)
-                        menuGoal = null
+                        state.menuGoal = null
                     }
                 )
             }
         }
     }
 
-    // Create Detailed Goal Bottom Sheet
-    if (showCreateSheet) {
+    if (state.showCreateSheet) {
         GoalEditorSheet(
             existingGoal = null,
-            initialScope = selectedScope,
+            initialScope = state.selectedScope,
             referenceDate = referenceDate,
-            weekKey = weekKey,
-            monthKey = monthKey,
-            quarterKey = quarterKey,
-            yearKey = yearKey,
+            weekKey = state.weekKey,
+            monthKey = state.monthKey,
+            quarterKey = state.quarterKey,
+            yearKey = state.yearKey,
             allGoals = allGoals,
-            onDismiss = { showCreateSheet = false },
+            onDismiss = { state.showCreateSheet = false },
             onSaveNew = { scope, pKey, text, parentId, category, targetDate ->
                 onAddGoal(scope, pKey, text, parentId, category, targetDate)
-                selectedScope = scope
-                showCreateSheet = false
+                state.selectedScope = scope
+                state.showCreateSheet = false
             },
             onSaveEdit = { }
         )
     }
 
-    // Edit Existing Goal Bottom Sheet
-    editorGoal?.let { target ->
+    state.editorGoal?.let { target ->
         GoalEditorSheet(
             existingGoal = target,
             initialScope = target.goalScopeEnum(),
             referenceDate = referenceDate,
-            weekKey = weekKey,
-            monthKey = monthKey,
-            quarterKey = quarterKey,
-            yearKey = yearKey,
+            weekKey = state.weekKey,
+            monthKey = state.monthKey,
+            quarterKey = state.quarterKey,
+            yearKey = state.yearKey,
             allGoals = allGoals,
-            onDismiss = { editorGoal = null },
+            onDismiss = { state.editorGoal = null },
             onSaveNew = { _, _, _, _, _, _ -> },
             onSaveEdit = { updated ->
                 onUpdateGoal(updated)
-                editorGoal = null
+                state.editorGoal = null
             }
         )
     }
 
-    // Carry-over confirm dialog
-    if (showCarryOverConfirm && prevPeriodKey != null) {
+    val prevKey = state.prevPeriodKey
+    if (state.showCarryOverConfirm && prevKey != null) {
         AlertDialog(
-            onDismissRequest = { showCarryOverConfirm = false },
+            onDismissRequest = { state.showCarryOverConfirm = false },
             title = { Text(strings.carryOverConfirmTitle) },
             text = { Text(strings.carryOverConfirmBody) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onCarryOver(selectedScope, prevPeriodKey, activePeriodKey)
-                        showCarryOverConfirm = false
+                        onCarryOver(state.selectedScope, prevKey, state.activePeriodKey)
+                        state.showCarryOverConfirm = false
                     }
                 ) { Text(strings.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = { showCarryOverConfirm = false }) { Text(strings.cancel) }
+                TextButton(onClick = { state.showCarryOverConfirm = false }) { Text(strings.cancel) }
             }
         )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FlexibleGoalRow(
     goal: GoalEntity,
@@ -822,8 +930,7 @@ private fun FlexibleGoalRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .background(MaterialTheme.colorScheme.surface)
+            .heightIn(min = 48.dp)
             .combinedClickable(
                 onClick = onToggle,
                 onLongClick = onOpenMenu
@@ -835,9 +942,9 @@ private fun FlexibleGoalRow(
         Box(
             modifier = Modifier
                 .size(20.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(GoalsBadgeShape)
                 .background(boxBg)
-                .border(1.5.dp, boxBorder, RoundedCornerShape(6.dp)),
+                .border(1.5.dp, boxBorder, GoalsBadgeShape),
             contentAlignment = Alignment.Center
         ) {
             if (goal.done) {
@@ -854,7 +961,7 @@ private fun FlexibleGoalRow(
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = goal.text,
@@ -868,13 +975,13 @@ private fun FlexibleGoalRow(
             )
 
             if (!goal.category.isNullOrBlank() || deadlineBadge != null || !parentLabel.isNullOrBlank()) {
-                FlowRow(
+                Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!goal.category.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = GoalsBadgeShape,
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                         ) {
                             Row(
@@ -892,7 +999,9 @@ private fun FlexibleGoalRow(
                                     text = goal.category,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -901,7 +1010,7 @@ private fun FlexibleGoalRow(
                     if (deadlineBadge != null) {
                         val (text, isOverdue) = deadlineBadge
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = GoalsBadgeShape,
                             color = if (isOverdue && !goal.done) MaterialTheme.colorScheme.errorContainer
                             else adatyColors.emeraldSoft.copy(alpha = 0.75f)
                         ) {
@@ -922,14 +1031,19 @@ private fun FlexibleGoalRow(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isOverdue && !goal.done) MaterialTheme.colorScheme.onErrorContainer
                                     else adatyColors.emeraldAccent,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
 
                     if (!parentLabel.isNullOrBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Link,
                                 contentDescription = null,
@@ -969,7 +1083,7 @@ private fun FlexibleGoalRow(
 
         IconButton(
             onClick = onOpenMenu,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(36.dp)
         ) {
             Icon(
                 imageVector = Icons.Filled.MoreVert,

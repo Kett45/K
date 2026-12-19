@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,15 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,13 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,9 +53,10 @@ import kotlinx.coroutines.delay
 import java.util.Calendar
 import kotlin.math.roundToInt
 
+private val PillShape = RoundedCornerShape(999.dp)
+
 /**
  * Returns current minute of day (0..1439) updating ONLY while visible on screen and on resume.
- * Single shared timer in the pinned top bar = zero duplicate timers and zero background battery drain.
  */
 @Composable
 fun rememberCurrentMinuteOfDay(): Int {
@@ -155,16 +155,14 @@ private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): Stri
 }
 
 /**
- * Floating Smart-Notification Pill 24-Hour Day Timeline Bar (Dynamic Notification style).
- * Shown on the Home screen and gracefully animates in/out with scroll movements.
- * Tap the time badge to open the Timer/Alarms hub, or tap the pill body to toggle compact/full detail.
+ * Flat, opaque, zero-overlap Top 24-Hour Day Timeline Bar placed cleanly inside Scaffold topBar.
+ * No floating transparency, no double clipping, and no stencil clipPath in Canvas.
  */
 @Composable
 fun PinnedDayTimelineBar(
     settings: AppSettings,
     slots: List<SlotEntity>,
     onOpenClock: () -> Unit = {},
-    isInteractive: () -> Boolean = { true },
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -176,173 +174,118 @@ fun PinnedDayTimelineBar(
     }
     var compactPill by remember { mutableStateOf(false) }
 
-    val pillShape = RoundedCornerShape(if (compactPill) 999.dp else 24.dp)
-    val glassGradient = remember(adatyColors.isDark, adatyColors.heroStart, adatyColors.heroEnd) {
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            colors = if (adatyColors.isDark) {
-                listOf(
-                    Color(0xFF131926).copy(alpha = 0.96f),
-                    Color(0xFF0E1420).copy(alpha = 0.96f)
-                )
-            } else {
-                listOf(
-                    Color(0xFFFFFFFF).copy(alpha = 0.97f),
-                    Color(0xFFF3F8FC).copy(alpha = 0.97f)
-                )
-            }
-        )
-    }
-    val borderBrush = remember(adatyColors.isDark, adatyColors.emeraldAccent) {
-        androidx.compose.ui.graphics.Brush.horizontalGradient(
-            colors = if (adatyColors.isDark) {
-                listOf(
-                    Color(0xFF00F0FF).copy(alpha = 0.85f),
-                    Color(0xFFE040FB).copy(alpha = 0.75f),
-                    Color(0xFF00FF88).copy(alpha = 0.85f)
-                )
-            } else {
-                listOf(
-                    Color(0xFF00B8D4).copy(alpha = 0.85f),
-                    Color(0xFFD500F9).copy(alpha = 0.70f),
-                    Color(0xFF00C853).copy(alpha = 0.85f)
-                )
-            }
-        )
-    }
-
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
+            .background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .clickable { compactPill = !compactPill }
+            .testTag("pinned_day_timeline_bar")
     ) {
-        Surface(
-            shape = pillShape,
-            color = Color.Transparent,
-            shadowElevation = 0.dp,
-            border = BorderStroke(1.dp, borderBrush),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(pillShape)
-                .background(glassGradient)
-                .clickable { if (isInteractive()) compactPill = !compactPill }
-                .testTag("pinned_day_timeline_bar")
+                .padding(horizontal = 16.dp, vertical = if (compactPill) 8.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 6.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = if (compactPill) 8.dp else 10.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 7.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Single glassmorphic smart-notification row: Glowing Live Clock Pill + Date + Remaining + Neon %
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable(onClick = onOpenClock)
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("top_clock_pill"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                            border = BorderStroke(
-                                0.8.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
-                            ),
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { if (isInteractive()) onOpenClock() }
-                                .testTag("top_clock_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                                Text(
-                                    text = formatTimeMinutes(nowMinutes),
-                                    fontFamily = DisplayFontFamily,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "${strings.weekdayShort(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
                         )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
                         Text(
-                            text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = formatTimeMinutes(nowMinutes),
+                            fontFamily = DisplayFontFamily,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             softWrap = false
                         )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = adatyColors.emeraldAccent.copy(alpha = 0.15f),
-                            border = BorderStroke(0.8.dp, adatyColors.emeraldAccent.copy(alpha = 0.45f))
-                        ) {
-                            Text(
-                                text = "${metrics.percentFinished}%",
-                                fontFamily = DisplayFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = adatyColors.emeraldAccent,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
-                            )
-                        }
                     }
+
+                    Text(
+                        text = "${strings.weekdayShort(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                // Luminous 24h neon timeline track (collapses cleanly when user taps pill to compact)
-                if (!compactPill) {
-                    TimelineTrackCanvas(
-                        nowMinutes = nowMinutes,
-                        wakeMinutes = metrics.wakeMinutes,
-                        sleepMinutes = metrics.sleepMinutes,
-                        slots = slots,
-                        showArrow = true,
-                        darkHeaderStyle = adatyColors.isDark,
-                        barHeightDp = 7.5f
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${metrics.percentFinished}%",
+                        fontFamily = DisplayFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = adatyColors.emeraldAccent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(adatyColors.emeraldSoft)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
+
+            if (!compactPill) {
+                TimelineTrackCanvas(
+                    nowMinutes = nowMinutes,
+                    wakeMinutes = metrics.wakeMinutes,
+                    sleepMinutes = metrics.sleepMinutes,
+                    slots = slots,
+                    darkHeaderStyle = adatyColors.isDark,
+                    barHeightDp = 7f
+                )
+            }
         }
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
     }
 }
 
 /**
- * High-performance O(1) 24-hour bar with luminous neon gradient progress, crisp slot markers,
- * and glowing live time cursor.
+ * Lightweight O(1) 24-hour track without clipPath stencil overhead.
+ * Uses pure drawRoundRect / drawRect / drawCircle GPU primitives.
  */
 @Composable
 private fun TimelineTrackCanvas(
@@ -350,14 +293,13 @@ private fun TimelineTrackCanvas(
     wakeMinutes: Int,
     sleepMinutes: Int,
     slots: List<SlotEntity>,
-    showArrow: Boolean,
     darkHeaderStyle: Boolean,
     barHeightDp: Float
 ) {
-    val sleepColor = if (darkHeaderStyle) Color(0xFF060A12) else Color(0xFFD5EDF5)
+    val sleepColor = if (darkHeaderStyle) Color(0xFF0A101B) else Color(0xFFD5EDF5)
     val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF17253B) else Color(0xFFE1F3F9)
     val neonPassedBrush = remember(darkHeaderStyle) {
-        androidx.compose.ui.graphics.Brush.horizontalGradient(
+        Brush.horizontalGradient(
             colors = if (darkHeaderStyle) {
                 listOf(Color(0xFF00F0FF), Color(0xFFE040FB), Color(0xFF00FF88))
             } else {
@@ -367,17 +309,16 @@ private fun TimelineTrackCanvas(
     }
     val arrowColor = if (darkHeaderStyle) Color(0xFF00FF88) else Color(0xFF00B8D4)
     val slotDotColor = if (darkHeaderStyle) Color(0xFFFFFFFF) else Color(0xFF07131F)
-    val outlineColor = if (darkHeaderStyle) Color(0xFF00F0FF).copy(alpha = 0.45f) else Color(0xFF00B8D4).copy(alpha = 0.45f)
+    val outlineColor = if (darkHeaderStyle) Color(0xFF00F0FF).copy(alpha = 0.35f) else Color(0xFF00B8D4).copy(alpha = 0.35f)
 
     val totalHeight = (barHeightDp + 10f).dp
-    val capsulePath = remember { Path() }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(totalHeight)
     ) {
-        val barTop = 6.dp.toPx()
+        val barTop = 5.dp.toPx()
         val barHeight = barHeightDp.dp.toPx()
         val totalWidth = size.width
         val radius = barHeight / 2f
@@ -385,102 +326,89 @@ private fun TimelineTrackCanvas(
 
         fun xOf(minute: Int): Float = (minute.coerceIn(0, 1440) / 1440f) * totalWidth
 
-        capsulePath.rewind()
-        capsulePath.addRoundRect(
-            RoundRect(
-                rect = Rect(0f, barTop, totalWidth, barTop + barHeight),
-                cornerRadius = corner
-            )
+        // 1. Base remaining waking track
+        drawRoundRect(
+            color = awakeRemainingColor,
+            topLeft = Offset(0f, barTop),
+            size = Size(totalWidth, barHeight),
+            cornerRadius = corner
         )
 
-        clipPath(capsulePath) {
-            // 1. Base remaining waking track
-            drawRect(
-                color = awakeRemainingColor,
+        // 2. Passed portion up to nowMinutes
+        val nowX = xOf(nowMinutes)
+        if (nowX > 0f) {
+            drawRoundRect(
+                brush = neonPassedBrush,
                 topLeft = Offset(0f, barTop),
-                size = Size(totalWidth, barHeight)
+                size = Size(nowX, barHeight),
+                cornerRadius = corner
             )
+        }
 
-            // 2. Passed portion up to nowMinutes with luminous neon gradient
-            val nowX = xOf(nowMinutes)
-            if (nowX > 0f) {
-                drawRect(
-                    brush = neonPassedBrush,
+        // 3. Sleep intervals (drawn directly with matching corners when at edges)
+        if (sleepMinutes > wakeMinutes) {
+            val wakeX = xOf(wakeMinutes)
+            val sleepX = xOf(sleepMinutes)
+            if (wakeX > 0f) {
+                drawRoundRect(
+                    color = sleepColor,
                     topLeft = Offset(0f, barTop),
-                    size = Size(nowX, barHeight)
+                    size = Size(wakeX, barHeight),
+                    cornerRadius = corner
                 )
             }
-
-            // 3. Sleep intervals (deep obsidian contrast)
-            if (sleepMinutes > wakeMinutes) {
-                val wakeX = xOf(wakeMinutes)
-                val sleepX = xOf(sleepMinutes)
-                if (wakeX > 0f) {
-                    drawRect(
-                        color = sleepColor,
-                        topLeft = Offset(0f, barTop),
-                        size = Size(wakeX, barHeight)
-                    )
-                }
-                if (sleepX < totalWidth) {
-                    drawRect(
-                        color = sleepColor,
-                        topLeft = Offset(sleepX, barTop),
-                        size = Size(totalWidth - sleepX, barHeight)
-                    )
-                }
-            } else if (sleepMinutes < wakeMinutes) {
-                val sleepX = xOf(sleepMinutes)
-                val wakeX = xOf(wakeMinutes)
-                if (wakeX > sleepX) {
-                    drawRect(
-                        color = sleepColor,
-                        topLeft = Offset(sleepX, barTop),
-                        size = Size(wakeX - sleepX, barHeight)
-                    )
-                }
+            if (sleepX < totalWidth) {
+                drawRoundRect(
+                    color = sleepColor,
+                    topLeft = Offset(sleepX, barTop),
+                    size = Size(totalWidth - sleepX, barHeight),
+                    cornerRadius = corner
+                )
+            }
+        } else if (sleepMinutes < wakeMinutes) {
+            val sleepX = xOf(sleepMinutes)
+            val wakeX = xOf(wakeMinutes)
+            if (wakeX > sleepX) {
+                drawRect(
+                    color = sleepColor,
+                    topLeft = Offset(sleepX, barTop),
+                    size = Size(wakeX - sleepX, barHeight)
+                )
             }
         }
 
-        // Crisp subtle border around capsule
+        // Subtle outer stroke
         drawRoundRect(
             color = outlineColor,
             topLeft = Offset(0f, barTop),
             size = Size(totalWidth, barHeight),
             cornerRadius = corner,
-            style = Stroke(width = 1.dp.toPx())
+            style = Stroke(width = 0.8.dp.toPx())
         )
 
-        // Slot marker dots on the timeline
-        val dotRadius = (barHeight * 0.25f).coerceIn(2.dp.toPx(), 3.dp.toPx())
+        // Slot marker dots
+        val dotRadius = (barHeight * 0.25f).coerceIn(2.dp.toPx(), 2.8.dp.toPx())
         slots.forEach { slot ->
             val x = xOf(slot.timeMinutes).coerceIn(radius, (totalWidth - radius).coerceAtLeast(radius))
             drawCircle(
-                color = slotDotColor.copy(alpha = 0.85f),
+                color = slotDotColor.copy(alpha = 0.82f),
                 radius = dotRadius,
                 center = Offset(x, barTop + barHeight / 2f)
             )
         }
 
-        // Luminous current-time indicator needle & halo dot
-        if (showArrow) {
-            val arrowX = xOf(nowMinutes).coerceIn(4.dp.toPx(), (totalWidth - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
-            drawCircle(
-                color = arrowColor.copy(alpha = 0.28f),
-                radius = 5.5.dp.toPx(),
-                center = Offset(arrowX, barTop + barHeight / 2f)
-            )
-            drawLine(
-                color = arrowColor,
-                start = Offset(arrowX, barTop - 2.dp.toPx()),
-                end = Offset(arrowX, barTop + barHeight + 2.dp.toPx()),
-                strokeWidth = 2.2.dp.toPx()
-            )
-            drawCircle(
-                color = Color.White,
-                radius = 2.2.dp.toPx(),
-                center = Offset(arrowX, barTop + barHeight / 2f)
-            )
-        }
+        // Current-time indicator needle
+        val arrowX = xOf(nowMinutes).coerceIn(4.dp.toPx(), (totalWidth - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
+        drawLine(
+            color = arrowColor,
+            start = Offset(arrowX, barTop - 2.dp.toPx()),
+            end = Offset(arrowX, barTop + barHeight + 2.dp.toPx()),
+            strokeWidth = 2.dp.toPx()
+        )
+        drawCircle(
+            color = Color.White,
+            radius = 2.2.dp.toPx(),
+            center = Offset(arrowX, barTop + barHeight / 2f)
+        )
     }
 }

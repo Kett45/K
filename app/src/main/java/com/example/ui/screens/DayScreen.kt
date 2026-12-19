@@ -15,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,7 +54,6 @@ import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,23 +62,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,7 +85,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -99,6 +96,7 @@ import com.example.data.GoalScope
 import com.example.data.HabitEntity
 import com.example.data.HabitType
 import com.example.data.ReminderEntity
+import com.example.data.SlotEntity
 import com.example.data.VoiceNoteEntity
 import com.example.localization.LocalAppStrings
 import com.example.streak.FlameStatus
@@ -111,11 +109,13 @@ import com.example.ui.components.ConfettiCelebrationOverlay
 import com.example.ui.components.DayCoreSkeletonContent
 import com.example.ui.components.DaySecondarySkeletonCard
 import com.example.ui.components.DayVoiceNotesSection
-import com.example.ui.components.FlexibleGoalsHub
+import com.example.ui.components.FlexibleGoalsHubModals
 import com.example.ui.components.MascotCompanionCard
 import com.example.ui.components.NumberHabitDialog
+import com.example.ui.components.flexibleGoalsHubItems
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
+import com.example.ui.components.rememberFlexibleGoalsHubState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
@@ -123,12 +123,38 @@ import com.example.util.formatNumberClean
 import com.example.util.formatTimeMinutes
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+// Shared constant shapes to avoid per-item RoundedCornerShape allocations during scroll
+private val Shape22 = RoundedCornerShape(22.dp)
+private val Shape20 = RoundedCornerShape(20.dp)
+private val Shape14 = RoundedCornerShape(14.dp)
+private val Shape13 = RoundedCornerShape(13.dp)
+private val Shape12 = RoundedCornerShape(12.dp)
+private val Shape11 = RoundedCornerShape(11.dp)
+private val Shape10 = RoundedCornerShape(10.dp)
+private val Shape8 = RoundedCornerShape(8.dp)
+private val ShapePill = RoundedCornerShape(999.dp)
+
+@Immutable
+private data class HabitRowModel(
+    val habit: HabitEntity,
+    val entry: DayEntryEntity?,
+    val completed: Boolean
+)
+
+@Immutable
+private data class SlotRenderModel(
+    val slot: SlotEntity,
+    val rows: List<HabitRowModel>,
+    val completedCount: Int
+)
 
 /**
  * Mobile-First Executive Home Dashboard (Default Start Screen):
- * Virtualized LazyColumn for buttery 60/120fps scrolling, precomputed background streaks,
- * compact Hero Card, Today's Habits by Time Slots, Flexible Multi-Horizon Goals Hub,
- * Day Note, and Voice Notes. (The 24h Day Timeline is permanently pinned at the top of the app.)
+ * Flat, single-layer virtualized LazyColumn with zero chrome overlap,
+ * precomputed completion/streak models, virtualized Multi-Horizon Goals Hub,
+ * debounced Day Note, lazy-mounted Photo launchers with LazyRow gallery, and Voice Notes.
  */
 @Composable
 fun DayScreen(
@@ -160,19 +186,15 @@ fun DayScreen(
     onDeletePhoto: (DayPhotoEntity) -> Unit = {}
 ) {
     if (!uiState.isCoreLoaded) {
-        DayCoreSkeletonContent(
-            modifier = Modifier.padding(
-                top = if (uiState.settings.visibility.showTopTimelineBar) 68.dp else 0.dp
-            )
-        )
+        DayCoreSkeletonContent()
         return
     }
 
-    val context = LocalContext.current
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
+    val listState = rememberLazyListState()
 
     val dateKey = uiState.selectedDate
     val dateIso = dateKey.toIsoString()
@@ -188,21 +210,75 @@ fun DayScreen(
         uiState.habits.filter { it.appliesToDate(dateIso) }
     }
 
-    val habitsBySlot = remember(uiState.slots, applicableHabits) {
-        uiState.slots.associate { slot ->
-            slot.id to applicableHabits
-                .filter { it.slotId == slot.id }
+    val slotRenderModels = remember(uiState.slots, applicableHabits, entriesForDay) {
+        val grouped = applicableHabits.groupBy { it.slotId }
+        uiState.slots.map { slot ->
+            val sorted = grouped[slot.id].orEmpty()
                 .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+            var doneCount = 0
+            val rows = sorted.map { habit ->
+                val entry = entriesForDay[habit.id]
+                val completed = AdatyRepository.isEntryCompleted(habit, entry)
+                if (completed) doneCount++
+                HabitRowModel(habit = habit, entry = entry, completed = completed)
+            }
+            SlotRenderModel(slot = slot, rows = rows, completedCount = doneCount)
         }
     }
 
+    // Debounced Day Note saving: avoids synchronous Room writes on every keystroke while
+    // flushing any unsaved draft on date change or screen disposal.
     val storedNote = uiState.dayNote
     var noteDraft by remember(dateIso) { mutableStateOf(storedNote) }
+    var lastSyncedNote by remember(dateIso) { mutableStateOf(storedNote) }
+    val latestNoteDraft by rememberUpdatedState(noteDraft)
+    val latestLastSynced by rememberUpdatedState(lastSyncedNote)
+    val latestOnSaveNote by rememberUpdatedState(onSaveNote)
+
     LaunchedEffect(storedNote, dateIso) {
-        if (noteDraft != storedNote) noteDraft = storedNote
+        if (storedNote != lastSyncedNote && noteDraft == lastSyncedNote) {
+            noteDraft = storedNote
+            lastSyncedNote = storedNote
+        } else if (storedNote == noteDraft) {
+            lastSyncedNote = storedNote
+        }
+    }
+    LaunchedEffect(noteDraft, dateIso) {
+        if (noteDraft != lastSyncedNote) {
+            delay(400L)
+            latestOnSaveNote(dateIso, noteDraft)
+            lastSyncedNote = noteDraft
+        }
+    }
+    DisposableEffect(dateIso) {
+        onDispose {
+            if (latestNoteDraft != latestLastSynced) {
+                latestOnSaveNote(dateIso, latestNoteDraft)
+            }
+        }
     }
 
     var numberDialogHabit by remember { mutableStateOf<HabitEntity?>(null) }
+    var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
+
+    // Stable shared row callbacks (avoids per-row closure allocations during scroll)
+    val currentDateIso by rememberUpdatedState(dateIso)
+    val currentOnToggleCheck by rememberUpdatedState(onToggleCheckHabit)
+    val currentOnEditHabit by rememberUpdatedState(onEditHabit)
+    val onTapHabit = remember(view, haptic) {
+        { habit: HabitEntity ->
+            view.playSoundEffect(SoundEffectConstants.CLICK)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (habit.habitTypeEnum() == HabitType.CHECK) {
+                currentOnToggleCheck(currentDateIso, habit)
+            } else {
+                numberDialogHabit = habit
+            }
+        }
+    }
+    val onLongPressHabit = remember {
+        { habit: HabitEntity -> currentOnEditHabit(habit) }
+    }
 
     // Precomputed off the UI thread by AdatyViewModel!
     val streakInfos = uiState.selectedDayStreaks
@@ -210,15 +286,10 @@ fun DayScreen(
     val freezeBudget = uiState.selectedDayFreezeBudget
     val vis = uiState.settings.visibility
 
-    val slotRenderModels = remember(uiState.slots, habitsBySlot, entriesForDay) {
-        uiState.slots.map { slot ->
-            val slotHabits = habitsBySlot[slot.id].orEmpty()
-            val completedInSlot = slotHabits.count { h ->
-                AdatyRepository.isEntryCompleted(h, entriesForDay[h.id])
-            }
-            Triple(slot, slotHabits, completedInSlot)
-        }
-    }
+    val goalsHubState = rememberFlexibleGoalsHubState(
+        referenceDate = dateKey,
+        allGoals = uiState.goals
+    )
 
     val mascotState = remember(
         uiState.isSecondaryLoaded,
@@ -254,7 +325,7 @@ fun DayScreen(
     }
 
     // Trigger confetti on Perfect Day (100%) or Milestone reached (after Stage 2 baseline loads)
-    var confettiTrigger by remember { mutableStateOf(0) }
+    var confettiTrigger by remember { mutableIntStateOf(0) }
     var confettiBaselineReady by remember(dateIso) { mutableStateOf(false) }
     var lastCelebratedScore by remember(dateIso) { mutableStateOf(summary.score) }
     var lastCelebratedMilestone by remember(dateIso) {
@@ -284,67 +355,23 @@ fun DayScreen(
         )
     }
 
-    val dayVoiceNotes = uiState.dayVoiceNotes
-    val dayPhotos = uiState.dayPhotos
-
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-    var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
-
-    val takePictureLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success ->
-        val capturedFile = pendingCameraFile
-        if (success && capturedFile != null && capturedFile.exists()) {
-            onAddCameraPhoto(dateIso, capturedFile)
-        }
-        pendingCameraFile = null
-    }
-
-    val launchCameraCapture = {
-        runCatching {
-            val file = onCreateCameraPhotoFile(dateIso)
-            pendingCameraFile = file
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
-            takePictureLauncher.launch(uri)
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            launchCameraCapture()
-        }
-    }
-
-    val pickGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            onAddGalleryPhoto(dateIso, uri)
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = if (vis.showTopTimelineBar) 82.dp else 14.dp,
-                bottom = 92.dp
+                top = 12.dp,
+                bottom = 20.dp
             )
         ) {
-            // --- Luxury Obsidian & Neon Glass Hero Summary Card ---
+            // --- Single-Layer Flat Hero Summary Card ---
             if (vis.showDayHeroCard) {
-                item(key = "home_hero_card") {
+                item(key = "home_hero_card", contentType = "home_hero_card") {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color.Transparent,
+                        shape = Shape22,
+                        color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 0.dp,
                         border = BorderStroke(
                             width = 1.dp,
@@ -353,17 +380,15 @@ fun DayScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 12.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(heroGradient)
                             .testTag("home_hero_card")
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .drawBehind { drawRect(brush = heroGradient) }
                                 .padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // Top Row: Date Switcher + Calm Pill Actions
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -430,7 +455,7 @@ fun DayScreen(
                                 ) {
                                     if (dateKey != today) {
                                         Surface(
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = Shape12,
                                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                                             onClick = onJumpToday,
                                             modifier = Modifier.testTag("day_today_button")
@@ -458,7 +483,7 @@ fun DayScreen(
                                         }
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = Shape12,
                                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                                         onClick = onOpenStats,
                                         modifier = Modifier.testTag("home_open_stats_btn")
@@ -487,7 +512,6 @@ fun DayScreen(
                                 }
                             }
 
-                            // Calm Score Ring + Metrics Row
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -518,7 +542,7 @@ fun DayScreen(
                                         ) {
                                             if (topActiveStreak > 0) {
                                                 Surface(
-                                                    shape = RoundedCornerShape(999.dp),
+                                                    shape = ShapePill,
                                                     color = adatyColors.mixedDayBg
                                                 ) {
                                                     Row(
@@ -544,7 +568,7 @@ fun DayScreen(
                                                 }
                                             }
                                             Surface(
-                                                shape = RoundedCornerShape(999.dp),
+                                                shape = ShapePill,
                                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
                                             ) {
                                                 Row(
@@ -577,22 +601,15 @@ fun DayScreen(
                     }
                 }
             } else {
-                // Sleek Glassmorphic Single-Row Date + Neon Completion + Clock + Stats Header Card
-                item(key = "day_compact_date_bar") {
-                    val headerBorderBrush = remember(adatyColors.emeraldAccent) {
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFF38BDF8).copy(alpha = 0.45f),
-                                Color(0xFF28344E).copy(alpha = 0.70f),
-                                adatyColors.emeraldAccent.copy(alpha = 0.45f)
-                            )
-                        )
-                    }
+                item(key = "day_compact_date_bar", contentType = "day_compact_date_bar") {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = Shape20,
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 0.dp,
-                        border = BorderStroke(1.dp, headerBorderBrush),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 12.dp)
@@ -646,7 +663,7 @@ fun DayScreen(
                                 }
                                 if (summary.totalHabits > 0) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = Shape10,
                                         color = adatyColors.emeraldSoft,
                                         border = BorderStroke(
                                             width = 0.8.dp,
@@ -670,7 +687,7 @@ fun DayScreen(
                             ) {
                                 if (dateKey != today) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = Shape10,
                                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                                         border = BorderStroke(
                                             width = 0.8.dp,
@@ -720,9 +737,9 @@ fun DayScreen(
                 }
             }
 
-            // --- Mascot Companion (only rendered when enabled & active) ---
+            // --- Mascot Companion ---
             if (vis.showMascotCard && uiState.isSecondaryLoaded && mascotState != null && mascotState.mood != MascotMood.HIDDEN) {
-                item(key = "mascot_card") {
+                item(key = "mascot_card", contentType = "mascot_card") {
                     MascotCompanionCard(
                         mascotState = mascotState,
                         freezeBudget = freezeBudget,
@@ -736,11 +753,11 @@ fun DayScreen(
             }
 
             // --- Section 1 Header: Today's Habits ---
-            item(key = "habits_section_header") {
+            item(key = "habits_section_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 2.dp, end = 2.dp, bottom = 12.dp),
+                        .padding(start = 2.dp, end = 2.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -771,9 +788,9 @@ fun DayScreen(
             }
 
             if (applicableHabits.isEmpty()) {
-                item(key = "habits_empty_card") {
+                item(key = "habits_empty_card", contentType = "habits_empty_card") {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = Shape20,
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 0.dp,
                         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -791,7 +808,7 @@ fun DayScreen(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(13.dp))
+                                    .clip(Shape13)
                                     .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -814,7 +831,7 @@ fun DayScreen(
                             )
                             Button(
                                 onClick = { onOpenAddHabitForDay(uiState.slots.firstOrNull()?.id) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = Shape12,
                                 modifier = Modifier
                                     .height(40.dp)
                                     .testTag("day_empty_add_habit")
@@ -827,202 +844,113 @@ fun DayScreen(
                     }
                 }
             } else {
-                slotRenderModels.forEach { (slot, slotHabits, completedInSlot) ->
-                    val allSlotDone = slotHabits.isNotEmpty() && completedInSlot == slotHabits.size
+                // Flat, single-layer slot headers + independent flat habit row cards (zero Path/clipPath!)
+                slotRenderModels.forEach { slotModel ->
+                    val slot = slotModel.slot
+                    val rows = slotModel.rows
+                    val allSlotDone = rows.isNotEmpty() && slotModel.completedCount == rows.size
+
                     item(
                         key = "slot_header_${slot.id}",
-                        contentType = if (slotHabits.isEmpty()) "slot_empty_card" else "slot_header"
+                        contentType = "slot_header"
                     ) {
-                        val outerBorderColor = if (allSlotDone) {
-                            adatyColors.emeraldAccent.copy(alpha = 0.45f)
-                        } else {
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                        }
-                        if (slotHabits.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                shadowElevation = 0.dp,
-                                border = BorderStroke(1.dp, outerBorderColor),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    SlotHeaderRow(
-                                        slot = slot,
-                                        totalCount = 0,
-                                        completedCount = 0,
-                                        allSlotDone = false,
-                                        onAddHabit = remember(slot.id, onOpenAddHabitForDay) {
-                                            { onOpenAddHabitForDay(slot.id) }
-                                        }
-                                    )
-                                    Text(
-                                        text = strings.noHabitsDay,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 6.dp)
+                        ) {
+                            SlotHeaderRow(
+                                slot = slot,
+                                totalCount = rows.size,
+                                completedCount = slotModel.completedCount,
+                                allSlotDone = allSlotDone,
+                                onAddHabit = remember(slot.id, onOpenAddHabitForDay) {
+                                    { onOpenAddHabitForDay(slot.id) }
                                 }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .slotCardTopCap(
-                                        cornerRadius = 22.dp,
-                                        strokeWidth = 1.dp,
-                                        backgroundColor = MaterialTheme.colorScheme.surface,
-                                        borderColor = outerBorderColor
-                                    )
-                                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp)
-                            ) {
-                                SlotHeaderRow(
-                                    slot = slot,
-                                    totalCount = slotHabits.size,
-                                    completedCount = completedInSlot,
-                                    allSlotDone = allSlotDone,
-                                    onAddHabit = remember(slot.id, onOpenAddHabitForDay) {
-                                        { onOpenAddHabitForDay(slot.id) }
-                                    }
+                            )
+                            if (rows.isEmpty()) {
+                                Text(
+                                    text = strings.noHabitsDay,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)
                                 )
                             }
                         }
                     }
 
-                    if (slotHabits.isNotEmpty()) {
+                    if (rows.isNotEmpty()) {
                         itemsIndexed(
-                            items = slotHabits,
-                            key = { _, habit -> "slot_${slot.id}_habit_${habit.id}" },
+                            items = rows,
+                            key = { _, row -> "slot_${slot.id}_habit_${row.habit.id}" },
                             contentType = { _, _ -> "day_habit_row" }
-                        ) { index, habit ->
-                            val isFirst = index == 0
-                            val isLast = index == slotHabits.lastIndex
-                            val outerBorderColor = if (allSlotDone) {
-                                adatyColors.emeraldAccent.copy(alpha = 0.45f)
-                            } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                            }
-                            val innerBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-                            val innerBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-
-                            val entry = entriesForDay[habit.id]
+                        ) { index, row ->
+                            val isLast = index == rows.lastIndex
+                            val habit = row.habit
                             val reminder = uiState.remindersByHabitId[habit.id]
                             val streakInfo = if (vis.showStreaksAndFreezes) streakInfos[habit.id] else null
 
-                            val onTap = remember(habit, dateIso, onToggleCheckHabit) {
-                                {
-                                    view.playSoundEffect(SoundEffectConstants.CLICK)
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (habit.habitTypeEnum() == HabitType.CHECK) {
-                                        onToggleCheckHabit(dateIso, habit)
-                                    } else {
-                                        numberDialogHabit = habit
-                                    }
-                                }
-                            }
-                            val onLongPress = remember(habit, onEditHabit) {
-                                { onEditHabit(habit) }
-                            }
-
-                            val outerModifier = if (isLast) {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp)
-                                    .slotCardBottomCap(
-                                        cornerRadius = 22.dp,
-                                        strokeWidth = 1.dp,
-                                        backgroundColor = MaterialTheme.colorScheme.surface,
-                                        borderColor = outerBorderColor
-                                    )
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                            val rowBg = if (row.completed) {
+                                adatyColors.checkedCellBg.copy(alpha = 0.65f)
                             } else {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .slotCardMiddleSlice(
-                                        strokeWidth = 1.dp,
-                                        backgroundColor = MaterialTheme.colorScheme.surface,
-                                        borderColor = outerBorderColor
-                                    )
-                                    .padding(horizontal = 12.dp)
+                                MaterialTheme.colorScheme.surface
+                            }
+                            val rowBorder = if (row.completed) {
+                                adatyColors.emeraldAccent.copy(alpha = 0.42f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
                             }
 
-                            val innerModifier = when {
-                                isFirst && isLast -> Modifier
+                            Surface(
+                                shape = Shape14,
+                                color = rowBg,
+                                shadowElevation = 0.dp,
+                                border = BorderStroke(0.8.dp, rowBorder),
+                                modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(innerBg)
-                                    .border(0.85.dp, innerBorder, RoundedCornerShape(16.dp))
-                                isFirst -> Modifier
-                                    .fillMaxWidth()
-                                    .slotCardTopCap(16.dp, 0.85.dp, innerBg, innerBorder)
-                                isLast -> Modifier
-                                    .fillMaxWidth()
-                                    .slotCardBottomCap(16.dp, 0.85.dp, innerBg, innerBorder)
-                                else -> Modifier
-                                    .fillMaxWidth()
-                                    .slotCardMiddleSlice(0.85.dp, innerBg, innerBorder)
-                            }
-
-                            Box(modifier = outerModifier) {
-                                Column(modifier = innerModifier) {
-                                    DayHabitItemRow(
-                                        habit = habit,
-                                        entry = entry,
-                                        reminder = reminder,
-                                        streakInfo = streakInfo,
-                                        onTap = onTap,
-                                        onLongPress = onLongPress
-                                    )
-                                    if (!isLast) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 56.dp, end = 12.dp),
-                                            thickness = 0.65.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-                                        )
-                                    }
-                                }
+                                    .padding(bottom = if (isLast) 10.dp else 6.dp)
+                            ) {
+                                DayHabitItemRow(
+                                    habit = habit,
+                                    entry = row.entry,
+                                    completed = row.completed,
+                                    reminder = reminder,
+                                    streakInfo = streakInfo,
+                                    onTap = { onTapHabit(habit) },
+                                    onLongPress = { onLongPressHabit(habit) }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // --- Section 2: Unified Multi-Horizon Flexible Goals Hub ---
+            // --- Section 2: Virtualized Multi-Horizon Flexible Goals Hub ---
             if (vis.showGoalsSection) {
-                item(key = "flexible_goals_hub") {
-                    if (!uiState.isSecondaryLoaded) {
+                if (!uiState.isSecondaryLoaded) {
+                    item(key = "goals_skeleton", contentType = "skeleton_card") {
                         DaySecondarySkeletonCard(
                             heightDp = 84,
                             modifier = Modifier.padding(bottom = 12.dp)
                         )
-                    } else {
-                        FlexibleGoalsHub(
-                            referenceDate = dateKey,
-                            allGoals = uiState.goals,
-                            onAddGoal = onAddGoal,
-                            onToggleGoal = onToggleGoal,
-                            onUpdateGoal = onUpdateGoal,
-                            onDeleteGoal = onDeleteGoal,
-                            onMoveGoal = onMoveGoal,
-                            onLinkGoal = onLinkGoal,
-                            onCarryOver = onCarryOverGoals,
-                            onOpenWeek = onOpenWeek,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
                     }
+                } else {
+                    flexibleGoalsHubItems(
+                        state = goalsHubState,
+                        referenceDate = dateKey,
+                        onToggleGoal = onToggleGoal,
+                        onAddGoal = onAddGoal,
+                        onOpenWeek = onOpenWeek
+                    )
                 }
             }
 
-            // --- Section 3: Day Note Card ---
+            // --- Section 3: Day Note Card (debounced write) ---
             if (vis.showDayNoteCard) {
-                item(key = "day_note_card") {
+                item(
+                    key = "day_note_card",
+                    contentType = if (!uiState.isSecondaryLoaded) "skeleton_card" else "day_note_card"
+                ) {
                     if (!uiState.isSecondaryLoaded) {
                         DaySecondarySkeletonCard(
                             heightDp = 76,
@@ -1030,220 +958,86 @@ fun DayScreen(
                         )
                     } else {
                         Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                    ) {
-                        Column(
+                            shape = Shape20,
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 0.dp,
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(bottom = 12.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.EditNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = strings.dayNoteTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            OutlinedTextField(
-                                value = noteDraft,
-                                onValueChange = {
-                                    noteDraft = it
-                                    onSaveNote(dateIso, it)
-                                },
-                                placeholder = {
-                                    Text(
-                                        text = strings.dayNotePlaceholder,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                },
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                                minLines = 2,
-                                maxLines = 4,
-                                shape = RoundedCornerShape(12.dp),
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("day_note_input")
-                            )
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.EditNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = strings.dayNoteTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = noteDraft,
+                                    onValueChange = { noteDraft = it },
+                                    placeholder = {
+                                        Text(
+                                            text = strings.dayNotePlaceholder,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    },
+                                    textStyle = MaterialTheme.typography.bodyMedium,
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    shape = Shape12,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("day_note_input")
+                                )
+                            }
                         }
-                    }
                     }
                 }
             }
 
-            // --- Section 4: Daily Photos Capture & Attachment (Tagesfotos) ---
-            item(key = "day_photos_card") {
+            // --- Section 4: Daily Photos (launchers & LazyRow mounted only in Stage 3) ---
+            item(
+                key = "day_photos_card",
+                contentType = if (!uiState.isMediaLoaded) "skeleton_card" else "day_photos_card"
+            ) {
                 if (!uiState.isMediaLoaded) {
                     DaySecondarySkeletonCard(
                         heightDp = 76,
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
                 } else {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .testTag("day_photos_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.PhotoCamera,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Tagesfotos (${dayPhotos.size})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        val hasPerm = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.CAMERA
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (hasPerm) {
-                                            launchCameraCapture()
-                                        } else {
-                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier
-                                        .height(34.dp)
-                                        .testTag("day_photo_camera_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PhotoCamera,
-                                        contentDescription = "Kamera",
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Kamera", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        pickGalleryLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier
-                                        .height(34.dp)
-                                        .testTag("day_photo_gallery_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PhotoLibrary,
-                                        contentDescription = "Galerie",
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Galerie", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        if (dayPhotos.isEmpty()) {
-                            Text(
-                                text = "Halte besondere Momente oder Fortschritte dieses Tages per Kamera oder Galerie fest.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                dayPhotos.forEach { photo ->
-                                    androidx.compose.runtime.key(photo.id) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(92.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .border(
-                                                    width = 1.2.dp,
-                                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
-                                                    shape = RoundedCornerShape(14.dp)
-                                                )
-                                                .clickable { previewPhoto = photo }
-                                                .testTag("day_photo_thumb_${photo.id}")
-                                        ) {
-                                            LocalPhotoThumbnail(
-                                                filePath = photo.filePath,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = Color.Black.copy(alpha = 0.65f),
-                                                onClick = { onDeletePhoto(photo) },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp)
-                                                    .size(24.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.Delete,
-                                                        contentDescription = strings.delete,
-                                                        tint = Color(0xFFFF5252),
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                    DayPhotosCard(
+                        dateIso = dateIso,
+                        dayPhotos = uiState.dayPhotos,
+                        onCreateCameraPhotoFile = onCreateCameraPhotoFile,
+                        onAddCameraPhoto = onAddCameraPhoto,
+                        onAddGalleryPhoto = onAddGalleryPhoto,
+                        onDeletePhoto = onDeletePhoto,
+                        onPreviewPhoto = { previewPhoto = it }
+                    )
                 }
             }
 
             // --- Section 5: Per-Day Voice Recordings ---
             if (vis.showVoiceNotesSection) {
-                item(key = "day_voice_notes") {
+                item(
+                    key = "day_voice_notes",
+                    contentType = if (!uiState.isMediaLoaded) "skeleton_card" else "day_voice_notes"
+                ) {
                     if (!uiState.isMediaLoaded) {
                         DaySecondarySkeletonCard(
                             heightDp = 64,
@@ -1251,7 +1045,7 @@ fun DayScreen(
                         )
                     } else {
                         DayVoiceNotesSection(
-                            voiceNotes = dayVoiceNotes,
+                            voiceNotes = uiState.dayVoiceNotes,
                             onRename = onRenameVoiceNote,
                             onDelete = onDeleteVoiceNote,
                             modifier = Modifier.padding(bottom = 12.dp)
@@ -1261,7 +1055,23 @@ fun DayScreen(
             }
         }
 
-        ConfettiCelebrationOverlay(triggerKey = confettiTrigger)
+        if (confettiTrigger > 0) {
+            ConfettiCelebrationOverlay(triggerKey = confettiTrigger)
+        }
+    }
+
+    if (vis.showGoalsSection && uiState.isSecondaryLoaded) {
+        FlexibleGoalsHubModals(
+            state = goalsHubState,
+            referenceDate = dateKey,
+            allGoals = uiState.goals,
+            onAddGoal = onAddGoal,
+            onUpdateGoal = onUpdateGoal,
+            onDeleteGoal = onDeleteGoal,
+            onMoveGoal = onMoveGoal,
+            onLinkGoal = onLinkGoal,
+            onCarryOver = onCarryOverGoals
+        )
     }
 
     previewPhoto?.let { photo ->
@@ -1275,7 +1085,6 @@ fun DayScreen(
         )
     }
 
-    // Number Habit Chooser Dialog
     numberDialogHabit?.let { habit ->
         NumberHabitDialog(
             habit = habit,
@@ -1284,6 +1093,207 @@ fun DayScreen(
             onConfirmValue = { value -> onSetNumberHabit(dateIso, habit, value) },
             onSavePresets = { csv -> onUpdatePresets(habit, csv) }
         )
+    }
+}
+
+@Composable
+private fun DayPhotosCard(
+    dateIso: String,
+    dayPhotos: List<DayPhotoEntity>,
+    onCreateCameraPhotoFile: (String) -> File,
+    onAddCameraPhoto: (String, File) -> Unit,
+    onAddGalleryPhoto: (String, Uri) -> Unit,
+    onDeletePhoto: (DayPhotoEntity) -> Unit,
+    onPreviewPhoto: (DayPhotoEntity) -> Unit
+) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedFile = pendingCameraFile
+        if (success && capturedFile != null && capturedFile.exists()) {
+            onAddCameraPhoto(dateIso, capturedFile)
+        }
+        pendingCameraFile = null
+    }
+
+    val launchCameraCapture = {
+        runCatching {
+            val file = onCreateCameraPhotoFile(dateIso)
+            pendingCameraFile = file
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            takePictureLauncher.launch(uri)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        }
+    }
+
+    val pickGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onAddGalleryPhoto(dateIso, uri)
+        }
+    }
+
+    Surface(
+        shape = Shape20,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 0.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.52f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .testTag("day_photos_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.PhotoCamera,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Tagesfotos (${dayPhotos.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            val hasPerm = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        shape = Shape10,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("day_photo_camera_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoCamera,
+                            contentDescription = "Kamera",
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Kamera", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            pickGalleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = Shape10,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("day_photo_gallery_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoLibrary,
+                            contentDescription = "Galerie",
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Galerie", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (dayPhotos.isEmpty()) {
+                Text(
+                    text = "Halte besondere Momente oder Fortschritte dieses Tages per Kamera oder Galerie fest.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = dayPhotos,
+                        key = { it.id },
+                        contentType = { "photo_thumb" }
+                    ) { photo ->
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(Shape14)
+                                .border(
+                                    width = 1.2.dp,
+                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                                    shape = Shape14
+                                )
+                                .clickable { onPreviewPhoto(photo) }
+                                .testTag("day_photo_thumb_${photo.id}")
+                        ) {
+                            LocalPhotoThumbnail(
+                                filePath = photo.filePath,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.65f),
+                                onClick = { onDeletePhoto(photo) },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(24.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = strings.delete,
+                                        tint = Color(0xFFFF5252),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1323,22 +1333,19 @@ private fun DayScoreRing(score: Float) {
 private fun DayHabitItemRow(
     habit: HabitEntity,
     entry: DayEntryEntity?,
+    completed: Boolean,
     reminder: ReminderEntity?,
     streakInfo: HabitStreakInfo?,
     onTap: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val adatyColors = LocalAdatyColors.current
-    val completed = AdatyRepository.isEntryCompleted(habit, entry)
     val accent = Color(habit.colorHex)
-
-    val bgColor = if (completed) adatyColors.checkedCellBg.copy(alpha = 0.65f) else Color.Transparent
     val contentColor = if (completed) adatyColors.checkedCellFg else MaterialTheme.colorScheme.onSurface
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(bgColor)
             .combinedClickable(
                 onClick = onTap,
                 onLongClick = onLongPress
@@ -1347,11 +1354,10 @@ private fun DayHabitItemRow(
             .testTag("day_habit_row_${habit.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Neon Squircle Icon Badge
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(Shape11)
                 .background(
                     if (completed) adatyColors.emeraldAccent.copy(alpha = 0.18f)
                     else accent.copy(alpha = 0.15f)
@@ -1360,7 +1366,7 @@ private fun DayHabitItemRow(
                     width = 0.85.dp,
                     color = if (completed) adatyColors.emeraldAccent.copy(alpha = 0.55f)
                     else accent.copy(alpha = 0.42f),
-                    shape = RoundedCornerShape(11.dp)
+                    shape = Shape11
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1422,7 +1428,7 @@ private fun DayHabitItemRow(
                 habit.targetValue?.let { append("/${formatNumberClean(it)}") }
             }
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = Shape10,
                 color = if (completed) adatyColors.emeraldAccent.copy(alpha = 0.18f) else accent.copy(alpha = 0.14f),
                 border = BorderStroke(
                     width = 0.85.dp,
@@ -1452,20 +1458,19 @@ private fun DayHabitItemRow(
                 }
             }
         } else {
-            // Interactive Neon Checkmark Squircle Button
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(Shape10)
                     .background(
                         if (completed) adatyColors.emeraldAccent
-                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                        else MaterialTheme.colorScheme.surface
                     )
                     .border(
                         width = if (completed) 1.dp else 1.5.dp,
                         color = if (completed) Color.White.copy(alpha = 0.35f)
                         else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = Shape10
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -1484,7 +1489,7 @@ private fun DayHabitItemRow(
 
 @Composable
 private fun SlotHeaderRow(
-    slot: com.example.data.SlotEntity,
+    slot: SlotEntity,
     totalCount: Int,
     completedCount: Int,
     allSlotDone: Boolean,
@@ -1494,7 +1499,9 @@ private fun SlotHeaderRow(
     val adatyColors = LocalAdatyColors.current
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1530,7 +1537,7 @@ private fun SlotHeaderRow(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = Shape8,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
                 border = BorderStroke(
                     width = 0.7.dp,
@@ -1549,7 +1556,7 @@ private fun SlotHeaderRow(
             if (totalCount > 0) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = Shape8,
                     color = if (allSlotDone) {
                         adatyColors.emeraldSoft
                     } else {
@@ -1581,7 +1588,7 @@ private fun SlotHeaderRow(
         }
 
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = Shape10,
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
             border = BorderStroke(
                 width = 0.75.dp,
@@ -1601,86 +1608,3 @@ private fun SlotHeaderRow(
         }
     }
 }
-
-private fun Modifier.slotCardTopCap(
-    cornerRadius: Dp,
-    strokeWidth: Dp,
-    backgroundColor: Color,
-    borderColor: Color
-): Modifier = this
-    .clip(RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius))
-    .background(backgroundColor)
-    .drawWithCache {
-        val strokePx = strokeWidth.toPx()
-        val half = strokePx / 2f
-        val r = cornerRadius.toPx().coerceAtMost(minOf(size.width / 2f, size.height))
-        val path = Path().apply {
-            moveTo(half, size.height)
-            lineTo(half, r)
-            arcTo(Rect(half, half, r * 2f - half, r * 2f - half), 180f, 90f, false)
-            lineTo(size.width - r, half)
-            arcTo(Rect(size.width - r * 2f + half, half, size.width - half, r * 2f - half), 270f, 90f, false)
-            lineTo(size.width - half, size.height)
-        }
-        onDrawBehind {
-            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
-        }
-    }
-
-private fun Modifier.slotCardMiddleSlice(
-    strokeWidth: Dp,
-    backgroundColor: Color,
-    borderColor: Color
-): Modifier = this
-    .background(backgroundColor)
-    .drawBehind {
-        val strokePx = strokeWidth.toPx()
-        val half = strokePx / 2f
-        drawLine(
-            color = borderColor,
-            start = Offset(half, 0f),
-            end = Offset(half, size.height),
-            strokeWidth = strokePx
-        )
-        drawLine(
-            color = borderColor,
-            start = Offset(size.width - half, 0f),
-            end = Offset(size.width - half, size.height),
-            strokeWidth = strokePx
-        )
-    }
-
-private fun Modifier.slotCardBottomCap(
-    cornerRadius: Dp,
-    strokeWidth: Dp,
-    backgroundColor: Color,
-    borderColor: Color
-): Modifier = this
-    .clip(RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius))
-    .background(backgroundColor)
-    .drawWithCache {
-        val strokePx = strokeWidth.toPx()
-        val half = strokePx / 2f
-        val r = cornerRadius.toPx().coerceAtMost(minOf(size.width / 2f, size.height))
-        val path = Path().apply {
-            moveTo(half, 0f)
-            lineTo(half, size.height - r)
-            arcTo(
-                Rect(half, size.height - r * 2f + half, r * 2f - half, size.height - half),
-                180f,
-                -90f,
-                false
-            )
-            lineTo(size.width - r, size.height - half)
-            arcTo(
-                Rect(size.width - r * 2f + half, size.height - r * 2f + half, size.width - half, size.height - half),
-                90f,
-                -90f,
-                false
-            )
-            lineTo(size.width - half, 0f)
-        }
-        onDrawBehind {
-            drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
-        }
-    }

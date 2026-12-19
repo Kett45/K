@@ -10,8 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,10 +29,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -73,17 +74,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -237,11 +231,6 @@ private data class BottomTab(
 )
 
 @Stable
-private class ChromeBarsState {
-    var barsVisible by mutableStateOf(true)
-}
-
-@Stable
 private class AdatyModalState {
     var showHabitEditor by mutableStateOf(false)
     var editingHabit by mutableStateOf<HabitEntity?>(null)
@@ -263,8 +252,13 @@ fun AdatyAppRoot(
 
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
-    val barsState = remember { ChromeBarsState() }
     val modalState = remember { AdatyModalState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
+    val visibility = chromeConfig.settings.visibility
 
     // Handle deep links from Home-Screen Widgets
     LaunchedEffect(pendingDeepLink?.id) {
@@ -317,37 +311,29 @@ fun AdatyAppRoot(
         }
     }
 
-    val barsScrollConnection = remember(barsState) {
-        var scrollAcc = 0f
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (VoiceRecordingService.state.value.isRecording) {
-                    if (!barsState.barsVisible) barsState.barsVisible = true
-                    scrollAcc = 0f
-                    return Offset.Zero
-                }
-                val dy = available.y
-                if (dy < -1f) {
-                    if (scrollAcc > 0f) scrollAcc = 0f
-                    scrollAcc += dy
-                    if (scrollAcc < -32f && barsState.barsVisible) {
-                        barsState.barsVisible = false
-                        scrollAcc = 0f
+    val navigateToTab: (String) -> Unit = remember(navController) {
+        { targetRoute ->
+            val curr = navController.currentBackStackEntry?.destination?.route
+            if (curr != targetRoute) {
+                navController.navigate(targetRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
                     }
-                } else if (dy > 1f) {
-                    if (scrollAcc < 0f) scrollAcc = 0f
-                    scrollAcc += dy
-                    if (scrollAcc > 14f && !barsState.barsVisible) {
-                        barsState.barsVisible = true
-                        scrollAcc = 0f
-                    }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                return Offset.Zero
             }
         }
     }
 
+    val onOpenClockFromTopBar: () -> Unit = remember(navigateToTab) {
+        { navigateToTab(AdatyRoutes.CLOCK) }
+    }
+
     val baseDensity = LocalDensity.current
+    val showTopTimeline = visibility.showTopTimelineBar && currentRoute == AdatyRoutes.DAY
+    val showFab = visibility.showFloatingAddButton &&
+        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
 
     CompositionLocalProvider(
         LocalDensity provides baseDensity,
@@ -357,21 +343,45 @@ fun AdatyAppRoot(
         AdatyTheme(themeMode = themeMode) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                snackbarHost = {
-                    AdatySnackbarHost(
+                topBar = {
+                    if (showTopTimeline) {
+                        PinnedDayTimelineBar(
+                            settings = chromeConfig.settings,
+                            slots = chromeConfig.slots,
+                            onOpenClock = onOpenClockFromTopBar
+                        )
+                    }
+                },
+                bottomBar = {
+                    AdatyBottomBarContainer(
+                        currentRoute = currentRoute,
+                        showBottomMicButton = visibility.showBottomMicButton,
+                        baseDensity = baseDensity,
+                        direction = direction,
+                        coroutineScope = coroutineScope,
                         snackbarHostState = snackbarHostState,
-                        barsState = barsState,
-                        baseDensity = baseDensity
+                        navigateToTab = navigateToTab
                     )
+                },
+                floatingActionButton = {
+                    if (showFab) {
+                        AdatyAddHabitFab(
+                            modalState = modalState,
+                            firstSlotId = chromeConfig.slots.firstOrNull()?.id,
+                            addHabitContentDescription = strings.addHabit
+                        )
+                    }
+                },
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState)
                 }
             ) { innerPadding ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
                         .padding(innerPadding)
-                        .nestedScroll(barsScrollConnection)
                 ) {
                     AdatyNavHostContent(
                         navController = navController,
@@ -379,16 +389,6 @@ fun AdatyAppRoot(
                         snackbarHostState = snackbarHostState,
                         modalState = modalState,
                         baseDensity = baseDensity
-                    )
-
-                    AdatyFloatingChromeOverlay(
-                        navController = navController,
-                        viewModel = viewModel,
-                        barsState = barsState,
-                        modalState = modalState,
-                        snackbarHostState = snackbarHostState,
-                        baseDensity = baseDensity,
-                        direction = direction
                     )
                 }
             }
@@ -399,28 +399,6 @@ fun AdatyAppRoot(
             )
         }
     }
-}
-
-@Composable
-private fun AdatySnackbarHost(
-    snackbarHostState: SnackbarHostState,
-    barsState: ChromeBarsState,
-    baseDensity: Density
-) {
-    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
-    val showBottomBar = barsState.barsVisible || recordingState.isRecording
-    val barLiftPx = with(baseDensity) { -68.dp.toPx() }
-    val snackTranslationYState = animateFloatAsState(
-        targetValue = if (showBottomBar) barLiftPx else 0f,
-        animationSpec = tween(90),
-        label = "snack_bottom_translate"
-    )
-    SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier
-            .padding(bottom = 20.dp)
-            .graphicsLayer { translationY = snackTranslationYState.value }
-    )
 }
 
 @Composable
@@ -796,25 +774,53 @@ private fun AdatyNavHostContent(
 }
 
 @Composable
-private fun BoxScope.AdatyFloatingChromeOverlay(
-    navController: NavHostController,
-    viewModel: AdatyViewModel,
-    barsState: ChromeBarsState,
+private fun AdatyAddHabitFab(
     modalState: AdatyModalState,
-    snackbarHostState: SnackbarHostState,
-    baseDensity: Density,
-    direction: LayoutDirection
+    firstSlotId: Long?,
+    addHabitContentDescription: String
 ) {
-    val strings = LocalAppStrings.current
-    val coroutineScope = rememberCoroutineScope()
+    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
+    if (recordingState.isRecording) return
 
-    val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
-
-    LaunchedEffect(currentRoute) {
-        barsState.barsVisible = true
+    FloatingActionButton(
+        onClick = {
+            modalState.editingHabit = null
+            modalState.preselectedSlotId = firstSlotId
+            modalState.showHabitEditor = true
+        },
+        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = 1.dp,
+            pressedElevation = 2.dp
+        ),
+        modifier = Modifier
+            .size(52.dp)
+            .testTag("fab_add_habit")
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = addHabitContentDescription,
+            modifier = Modifier.size(24.dp)
+        )
     }
+}
+
+@Composable
+private fun AdatyBottomBarContainer(
+    currentRoute: String,
+    showBottomMicButton: Boolean,
+    baseDensity: Density,
+    direction: LayoutDirection,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    snackbarHostState: SnackbarHostState,
+    navigateToTab: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val haptic = LocalHapticFeedback.current
+    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
 
     val tabs = remember(strings) {
         listOf(
@@ -856,10 +862,6 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
         )
     }
 
-    val visibility = chromeConfig.settings.visibility
-    val isHomeScreen = currentRoute == AdatyRoutes.DAY
-    val showSmartTopTimeline = visibility.showTopTimelineBar && isHomeScreen
-
     val activeTabIndex = remember(currentRoute, tabs) {
         val resolvedRoute = when (currentRoute) {
             AdatyRoutes.WEEK -> AdatyRoutes.MONTH
@@ -870,190 +872,15 @@ private fun BoxScope.AdatyFloatingChromeOverlay(
         tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(0)
     }
 
-    val navigateToTab: (String) -> Unit = remember(navController, barsState) {
-        { targetRoute ->
-            val curr = navController.currentBackStackEntry?.destination?.route
-            if (curr != targetRoute) {
-                barsState.barsVisible = true
-                navController.navigate(targetRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
-        }
-    }
-
-    val onOpenClockFromTopBar: () -> Unit = remember(navigateToTab) {
-        { navigateToTab(AdatyRoutes.CLOCK) }
-    }
-
-    // 1. Floating Smart-Notification Top Day Timeline Pill (Home screen ONLY, kept alive for 0-recompose scroll)
-    if (showSmartTopTimeline) {
-        FloatingTopTimelineHost(
-            chromeConfig = chromeConfig,
-            barsState = barsState,
-            onOpenClock = onOpenClockFromTopBar,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
-    }
-
-    // 2. Floating Add Habit FAB (rides smoothly above the auto-hiding bottom bar)
-    if (
-        visibility.showFloatingAddButton &&
-        (currentRoute == AdatyRoutes.MONTH || currentRoute == AdatyRoutes.DAY)
-    ) {
-        FloatingFabHost(
-            barsState = barsState,
-            modalState = modalState,
-            firstSlotId = chromeConfig.slots.firstOrNull()?.id,
-            baseDensity = baseDensity,
-            addHabitContentDescription = strings.addHabit,
-            modifier = Modifier.align(Alignment.BottomEnd)
-        )
-    }
-
-    // 3. Bottom Navigation Capsule + Voice Recording Overlay + Summon Handle
-    FloatingBottomBarSection(
-        barsState = barsState,
-        tabs = tabs,
-        currentRoute = currentRoute,
-        activeTabIndex = activeTabIndex,
-        showBottomMicButton = visibility.showBottomMicButton,
-        baseDensity = baseDensity,
-        direction = direction,
-        coroutineScope = coroutineScope,
-        snackbarHostState = snackbarHostState,
-        navigateToTab = navigateToTab
-    )
-}
-
-@Composable
-private fun FloatingTopTimelineHost(
-    chromeConfig: ChromeConfig,
-    barsState: ChromeBarsState,
-    onOpenClock: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val barsVisible = barsState.barsVisible
-    val topBarVisState = animateFloatAsState(
-        targetValue = if (barsVisible) 1f else 0f,
-        animationSpec = tween(90),
-        label = "top_timeline_vis"
-    )
-    val isBarInteractive = remember(barsState) { { barsState.barsVisible } }
-    Box(
-        modifier = modifier.graphicsLayer {
-            val p = topBarVisState.value
-            alpha = p
-            translationY = -(1f - p) * (size.height + 24f)
-        }
-    ) {
-        PinnedDayTimelineBar(
-            settings = chromeConfig.settings,
-            slots = chromeConfig.slots,
-            onOpenClock = onOpenClock,
-            isInteractive = isBarInteractive
-        )
-    }
-}
-
-@Composable
-private fun FloatingFabHost(
-    barsState: ChromeBarsState,
-    modalState: AdatyModalState,
-    firstSlotId: Long?,
-    baseDensity: Density,
-    addHabitContentDescription: String,
-    modifier: Modifier = Modifier
-) {
-    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
-    if (recordingState.isRecording) return
-
-    val barLiftPx = with(baseDensity) { -68.dp.toPx() }
-    val fabTranslationYState = animateFloatAsState(
-        targetValue = if (barsState.barsVisible) barLiftPx else 0f,
-        animationSpec = tween(85),
-        label = "fab_bottom_translate"
-    )
-
-    FloatingActionButton(
-        onClick = {
-            modalState.editingHabit = null
-            modalState.preselectedSlotId = firstSlotId
-            modalState.showHabitEditor = true
-        },
-        shape = RoundedCornerShape(18.dp),
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        elevation = FloatingActionButtonDefaults.elevation(
-            defaultElevation = 2.dp,
-            pressedElevation = 4.dp
-        ),
-        modifier = modifier
-            .padding(end = 16.dp, bottom = 20.dp)
-            .graphicsLayer { translationY = fabTranslationYState.value }
-            .size(54.dp)
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.28f),
-                shape = RoundedCornerShape(18.dp)
-            )
-            .testTag("fab_add_habit")
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Add,
-            contentDescription = addHabitContentDescription,
-            modifier = Modifier.size(24.dp)
-        )
-    }
-}
-
-@Composable
-private fun BoxScope.FloatingBottomBarSection(
-    barsState: ChromeBarsState,
-    tabs: List<BottomTab>,
-    currentRoute: String,
-    activeTabIndex: Int,
-    showBottomMicButton: Boolean,
-    baseDensity: Density,
-    direction: LayoutDirection,
-    coroutineScope: kotlinx.coroutines.CoroutineScope,
-    snackbarHostState: SnackbarHostState,
-    navigateToTab: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val strings = LocalAppStrings.current
-    val haptic = LocalHapticFeedback.current
-    val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
-
-    LaunchedEffect(recordingState.isRecording) {
-        if (recordingState.isRecording) {
-            barsState.barsVisible = true
-        }
-    }
-
     var micDragX by remember { mutableFloatStateOf(0f) }
     var micDragY by remember { mutableFloatStateOf(0f) }
     var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
-
-    val showBottomBar = barsState.barsVisible || recordingState.isRecording
-    val voiceLiftPx = with(baseDensity) { -62.dp.toPx() }
     val swipeThresholdPx = with(baseDensity) { 46.dp.toPx() }
-
-    val bottomBarVisState = animateFloatAsState(
-        targetValue = if (showBottomBar) 1f else 0f,
-        animationSpec = tween(85),
-        label = "bottom_bar_vis"
-    )
 
     val currentTabIndexState by rememberUpdatedState(activeTabIndex)
     val currentTabsState by rememberUpdatedState(tabs)
     val currentDirState by rememberUpdatedState(direction)
     val currentNavigateToTab by rememberUpdatedState(navigateToTab)
-    val currentShowBottomBar by rememberUpdatedState(showBottomBar)
 
     val swipeStep by remember(swipeThresholdPx, direction) {
         androidx.compose.runtime.derivedStateOf {
@@ -1071,155 +898,94 @@ private fun BoxScope.FloatingBottomBarSection(
         else tabs.getOrNull(activeTabIndex + swipeStep)
     }
 
-    // Floating Voice Recording Overlay Bar — GPU translationY avoids layout/measure pass
-    VoiceRecordingOverlayBar(
-        recordingState = recordingState,
-        dragX = micDragX,
-        dragY = micDragY,
-        onStopAndSave = {
-            VoiceRecordingService.stopAndSave(context)
-            coroutineScope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(
-                    message = strings.voiceSavedMessage,
-                    duration = SnackbarDuration.Short
-                )
-            }
-        },
-        onCancel = {
-            VoiceRecordingService.cancel(context)
-            coroutineScope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(
-                    message = strings.voiceCancelledMessage,
-                    duration = SnackbarDuration.Short
-                )
-            }
-        },
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = 12.dp)
-            .graphicsLayer { translationY = if (showBottomBar) voiceLiftPx else 0f }
-    )
+    val pillShape = remember { RoundedCornerShape(14.dp) }
 
-    // Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
-    AnimatedVisibility(
-        visible = swipePreviewTab != null && showBottomBar,
-        enter = fadeIn(tween(55)),
-        exit = fadeOut(tween(50)),
+    // Solid opaque stacked bottom bar — zero overlap and zero alpha blending over scrolled content
+    Column(
         modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = 90.dp)
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        swipePreviewTab?.let { target ->
+        // Transient recording bar ONLY composed when actively recording
+        if (recordingState.isRecording) {
+            VoiceRecordingOverlayBar(
+                recordingState = recordingState,
+                dragX = micDragX,
+                dragY = micDragY,
+                onStopAndSave = {
+                    VoiceRecordingService.stopAndSave(context)
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            message = strings.voiceSavedMessage,
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                },
+                onCancel = {
+                    VoiceRecordingService.cancel(context)
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            message = strings.voiceCancelledMessage,
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+
+        // Transient swipe tab preview pill ONLY composed when actively swiping
+        if (swipePreviewTab != null) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 2.dp,
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(vertical = 4.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = target.selectedIcon,
+                        imageVector = swipePreviewTab.selectedIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = target.label,
+                        text = swipePreviewTab.label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
         }
-    }
 
-    // Subtle Bottom Handle when bottom bar is auto-hidden
-    if (!showBottomBar) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(0.45f)
-                .height(36.dp)
-                .clickable { barsState.barsVisible = true }
-                .pointerInput(barsState) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount < -6f) {
-                            barsState.barsVisible = true
-                        }
-                    }
-                }
-                .testTag("bottom_bar_summon_handle"),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Box(
-                modifier = Modifier
-                    .padding(bottom = 6.dp)
-                    .width(48.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
-            )
-        }
-    }
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
 
-    // Floating Auto-Hiding Bottom Navigation Capsule (kept alive in memory, GPU-only slide/fade)
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .graphicsLayer {
-                val p = bottomBarVisState.value
-                alpha = p
-                translationY = (1f - p) * (size.height + 40f)
-            }
-    ) {
-        val primaryColor = MaterialTheme.colorScheme.primary
-        val outlineVarColor = MaterialTheme.colorScheme.outlineVariant
-        val navBorderBrush = remember(primaryColor, outlineVarColor) {
-            Brush.horizontalGradient(
-                colors = listOf(
-                    primaryColor.copy(alpha = 0.45f),
-                    outlineVarColor.copy(alpha = 0.75f),
-                    Color(0xFF10F5A0).copy(alpha = 0.40f)
-                )
-            )
-        }
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-            tonalElevation = 1.dp,
-            shadowElevation = 0.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                brush = navBorderBrush
-            ),
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationX = bottomSwipeDragPx * 0.22f }
+                .height(64.dp)
+                .padding(horizontal = 4.dp)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
-                        onDragStart = {
-                            if (currentShowBottomBar) bottomSwipeDragPx = 0f
-                        },
+                        onDragStart = { bottomSwipeDragPx = 0f },
                         onHorizontalDrag = { change, dragAmount ->
-                            if (!currentShowBottomBar) return@detectHorizontalDragGestures
                             change.consume()
                             bottomSwipeDragPx = (bottomSwipeDragPx + dragAmount)
                                 .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
                         },
                         onDragCancel = { bottomSwipeDragPx = 0f },
                         onDragEnd = {
-                            if (!currentShowBottomBar) {
-                                bottomSwipeDragPx = 0f
-                                return@detectHorizontalDragGestures
-                            }
                             val drag = bottomSwipeDragPx
                             bottomSwipeDragPx = 0f
                             if (abs(drag) >= swipeThresholdPx) {
@@ -1238,117 +1004,87 @@ private fun BoxScope.FloatingBottomBarSection(
                         }
                     )
                 }
-                .testTag("chrome_swipe_bottom_bar")
+                .testTag("chrome_swipe_bottom_bar"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 5.dp, bottom = 1.dp)
-                        .width(30.dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    tabs.forEachIndexed { idx, tab ->
-                        val selected = currentRoute == tab.route ||
-                            (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                            (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+            tabs.forEachIndexed { idx, tab ->
+                val selected = currentRoute == tab.route ||
+                    (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
+                    (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
 
-                        val pillBg = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                        } else {
-                            Color.Transparent
-                        }
-                        val iconTint = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                val pillBg = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    Color.Transparent
+                }
+                val iconTint = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .clip(pillShape)
+                        .clickable { navigateToTab(tab.route) }
+                        .padding(vertical = 4.dp)
+                        .testTag(tab.testTag),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(28.dp)
+                            .clip(pillShape)
+                            .background(pillBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable(enabled = showBottomBar) { navigateToTab(tab.route) }
-                                .testTag(tab.testTag),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(48.dp)
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(pillBg)
-                                    .then(
-                                        if (selected) {
-                                            Modifier.border(
-                                                width = 0.85.dp,
-                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                                shape = RoundedCornerShape(15.dp)
-                                            )
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(20.dp)
+                if (idx == 1 && (showBottomMicButton || recordingState.isRecording)) {
+                    TelegramMicButton(
+                        recordingState = recordingState,
+                        onShowHint = { msg ->
+                            coroutineScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = msg,
+                                    duration = SnackbarDuration.Short
                                 )
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (idx == 1 && (showBottomMicButton || recordingState.isRecording)) {
-                            TelegramMicButton(
-                                recordingState = recordingState,
-                                onShowHint = { msg ->
-                                    coroutineScope.launch {
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                        snackbarHostState.showSnackbar(
-                                            message = msg,
-                                            duration = SnackbarDuration.Short
-                                        )
-                                    }
-                                },
-                                onDragProgress = { dx, dy ->
-                                    micDragX = dx
-                                    micDragY = dy
-                                },
-                                interactive = showBottomBar,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                        },
+                        onDragProgress = { dx, dy ->
+                            micDragX = dx
+                            micDragY = dy
+                        },
+                        interactive = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
