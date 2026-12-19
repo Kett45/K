@@ -153,8 +153,8 @@ fun MascotCompanionCard(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
-        exit = fadeOut(tween(150)) + shrinkVertically(tween(150)),
+        enter = fadeIn(tween(85)) + expandVertically(tween(85)),
+        exit = fadeOut(tween(70)) + shrinkVertically(tween(70)),
         modifier = modifier
     ) {
         val isFrozenLook = mascotState.mood == MascotMood.FROZEN || mascotState.mood == MascotMood.MELTING

@@ -412,7 +412,7 @@ private fun AdatySnackbarHost(
     val barLiftPx = with(baseDensity) { -68.dp.toPx() }
     val snackTranslationYState = animateFloatAsState(
         targetValue = if (showBottomBar) barLiftPx else 0f,
-        animationSpec = tween(160),
+        animationSpec = tween(90),
         label = "snack_bottom_translate"
     )
     SnackbarHost(
@@ -520,10 +520,10 @@ private fun AdatyNavHostContent(
         navController = navController,
         startDestination = AdatyRoutes.DAY,
         modifier = Modifier.fillMaxSize(),
-        enterTransition = { fadeIn(animationSpec = tween(110)) },
-        exitTransition = { fadeOut(animationSpec = tween(90)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(110)) },
-        popExitTransition = { fadeOut(animationSpec = tween(90)) }
+        enterTransition = { fadeIn(animationSpec = tween(65)) },
+        exitTransition = { fadeOut(animationSpec = tween(50)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(65)) },
+        popExitTransition = { fadeOut(animationSpec = tween(50)) }
     ) {
         composable(AdatyRoutes.MONTH) {
             val uiState by viewModel.monthUiStateFlow.collectAsStateWithLifecycle()
@@ -940,9 +940,10 @@ private fun FloatingTopTimelineHost(
     val barsVisible = barsState.barsVisible
     val topBarVisState = animateFloatAsState(
         targetValue = if (barsVisible) 1f else 0f,
-        animationSpec = tween(170),
+        animationSpec = tween(90),
         label = "top_timeline_vis"
     )
+    val isBarInteractive = remember(barsState) { { barsState.barsVisible } }
     Box(
         modifier = modifier.graphicsLayer {
             val p = topBarVisState.value
@@ -954,7 +955,7 @@ private fun FloatingTopTimelineHost(
             settings = chromeConfig.settings,
             slots = chromeConfig.slots,
             onOpenClock = onOpenClock,
-            interactive = barsVisible
+            isInteractive = isBarInteractive
         )
     }
 }
@@ -974,7 +975,7 @@ private fun FloatingFabHost(
     val barLiftPx = with(baseDensity) { -68.dp.toPx() }
     val fabTranslationYState = animateFloatAsState(
         targetValue = if (barsState.barsVisible) barLiftPx else 0f,
-        animationSpec = tween(160),
+        animationSpec = tween(85),
         label = "fab_bottom_translate"
     )
 
@@ -1044,7 +1045,7 @@ private fun BoxScope.FloatingBottomBarSection(
 
     val bottomBarVisState = animateFloatAsState(
         targetValue = if (showBottomBar) 1f else 0f,
-        animationSpec = tween(160),
+        animationSpec = tween(85),
         label = "bottom_bar_vis"
     )
 
@@ -1104,8 +1105,8 @@ private fun BoxScope.FloatingBottomBarSection(
     // Chrome-Style Live Tab Switch Preview Pill while swiping horizontally on the bottom bar
     AnimatedVisibility(
         visible = swipePreviewTab != null && showBottomBar,
-        enter = fadeIn(tween(90)),
-        exit = fadeOut(tween(100)),
+        enter = fadeIn(tween(55)),
+        exit = fadeOut(tween(50)),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(bottom = 90.dp)

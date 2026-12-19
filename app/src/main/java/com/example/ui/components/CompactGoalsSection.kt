@@ -177,8 +177,8 @@ fun CompactGoalsSection(
 
             AnimatedVisibility(
                 visible = !collapsible || expanded,
-                enter = expandVertically(),
-                exit = shrinkVertically()
+                enter = expandVertically(androidx.compose.animation.core.tween(90)),
+                exit = shrinkVertically(androidx.compose.animation.core.tween(75))
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

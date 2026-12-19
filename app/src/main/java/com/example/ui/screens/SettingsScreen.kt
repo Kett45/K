@@ -72,9 +72,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.BuildConfig
 import com.example.alarm.AlarmScheduler
 import com.example.data.SlotEntity
 import com.example.export.ExportScope
@@ -656,6 +658,19 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        item(key = "settings_version_footer") {
+            Text(
+                text = "${strings.appName} · Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 8.dp)
+                    .testTag("settings_version_footer")
+            )
         }
     }
 

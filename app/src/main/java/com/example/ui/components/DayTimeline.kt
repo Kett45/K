@@ -164,7 +164,7 @@ fun PinnedDayTimelineBar(
     settings: AppSettings,
     slots: List<SlotEntity>,
     onOpenClock: () -> Unit = {},
-    interactive: Boolean = true,
+    isInteractive: () -> Boolean = { true },
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -225,7 +225,7 @@ fun PinnedDayTimelineBar(
                 .fillMaxWidth()
                 .clip(pillShape)
                 .background(glassGradient)
-                .clickable(enabled = interactive) { compactPill = !compactPill }
+                .clickable { if (isInteractive()) compactPill = !compactPill }
                 .testTag("pinned_day_timeline_bar")
         ) {
             Column(
@@ -254,7 +254,7 @@ fun PinnedDayTimelineBar(
                             ),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .clickable(enabled = interactive) { onOpenClock() }
+                                .clickable { if (isInteractive()) onOpenClock() }
                                 .testTag("top_clock_pill")
                         ) {
                             Row(

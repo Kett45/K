@@ -306,8 +306,8 @@ fun VoiceRecordingOverlayBar(
 
     AnimatedVisibility(
         visible = recordingState.isRecording,
-        enter = slideInVertically { it / 2 } + fadeIn(),
-        exit = slideOutVertically { it / 2 } + fadeOut(),
+        enter = slideInVertically(tween(90)) { it / 2 } + fadeIn(tween(90)),
+        exit = slideOutVertically(tween(75)) { it / 2 } + fadeOut(tween(75)),
         modifier = modifier
     ) {
         Surface(

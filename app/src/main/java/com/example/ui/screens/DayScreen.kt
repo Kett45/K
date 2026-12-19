@@ -278,12 +278,6 @@ fun DayScreen(
         lastCelebratedMilestone = curMilestone
     }
 
-    val animatedScore by animateFloatAsState(
-        targetValue = summary.score,
-        animationSpec = tween(durationMillis = 220),
-        label = "day_score_anim"
-    )
-
     val heroGradient = remember(adatyColors.heroStart, adatyColors.heroEnd, adatyColors.heroGlow) {
         Brush.linearGradient(
             colors = listOf(adatyColors.heroStart, adatyColors.heroEnd, adatyColors.heroGlow)
@@ -499,28 +493,7 @@ fun DayScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier.size(56.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        progress = { animatedScore },
-                                        modifier = Modifier.fillMaxSize(),
-                                        strokeWidth = 5.5.dp,
-                                        strokeCap = StrokeCap.Round,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                    )
-                                    Text(
-                                        text = "${(animatedScore * 100).roundToInt()}%",
-                                        fontFamily = DisplayFontFamily,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                DayScoreRing(score = summary.score)
 
                                 Column(
                                     modifier = Modifier.weight(1f),
@@ -1310,6 +1283,37 @@ fun DayScreen(
             onDismiss = { numberDialogHabit = null },
             onConfirmValue = { value -> onSetNumberHabit(dateIso, habit, value) },
             onSavePresets = { csv -> onUpdatePresets(habit, csv) }
+        )
+    }
+}
+
+@Composable
+private fun DayScoreRing(score: Float) {
+    val animatedScore = animateFloatAsState(
+        targetValue = score,
+        animationSpec = tween(durationMillis = 110),
+        label = "day_score_anim"
+    )
+    Box(
+        modifier = Modifier.size(56.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(
+            progress = { animatedScore.value },
+            modifier = Modifier.fillMaxSize(),
+            strokeWidth = 5.5.dp,
+            strokeCap = StrokeCap.Round,
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        )
+        Text(
+            text = "${(score * 100).roundToInt()}%",
+            fontFamily = DisplayFontFamily,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
