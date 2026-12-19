@@ -451,6 +451,51 @@ private fun AdatyNavHostContent(
         }
     }
 
+    val handleExportZipRange: (DateKey, DateKey, Boolean, () -> Unit) -> Unit = remember(viewModel, context, strings, snackbarHostState, coroutineScope) {
+        { startDate, endDate, isAllTime, onDone ->
+            viewModel.exportZipForRange(
+                startDate = startDate,
+                endDate = endDate,
+                isAllTime = isAllTime,
+                onReady = { zipFile ->
+                    onDone()
+                    ExportBackupManager.launchShareZip(context, zipFile, strings.exportZipButton)
+                },
+                onError = {
+                    onDone()
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(strings.exportErrorMsg)
+                    }
+                }
+            )
+        }
+    }
+
+    val handleCopyForAiRange: (DateKey, DateKey, Boolean, () -> Unit) -> Unit = remember(viewModel, context, strings, snackbarHostState, coroutineScope) {
+        { startDate, endDate, isAllTime, onDone ->
+            viewModel.buildCopyForAiForRange(
+                startDate = startDate,
+                endDate = endDate,
+                isAllTime = isAllTime,
+                onReady = { text ->
+                    onDone()
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Adaty AI Report", text))
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(strings.copyForAiSuccess)
+                    }
+                },
+                onError = {
+                    onDone()
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(strings.exportErrorMsg)
+                    }
+                }
+            )
+        }
+    }
+
     val onOpenDay: (DateKey) -> Unit = remember(viewModel, navController) {
         { dateKey ->
             viewModel.selectDate(dateKey)
@@ -733,8 +778,6 @@ private fun AdatyNavHostContent(
                     { viewModel.scheduleTestAlarm(strings.testAlarmHabitName) }
                 },
                 onSetNightlySummary = remember(viewModel) { { enabled, mins -> viewModel.setNightlySummary(enabled, mins) } },
-                onExportZip = handleExportZip,
-                onCopyForAi = handleCopyForAi,
                 onCreateFullBackup = remember(viewModel, strings) {
                     { uri ->
                         viewModel.createFullBackup(
@@ -766,7 +809,9 @@ private fun AdatyNavHostContent(
                 onRenamePhoto = remember(viewModel) { { photo, title -> viewModel.renameDayPhoto(photo, title) } },
                 onDeletePhoto = remember(viewModel) { { photo -> viewModel.deleteDayPhoto(photo) } },
                 onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
-                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } }
+                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
+                onExportZipRange = handleExportZipRange,
+                onCopyForAiRange = handleCopyForAiRange
             )
         }
     }

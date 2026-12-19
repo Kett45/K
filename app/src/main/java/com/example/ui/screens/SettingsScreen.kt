@@ -28,14 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
@@ -53,9 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -79,7 +74,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.BuildConfig
 import com.example.alarm.AlarmScheduler
 import com.example.data.SlotEntity
-import com.example.export.ExportScope
 import com.example.localization.LocalAppStrings
 import com.example.ui.SettingsUiState
 import com.example.ui.components.ScreenContentSkeleton
@@ -139,8 +133,6 @@ fun SettingsScreen(
     onDeleteSlot: (SlotEntity) -> Unit,
     onTestAlarm: () -> Unit,
     onSetNightlySummary: (Boolean, Int) -> Unit = { _, _ -> },
-    onExportZip: (ExportScope) -> Unit = {},
-    onCopyForAi: (ExportScope) -> Unit = {},
     onCreateFullBackup: (Uri) -> Unit = {},
     onRestoreFullBackup: (Uri) -> Unit = {},
     onOpenAnalytics: () -> Unit = {}
@@ -191,7 +183,6 @@ fun SettingsScreen(
     var addingSlot by remember { mutableStateOf(false) }
     var slotToDelete by remember { mutableStateOf<SlotEntity?>(null) }
     var testAlarmNotice by remember { mutableStateOf(false) }
-    var exportScope by remember { mutableStateOf(ExportScope.ALL) }
 
     if (!uiState.isLoaded) {
         ScreenContentSkeleton(cardHeights = listOf(42, 160, 148, 180))
@@ -521,53 +512,6 @@ fun SettingsScreen(
                             fontFamily = FredokaFontFamily
                         )
                     }
-                }
-            }
-        }
-
-        // --- Export & Copy for AI ---
-        item(key = "settings_export_card") {
-            SettingsCard(title = strings.exportSectionTitle, icon = Icons.Filled.Archive) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = exportScope == ExportScope.ALL,
-                        onClick = { exportScope = ExportScope.ALL },
-                        shape = SegmentedButtonDefaults.itemShape(0, 3)
-                    ) { Text(strings.exportScopeAll, maxLines = 1) }
-                    SegmentedButton(
-                        selected = exportScope == ExportScope.MONTH,
-                        onClick = { exportScope = ExportScope.MONTH },
-                        shape = SegmentedButtonDefaults.itemShape(1, 3)
-                    ) { Text(strings.exportScopeMonth, maxLines = 1) }
-                    SegmentedButton(
-                        selected = exportScope == ExportScope.LAST_30_DAYS,
-                        onClick = { exportScope = ExportScope.LAST_30_DAYS },
-                        shape = SegmentedButtonDefaults.itemShape(2, 3)
-                    ) { Text(strings.exportScopeLast30, maxLines = 1) }
-                }
-
-                Button(
-                    onClick = { onExportZip(exportScope) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_export_zip_btn")
-                ) {
-                    Icon(Icons.Filled.Archive, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.exportZipButton, fontWeight = FontWeight.Bold)
-                }
-
-                FilledTonalButton(
-                    onClick = { onCopyForAi(exportScope) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_copy_ai_btn")
-                ) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.copyForAiButton, fontWeight = FontWeight.Bold)
                 }
             }
         }

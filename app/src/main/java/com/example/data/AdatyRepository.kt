@@ -530,8 +530,14 @@ class AdatyRepository(
     suspend fun createExportZip(scope: ExportScope, monthKey: MonthKey): File =
         ExportBackupManager.createExportZip(context, db, settingsStore, scope, monthKey)
 
+    suspend fun createExportZipForRange(startDate: DateKey, endDate: DateKey, isAllTime: Boolean): File =
+        ExportBackupManager.createExportZipForRange(context, db, settingsStore, startDate, endDate, isAllTime)
+
     suspend fun buildCopyForAiText(scope: ExportScope, monthKey: MonthKey): String =
         ExportBackupManager.buildCopyForAiText(db, settingsStore, scope, monthKey)
+
+    suspend fun buildCopyForAiTextForRange(startDate: DateKey, endDate: DateKey, isAllTime: Boolean): String =
+        ExportBackupManager.buildCopyForAiTextForRange(db, settingsStore, startDate, endDate, isAllTime)
 
     suspend fun createFullBackup(destUri: Uri) =
         ExportBackupManager.createFullBackupToUri(context, db, settingsStore, destUri)

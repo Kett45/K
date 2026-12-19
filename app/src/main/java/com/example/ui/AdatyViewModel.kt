@@ -836,6 +836,20 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportZipForRange(
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean,
+        onReady: (File) -> Unit,
+        onError: () -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching { repo.createExportZipForRange(startDate, endDate, isAllTime) }
+                .onSuccess(onReady)
+                .onFailure { onError() }
+        }
+    }
+
     fun buildCopyForAi(
         scope: ExportScope,
         monthKey: MonthKey,
@@ -844,6 +858,20 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             runCatching { repo.buildCopyForAiText(scope, monthKey) }
+                .onSuccess(onReady)
+                .onFailure { onError() }
+        }
+    }
+
+    fun buildCopyForAiForRange(
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean,
+        onReady: (String) -> Unit,
+        onError: () -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching { repo.buildCopyForAiTextForRange(startDate, endDate, isAllTime) }
                 .onSuccess(onReady)
                 .onFailure { onError() }
         }

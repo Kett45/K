@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.app.DatePickerDialog
 import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.util.LruCache
@@ -9,7 +8,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,15 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
@@ -46,6 +44,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,14 +71,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.data.AdatyRepository
+import com.example.data.AppLanguage
 import com.example.data.DayPhotoEntity
 import com.example.data.HabitEntity
 import com.example.data.HabitType
@@ -86,6 +87,9 @@ import com.example.data.VoiceNoteEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.AnalyticsUiState
 import com.example.ui.components.ScreenContentSkeleton
+import com.example.ui.components.TimelineDayDot
+import com.example.ui.components.TimelineRangeSliderCard
+import com.example.ui.components.TimelineZoomLevel
 import com.example.ui.components.habitIconFor
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
@@ -114,15 +118,6 @@ private val AnalyticsTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
 
 private fun formatTimeHhMm(epochMs: Long): String =
     AnalyticsTimeFormatter.get()?.format(Date(epochMs)).orEmpty()
-
-private enum class AnalyticsRangePreset(val labelDe: String) {
-    ALL("Alle Zeiten"),
-    DAYS_7("7 Tage"),
-    DAYS_30("30 Tage"),
-    THIS_MONTH("Dieser Monat"),
-    THIS_YEAR("Dieses Jahr"),
-    CUSTOM("Frei gewählt")
-}
 
 private enum class AnalyticsTab(val labelDe: String) {
     DAYS("Tage & Verlauf"),
@@ -162,7 +157,9 @@ fun AnalyticsArchiveScreen(
     onRenamePhoto: (DayPhotoEntity, String) -> Unit,
     onDeletePhoto: (DayPhotoEntity) -> Unit,
     onRenameVoiceNote: (VoiceNoteEntity, String) -> Unit,
-    onDeleteVoiceNote: (VoiceNoteEntity) -> Unit
+    onDeleteVoiceNote: (VoiceNoteEntity) -> Unit,
+    onExportZipRange: (start: DateKey, end: DateKey, isAllTime: Boolean, onDone: () -> Unit) -> Unit = { _, _, _, onDone -> onDone() },
+    onCopyForAiRange: (start: DateKey, end: DateKey, isAllTime: Boolean, onDone: () -> Unit) -> Unit = { _, _, _, onDone -> onDone() }
 ) {
     BackHandler(onBack = onBack)
 
@@ -171,18 +168,28 @@ fun AnalyticsArchiveScreen(
         return
     }
 
-    val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val isAr = strings.language == AppLanguage.AR
     val adatyColors = LocalAdatyColors.current
-    val today = remember { DateKey.today() }
 
-    // Discover the earliest recorded date across entries, notes, photos, voice notes, or habits
+    // Dynamic "today" that automatically refreshes whenever the user reopens/resumes the app
+    var today by remember { mutableStateOf(DateKey.today()) }
+    LifecycleResumeEffect(Unit) {
+        val currentToday = DateKey.today()
+        if (currentToday != today) {
+            today = currentToday
+        }
+        onPauseOrDispose { }
+    }
+
+    // Discover the real earliest recorded date strictly from actual data (no hardcoded dates)
     val earliestRecordedDate = remember(
         uiState.entriesByDate.keys,
         uiState.notesByDate.keys,
         uiState.photosByDate.keys,
         uiState.voiceNotesByDate.keys,
-        uiState.habits
+        uiState.habits,
+        today
     ) {
         val candidates = buildList {
             addAll(uiState.entriesByDate.keys)
@@ -192,44 +199,87 @@ fun AnalyticsArchiveScreen(
             uiState.habits.mapTo(this) { it.startDate }
         }.filter { it.length == 10 }
         val minIso = candidates.minOrNull()
-        if (minIso != null) {
-            runCatching { DateKey.parse(minIso) }.getOrDefault(today.plusDays(-30))
-        } else {
-            today.plusDays(-30)
-        }
+        val parsed = minIso?.let { runCatching { DateKey.parse(it) }.getOrNull() }
+        if (parsed != null && parsed <= today) parsed else today
     }
 
-    var selectedPreset by remember { mutableStateOf(AnalyticsRangePreset.ALL) }
+    var isAllTime by remember { mutableStateOf(true) }
+    var zoomLevel by remember { mutableStateOf(TimelineZoomLevel.ALL) }
     var customStartDate by remember(earliestRecordedDate) { mutableStateOf(earliestRecordedDate) }
-    var customEndDate by remember { mutableStateOf(today) }
+    var customEndDate by remember(today) { mutableStateOf(today) }
     var activeTab by remember { mutableStateOf(AnalyticsTab.DAYS) }
     var sortNewestFirst by remember { mutableStateOf(true) }
+
+    var isExportingZip by remember { mutableStateOf(false) }
+    var isCopyingAi by remember { mutableStateOf(false) }
 
     var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
     var renamingPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
     var renamingVoice by remember { mutableStateOf<VoiceNoteEntity?>(null) }
 
-    // Effective date range based on preset or custom picker
+    // Effective date range: when isAllTime is active, strictly spans [earliestRecordedDate..today]
     val (effectiveStart, effectiveEnd) = remember(
-        selectedPreset,
+        isAllTime,
         customStartDate,
         customEndDate,
         earliestRecordedDate,
         today
     ) {
-        val rawPair = when (selectedPreset) {
-            AnalyticsRangePreset.ALL -> earliestRecordedDate to today
-            AnalyticsRangePreset.DAYS_7 -> today.plusDays(-6) to today
-            AnalyticsRangePreset.DAYS_30 -> today.plusDays(-29) to today
-            AnalyticsRangePreset.THIS_MONTH -> DateKey(today.year, today.month, 1) to today
-            AnalyticsRangePreset.THIS_YEAR -> DateKey(today.year, 1, 1) to today
-            AnalyticsRangePreset.CUSTOM -> customStartDate to customEndDate
+        if (isAllTime) {
+            earliestRecordedDate to today
+        } else {
+            val s = customStartDate.coerceIn(earliestRecordedDate, today)
+            val e = customEndDate.coerceIn(earliestRecordedDate, today)
+            if (s <= e) s to e else e to s
         }
-        if (rawPair.first <= rawPair.second) rawPair else (rawPair.second to rawPair.first)
     }
 
     val startIso = effectiveStart.toIsoString()
     val endIso = effectiveEnd.toIsoString()
+
+    // Compute real data dots for the dynamic timeline slider off the Main thread
+    val dayDotsByEpoch by produceState<Map<Int, TimelineDayDot>>(
+        initialValue = emptyMap(),
+        uiState.habits,
+        uiState.entriesByDate,
+        uiState.notesByDate,
+        uiState.photosByDate,
+        uiState.voiceNotesByDate,
+        earliestRecordedDate,
+        today
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val allIsos = buildSet {
+                addAll(uiState.entriesByDate.keys)
+                addAll(uiState.notesByDate.keys)
+                addAll(uiState.photosByDate.keys)
+                addAll(uiState.voiceNotesByDate.keys)
+            }
+            val map = HashMap<Int, TimelineDayDot>(allIsos.size)
+            for (iso in allIsos) {
+                if (iso.length != 10) continue
+                val dk = runCatching { DateKey.parse(iso) }.getOrNull() ?: continue
+                if (dk < earliestRecordedDate || dk > today) continue
+                val entriesForDay = uiState.entriesByDate[iso].orEmpty()
+                val summary = AdatyRepository.computeDaySummary(iso, uiState.habits, entriesForDay)
+                val hasNote = !uiState.notesByDate[iso].isNullOrBlank()
+                val hasPhoto = !uiState.photosByDate[iso].isNullOrEmpty()
+                val hasVoice = !uiState.voiceNotesByDate[iso].isNullOrEmpty()
+                val hasCompleted = summary.completedHabits > 0
+                if (hasCompleted || hasNote || hasPhoto || hasVoice) {
+                    map[dk.epochDay] = TimelineDayDot(
+                        dateKey = dk,
+                        hasCompletedHabit = hasCompleted,
+                        hasNote = hasNote,
+                        hasPhoto = hasPhoto,
+                        hasVoice = hasVoice,
+                        score = summary.score
+                    )
+                }
+            }
+            map
+        }
+    }
 
     // Build all days within [effectiveStart..effectiveEnd] off the Main thread
     val emptyBundle = remember {
@@ -264,12 +314,13 @@ fun AnalyticsArchiveScreen(
             }
 
             val allIsos = LinkedHashSet<String>()
-            var cursor = effectiveStart
-            var steps = 0
-            while (cursor <= effectiveEnd && steps < 400) {
-                allIsos.add(cursor.toIsoString())
-                cursor = cursor.plusDays(1)
-                steps++
+            val spanDays = effectiveStart.daysUntil(effectiveEnd).coerceAtLeast(0)
+            if (spanDays <= 400) {
+                var cursor = effectiveStart
+                while (cursor <= effectiveEnd) {
+                    allIsos.add(cursor.toIsoString())
+                    cursor = cursor.plusDays(1)
+                }
             }
             allIsos.addAll(explicitIsosInRange)
 
@@ -475,18 +526,69 @@ fun AnalyticsArchiveScreen(
             }
         }
 
-        // --- 2. Freeform Custom Date Range Card (Presets + Von / Bis DatePickers) ---
+        // --- 2. Dynamic Zoomable Timeline Slider Card (with real data dots & Weeks/Months/Years/All-Time) ---
         item(key = "analytics_date_range_card", contentType = "analytics_date_range_card") {
+            TimelineRangeSliderCard(
+                timelineStart = earliestRecordedDate,
+                timelineEnd = today,
+                selectedStart = effectiveStart,
+                selectedEnd = effectiveEnd,
+                zoomLevel = zoomLevel,
+                isAllTime = isAllTime,
+                dayDotsByEpoch = dayDotsByEpoch,
+                heroBrush = neonHeroBrush,
+                onRangeChange = { newStart, newEnd, newAllTime ->
+                    customStartDate = newStart
+                    customEndDate = newEnd
+                    isAllTime = newAllTime
+                },
+                onZoomLevelChange = { newLevel ->
+                    zoomLevel = newLevel
+                },
+                kpiContent = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeonKpiMiniBadge(
+                            label = if (isAr) "أيام" else "Tage",
+                            value = rangeData.dayItems.size.toString(),
+                            neonColor = Color(0xFF00F0FF),
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonKpiMiniBadge(
+                            label = if (isAr) "منجَز" else "Erledigt",
+                            value = rangeData.totalCompletedHabits.toString(),
+                            neonColor = Color(0xFF00FF88),
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonKpiMiniBadge(
+                            label = if (isAr) "صور" else "Fotos",
+                            value = rangeData.photos.size.toString(),
+                            neonColor = Color(0xFFE040FB),
+                            modifier = Modifier.weight(1f)
+                        )
+                        NeonKpiMiniBadge(
+                            label = if (isAr) "تسجيلات" else "Aufnahmen",
+                            value = rangeData.voiceNotes.size.toString(),
+                            neonColor = Color(0xFFFFEA00),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            )
+        }
+
+        // --- 2b. Moved Export & Share Card (uses the currently selected timeline range!) ---
+        item(key = "analytics_export_card", contentType = "analytics_export_card") {
             Surface(
                 shape = AnalyticsShape22,
-                color = Color.Transparent,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 0.dp,
-                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(AnalyticsShape22)
-                    .background(neonHeroBrush)
-                    .testTag("analytics_range_card")
+                    .testTag("analytics_export_card")
             ) {
                 Column(
                     modifier = Modifier
@@ -495,201 +597,126 @@ fun AnalyticsArchiveScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.DateRange,
-                                contentDescription = null,
-                                tint = Color(0xFF00F0FF),
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Zeitraum frei wählen",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = AnalyticsShape9,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Archive,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = strings.exportSectionTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val rangeSummary = if (isAllTime) {
+                                    if (isAr) "كل الوقت (${formatGermanDate(effectiveStart)} – ${formatGermanDate(effectiveEnd)})"
+                                    else "Alle Zeiten (${formatGermanDate(effectiveStart)} – ${formatGermanDate(effectiveEnd)})"
+                                } else {
+                                    "${formatGermanDate(effectiveStart)} – ${formatGermanDate(effectiveEnd)}"
+                                }
+                                Text(
+                                    text = rangeSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                        Text(
-                            text = "${formatGermanDate(effectiveStart)} – ${formatGermanDate(effectiveEnd)}",
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF00FF88)
-                        )
                     }
 
-                    // Quick Range Chips
-                    Row(
+                    Text(
+                        text = if (isAr) {
+                            "يشمل التصدير كل الملفات والبيانات: ${rangeData.dayItems.size} يوم • ${uiState.habits.size} عادة • ${rangeData.photos.size} صورة • ${rangeData.voiceNotes.size} تسجيل صوتي"
+                        } else {
+                            "Enthält alles im Zeitraum: ${rangeData.dayItems.size} Tage • ${uiState.habits.size} Gewohnheiten • ${rangeData.photos.size} Fotos • ${rangeData.voiceNotes.size} Aufnahmen"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Button(
+                        onClick = {
+                            if (!isExportingZip) {
+                                isExportingZip = true
+                                onExportZipRange(effectiveStart, effectiveEnd, isAllTime) {
+                                    isExportingZip = false
+                                }
+                            }
+                        },
+                        enabled = !isExportingZip,
+                        shape = AnalyticsShape12,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .height(48.dp)
+                            .testTag("analytics_export_zip_btn")
                     ) {
-                        AnalyticsRangePreset.entries.forEach { preset ->
-                            val selected = selectedPreset == preset
-                            Surface(
-                                shape = AnalyticsShape11,
-                                color = if (selected) Color(0xFF00F0FF) else Color.White.copy(alpha = 0.10f),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (selected) Color(0xFF00F0FF) else Color.White.copy(alpha = 0.24f)
-                                ),
-                                onClick = { selectedPreset = preset },
-                                modifier = Modifier.testTag("analytics_preset_${preset.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = preset.labelDe,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color(0xFF03131A) else Color.White,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                )
-                            }
+                        if (isExportingZip) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Archive,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.exportZipButton, fontWeight = FontWeight.Bold)
                     }
 
-                    // Custom Start (Von) & End (Bis) Date Picker Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = AnalyticsShape12,
-                            color = Color.Black.copy(alpha = 0.32f),
-                            border = BorderStroke(1.dp, Color(0xFF00F0FF).copy(alpha = 0.55f)),
-                            onClick = {
-                                DatePickerDialog(
-                                    context,
-                                    { _, y, m, d ->
-                                        customStartDate = DateKey(y, m + 1, d)
-                                        if (customEndDate < customStartDate) {
-                                            customEndDate = customStartDate
-                                        }
-                                        selectedPreset = AnalyticsRangePreset.CUSTOM
-                                    },
-                                    effectiveStart.year,
-                                    effectiveStart.month - 1,
-                                    effectiveStart.day
-                                ).show()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("analytics_from_date_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Von (Startdatum)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.72f)
-                                    )
-                                    Text(
-                                        text = formatGermanDate(effectiveStart),
-                                        fontFamily = DisplayFontFamily,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00F0FF)
-                                    )
+                    FilledTonalButton(
+                        onClick = {
+                            if (!isCopyingAi) {
+                                isCopyingAi = true
+                                onCopyForAiRange(effectiveStart, effectiveEnd, isAllTime) {
+                                    isCopyingAi = false
                                 }
-                                Icon(
-                                    imageVector = Icons.Filled.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = Color(0xFF00F0FF),
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
-                        }
-
-                        Surface(
-                            shape = AnalyticsShape12,
-                            color = Color.Black.copy(alpha = 0.32f),
-                            border = BorderStroke(1.dp, Color(0xFFE040FB).copy(alpha = 0.55f)),
-                            onClick = {
-                                DatePickerDialog(
-                                    context,
-                                    { _, y, m, d ->
-                                        customEndDate = DateKey(y, m + 1, d)
-                                        if (customStartDate > customEndDate) {
-                                            customStartDate = customEndDate
-                                        }
-                                        selectedPreset = AnalyticsRangePreset.CUSTOM
-                                    },
-                                    effectiveEnd.year,
-                                    effectiveEnd.month - 1,
-                                    effectiveEnd.day
-                                ).show()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("analytics_to_date_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Bis (Enddatum)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.72f)
-                                    )
-                                    Text(
-                                        text = formatGermanDate(effectiveEnd),
-                                        fontFamily = DisplayFontFamily,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFE040FB)
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Filled.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = Color(0xFFE040FB),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // 4 Glowing Neon Summary KPI Badges
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        },
+                        enabled = !isCopyingAi,
+                        shape = AnalyticsShape12,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("analytics_copy_ai_btn")
                     ) {
-                        NeonKpiMiniBadge(
-                            label = "Tage",
-                            value = rangeData.dayItems.size.toString(),
-                            neonColor = Color(0xFF00F0FF),
-                            modifier = Modifier.weight(1f)
-                        )
-                        NeonKpiMiniBadge(
-                            label = "Erledigt",
-                            value = rangeData.totalCompletedHabits.toString(),
-                            neonColor = Color(0xFF00FF88),
-                            modifier = Modifier.weight(1f)
-                        )
-                        NeonKpiMiniBadge(
-                            label = "Fotos",
-                            value = rangeData.photos.size.toString(),
-                            neonColor = Color(0xFFE040FB),
-                            modifier = Modifier.weight(1f)
-                        )
-                        NeonKpiMiniBadge(
-                            label = "Aufnahmen",
-                            value = rangeData.voiceNotes.size.toString(),
-                            neonColor = Color(0xFFFFEA00),
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (isCopyingAi) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.copyForAiButton, fontWeight = FontWeight.Bold)
                     }
                 }
             }

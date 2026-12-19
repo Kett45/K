@@ -14,12 +14,14 @@ import com.example.data.ClockAlarmEntity
 import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
 import com.example.data.DayNoteEntity
+import com.example.data.DayPhotoEntity
 import com.example.data.DisplayScalePreset
 import com.example.data.DisplayScaleResolver
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
 import com.example.data.HabitEntity
+import com.example.data.HabitType
 import com.example.data.ReminderEntity
 import com.example.data.SettingsStore
 import com.example.data.SleepSchedule
@@ -31,7 +33,7 @@ import com.example.data.UiVisibilitySettings
 import com.example.data.VoiceNoteEntity
 import com.example.data.WorldCityEntity
 import com.example.localization.stringsFor
-import com.example.stats.StatsEngine
+import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
 import com.example.util.formatNumberClean
@@ -67,6 +69,7 @@ object ExportBackupManager {
         val goals: List<GoalEntity>,
         val reminders: List<ReminderEntity>,
         val voiceNotes: List<VoiceNoteEntity>,
+        val dayPhotos: List<DayPhotoEntity>,
         val freezes: List<StreakFreezeEntity>,
         val clockAlarms: List<ClockAlarmEntity>,
         val timerPresets: List<TimerPresetEntity>,
@@ -83,6 +86,7 @@ object ExportBackupManager {
             goals = db.goalDao().getAll(),
             reminders = db.reminderDao().getAll(),
             voiceNotes = db.voiceNoteDao().getAll(),
+            dayPhotos = db.dayPhotoDao().getAll(),
             freezes = db.streakFreezeDao().getAll(),
             clockAlarms = db.clockAlarmDao().getAll(),
             timerPresets = db.timerPresetDao().getAll(),
@@ -90,19 +94,161 @@ object ExportBackupManager {
         )
     }
 
-    private fun dateMatchesScope(dateIso: String, scope: ExportScope, monthKey: MonthKey): Boolean {
+    private fun resolveScopeRange(
+        snap: SnapshotData,
+        scope: ExportScope,
+        monthKey: MonthKey
+    ): Triple<DateKey, DateKey, Boolean> {
+        val today = DateKey.today()
         return when (scope) {
-            ExportScope.ALL -> true
-            ExportScope.MONTH -> dateIso.startsWith(monthKey.toIsoString())
-            ExportScope.LAST_30_DAYS -> {
-                val minDate = DateKey.today().plusDays(-29).toIsoString()
-                dateIso >= minDate
+            ExportScope.ALL -> {
+                val minIso = buildList {
+                    addAll(snap.entries.map { it.date })
+                    addAll(snap.notes.map { it.date })
+                    addAll(snap.dayPhotos.map { it.date })
+                    addAll(snap.voiceNotes.map { it.date })
+                    addAll(snap.freezes.map { it.date })
+                    addAll(snap.habits.map { it.startDate })
+                }.filter { it.length == 10 }.minOrNull()
+                val maxIso = buildList {
+                    addAll(snap.entries.map { it.date })
+                    addAll(snap.notes.map { it.date })
+                    addAll(snap.dayPhotos.map { it.date })
+                    addAll(snap.voiceNotes.map { it.date })
+                    addAll(snap.freezes.map { it.date })
+                    add(today.toIsoString())
+                }.filter { it.length == 10 }.maxOrNull()
+                val start = minIso?.let { runCatching { DateKey.parse(it) }.getOrNull() } ?: today
+                val end = maxIso?.let { runCatching { DateKey.parse(it) }.getOrNull() } ?: today
+                Triple(minOf(start, end), maxOf(start, end), true)
             }
+            ExportScope.MONTH -> Triple(monthKey.firstDate(), monthKey.lastDate(), false)
+            ExportScope.LAST_30_DAYS -> Triple(today.plusDays(-29), today, false)
         }
     }
 
+    private fun dateMatchesRange(
+        dateIso: String,
+        startIso: String,
+        endIso: String,
+        isAllTime: Boolean
+    ): Boolean = isAllTime || (dateIso in startIso..endIso)
+
+    private fun goalMatchesRange(
+        goal: GoalEntity,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean
+    ): Boolean {
+        if (isAllTime) return true
+        val startIso = startDate.toIsoString()
+        val endIso = endDate.toIsoString()
+        return when (goal.scope) {
+            "DAY" -> goal.periodKey in startIso..endIso
+            "MONTH" -> goal.periodKey in startDate.toMonthKey()..endDate.toMonthKey()
+            "QUARTER" -> goal.periodKey in startDate.toQuarterKey()..endDate.toQuarterKey()
+            "YEAR" -> goal.periodKey in startDate.toYearKey()..endDate.toYearKey()
+            "WEEK" -> {
+                val weekDates = DateGridHelper.datesForWeekKey(goal.periodKey)
+                weekDates.any { it in startDate..endDate }
+            }
+            else -> goal.targetDate?.let { it in startIso..endIso } ?: true
+        }
+    }
+
+    private fun buildAiPromptHeader(language: AppLanguage, rangeLabel: String, photoCount: Int, voiceCount: Int): String {
+        return if (language == AppLanguage.AR) {
+            """
+            |أنت مدرب عادات شخصي عملي ومتعاطف. حلّل بيانات عاداتي وأهدافي وملاحظاتي وملفات الوسائط التالية للفترة ($rangeLabel) بدقة، ثم قدّم لي:
+            |1. أهم 3 أنماط (نقاط قوتي وأوقات التراجع).
+            |2. تحليل أسباب الأيام الضعيفة بناءً على الملاحظات والفترات.
+            |3. خطة عملية بسيطة من 3 خطوات للأسبوع القادم.
+            |ملاحظة: يشمل الأرشيف ($photoCount صور، $voiceCount تسجيلات صوتية) بأسمائها وتواريخها.
+            |تكلّم معي بعربية بسيطة وواضحة ومباشرة.
+            |
+            |---
+            |
+            """.trimMargin()
+        } else {
+            """
+            |Du bist ein pragmatischer, motivierender Gewohnheits-Coach. Analysiere meine vollständigen Daten, Gewohnheiten, Ziele, Tagebuch-Notizen und Medien-Metadaten für den Zeitraum ($rangeLabel) und gib mir:
+            |1. Die 3 wichtigsten Muster (Stärken & schwache Phasen).
+            |2. Mögliche Ursachen für schwache Tage anhand der Notizen, Tagesabschnitte und Wochentage.
+            |3. Einen einfachen, konkreten 3-Schritte-Plan für die nächste Woche.
+            |Hinweis: Im gewählten Zeitraum sind $photoCount Foto(s) und $voiceCount Sprachaufnahme(n) mit Titel, Datum und Dateiname dokumentiert.
+            |Antworte klar, freundlich und auf Deutsch.
+            |
+            |---
+            |
+            """.trimMargin()
+        }
+    }
+
+    private fun buildArchiveFileMapForPhotos(photos: List<DayPhotoEntity>): Map<Long, String> {
+        val map = LinkedHashMap<Long, String>(photos.size)
+        val usedNames = mutableSetOf<String>()
+        val timeFmt = SimpleDateFormat("HH-mm", Locale.US)
+        for (p in photos.sortedWith(compareBy({ it.date }, { it.createdAt }))) {
+            val src = File(p.filePath)
+            if (!src.exists() || !src.isFile) continue
+            val ext = src.extension.lowercase(Locale.US).ifBlank { "jpg" }
+            val hhmm = timeFmt.format(Date(p.createdAt))
+            val safeTitle = sanitizeFileName(p.title).ifBlank { "foto" }
+            var candidate = "photos/${p.date}_${hhmm}_${safeTitle}.$ext"
+            var suffix = 2
+            while (candidate in usedNames) {
+                candidate = "photos/${p.date}_${hhmm}_${safeTitle}_$suffix.$ext"
+                suffix++
+            }
+            usedNames.add(candidate)
+            map[p.id] = candidate
+        }
+        return map
+    }
+
+    private fun buildArchiveFileMapForVoices(voices: List<VoiceNoteEntity>): Map<Long, String> {
+        val map = LinkedHashMap<Long, String>(voices.size)
+        val usedNames = mutableSetOf<String>()
+        val timeFmt = SimpleDateFormat("HH-mm", Locale.US)
+        for (v in voices.sortedWith(compareBy({ it.date }, { it.createdAt }))) {
+            val src = File(v.filePath)
+            if (!src.exists() || !src.isFile) continue
+            val ext = src.extension.lowercase(Locale.US).ifBlank { "m4a" }
+            val hhmm = timeFmt.format(Date(v.createdAt))
+            val safeTitle = sanitizeFileName(v.title).ifBlank { "voice" }
+            var candidate = "audio/${v.date}_${hhmm}_${safeTitle}.$ext"
+            var suffix = 2
+            while (candidate in usedNames) {
+                candidate = "audio/${v.date}_${hhmm}_${safeTitle}_$suffix.$ext"
+                suffix++
+            }
+            usedNames.add(candidate)
+            map[v.id] = candidate
+        }
+        return map
+    }
+
+    private fun formatRangeDisplayLabel(
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean,
+        language: AppLanguage
+    ): String {
+        val s = formatShortGermanDate(startDate)
+        val e = formatShortGermanDate(endDate)
+        val range = if (s == e) s else "$s – $e"
+        return if (isAllTime) {
+            if (language == AppLanguage.AR) "كل الوقت ($range)" else "Alle Zeiten ($range)"
+        } else {
+            range
+        }
+    }
+
+    private fun formatShortGermanDate(d: DateKey): String =
+        "${d.day.toString().padStart(2, '0')}.${d.month.toString().padStart(2, '0')}.${d.year}"
+
     /**
-     * Builds the ready-to-paste "Copy for AI" prompt + markdown report (100% offline).
+     * Builds the ready-to-paste "Copy for AI" prompt + markdown report (100% offline) for a legacy ExportScope.
      */
     suspend fun buildCopyForAiText(
         db: AdatyDatabase,
@@ -111,37 +257,58 @@ object ExportBackupManager {
         monthKey: MonthKey
     ): String = withContext(Dispatchers.IO) {
         val snap = readSnapshot(db, settingsStore)
-        val strings = stringsFor(snap.settings.language)
-        val reportMd = buildMarkdownReport(snap, scope, monthKey, strings.language)
-
-        val promptHeader = if (snap.settings.language == AppLanguage.AR) {
-            """
-            |أنت مدرب عادات شخصي عملي ومتعاطف. حلّل بيانات عاداتي وأهدافي وملاحظاتي التالية بدقة، ثم قدّم لي:
-            |1. أهم 3 أنماط (نقاط قوتي وأوقات التراجع).
-            |2. تحليل أسباب الأيام الضعيفة بناءً على الملاحظات والفترات.
-            |3. خطة عملية بسيطة من 3 خطوات للأسبوع القادم.
-            |تكلّم معي بعربية بسيطة وواضحة ومباشرة.
-            |
-            |---
-            |
-            """.trimMargin()
-        } else {
-            """
-            |Du bist ein pragmatischer, motivierender Gewohnheits-Coach. Analysiere meine folgenden Gewohnheitsdaten, Ziele und Notizen und gib mir:
-            |1. Die 3 wichtigsten Muster (Stärken & schwache Phasen).
-            |2. Mögliche Ursachen für schwache Tage anhand der Notizen.
-            |3. Einen einfachen 3-Schritte-Plan für die nächste Woche.
-            |Antworte klar, freundlich und auf Deutsch.
-            |
-            |---
-            |
-            """.trimMargin()
-        }
-        promptHeader + reportMd
+        val (startDate, endDate, isAllTime) = resolveScopeRange(snap, scope, monthKey)
+        buildCopyForAiTextInternal(snap, startDate, endDate, isAllTime)
     }
 
     /**
-     * Creates a clean ZIP export package in cacheDir/exports/ and returns the File ready for FileProvider sharing.
+     * Builds the ready-to-paste "Copy for AI" prompt + complete markdown report for an exact date range.
+     */
+    suspend fun buildCopyForAiTextForRange(
+        db: AdatyDatabase,
+        settingsStore: SettingsStore,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean
+    ): String = withContext(Dispatchers.IO) {
+        val snap = readSnapshot(db, settingsStore)
+        val orderedStart = minOf(startDate, endDate)
+        val orderedEnd = maxOf(startDate, endDate)
+        buildCopyForAiTextInternal(snap, orderedStart, orderedEnd, isAllTime)
+    }
+
+    private fun buildCopyForAiTextInternal(
+        snap: SnapshotData,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean
+    ): String {
+        val startIso = startDate.toIsoString()
+        val endIso = endDate.toIsoString()
+        val filteredPhotos = snap.dayPhotos.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredVoices = snap.voiceNotes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val photoMap = buildArchiveFileMapForPhotos(filteredPhotos)
+        val voiceMap = buildArchiveFileMapForVoices(filteredVoices)
+        val rangeLabel = formatRangeDisplayLabel(startDate, endDate, isAllTime, snap.settings.language)
+        val reportMd = buildMarkdownReport(
+            snap = snap,
+            startDate = startDate,
+            endDate = endDate,
+            isAllTime = isAllTime,
+            photoArchiveMap = photoMap,
+            voiceArchiveMap = voiceMap,
+            language = snap.settings.language
+        )
+        return buildAiPromptHeader(
+            language = snap.settings.language,
+            rangeLabel = rangeLabel,
+            photoCount = filteredPhotos.size,
+            voiceCount = filteredVoices.size
+        ) + reportMd
+    }
+
+    /**
+     * Creates a clean complete ZIP export package for a legacy ExportScope.
      */
     suspend fun createExportZip(
         context: Context,
@@ -151,63 +318,156 @@ object ExportBackupManager {
         monthKey: MonthKey
     ): File = withContext(Dispatchers.IO) {
         val snap = readSnapshot(db, settingsStore)
-        val filteredEntries = snap.entries.filter { dateMatchesScope(it.date, scope, monthKey) }
-        val filteredNotes = snap.notes.filter { dateMatchesScope(it.date, scope, monthKey) }
-        val filteredVoices = snap.voiceNotes.filter { dateMatchesScope(it.date, scope, monthKey) }
-        val filteredFreezes = snap.freezes.filter { dateMatchesScope(it.date, scope, monthKey) }
+        val (startDate, endDate, isAllTime) = resolveScopeRange(snap, scope, monthKey)
+        createExportZipInternal(context, snap, startDate, endDate, isAllTime)
+    }
+
+    /**
+     * Creates a clean complete ZIP export package in cacheDir/exports/ for an exact date range.
+     * Includes ALL data: days, habits, entries, notes, goals, streak freezes, photos (+ actual files),
+     * voice recordings (+ actual files), README.txt, report.md (ChatGPT/Claude ready), entries.csv,
+     * days_summary.csv, and data.json.
+     */
+    suspend fun createExportZipForRange(
+        context: Context,
+        db: AdatyDatabase,
+        settingsStore: SettingsStore,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean
+    ): File = withContext(Dispatchers.IO) {
+        val snap = readSnapshot(db, settingsStore)
+        val orderedStart = minOf(startDate, endDate)
+        val orderedEnd = maxOf(startDate, endDate)
+        createExportZipInternal(context, snap, orderedStart, orderedEnd, isAllTime)
+    }
+
+    private fun createExportZipInternal(
+        context: Context,
+        snap: SnapshotData,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean
+    ): File {
+        val startIso = startDate.toIsoString()
+        val endIso = endDate.toIsoString()
+
+        val filteredEntries = snap.entries.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredNotes = snap.notes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredPhotos = snap.dayPhotos.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredVoices = snap.voiceNotes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredFreezes = snap.freezes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredGoals = snap.goals.filter { goalMatchesRange(it, startDate, endDate, isAllTime) }
+
+        val photoArchiveMap = buildArchiveFileMapForPhotos(filteredPhotos)
+        val voiceArchiveMap = buildArchiveFileMapForVoices(filteredVoices)
 
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        // Clean old temp export zips
         exportDir.listFiles()?.forEach { if (it.name.endsWith(".zip")) it.delete() }
 
-        val scopeLabel = when (scope) {
-            ExportScope.ALL -> "all"
-            ExportScope.MONTH -> monthKey.toIsoString()
-            ExportScope.LAST_30_DAYS -> "last30days"
-        }
+        val scopeFileTag = if (isAllTime) "all" else "${startIso}_to_${endIso}"
+        val rangeLabel = formatRangeDisplayLabel(startDate, endDate, isAllTime, snap.settings.language)
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val zipFile = File(exportDir, "adaty_export_${scopeLabel}_$stamp.zip")
+        val zipFile = File(exportDir, "adaty_export_${scopeFileTag}_$stamp.zip")
+
+        val allExportDates = collectExportDates(snap, startDate, endDate, isAllTime, filteredEntries, filteredNotes, filteredPhotos, filteredVoices, filteredFreezes)
 
         ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
             // 1. README.txt
-            writeZipText(zos, "README.txt", buildReadmeTxt(scopeLabel, snap.settings.language))
+            writeZipText(
+                zos,
+                "README.txt",
+                buildReadmeTxt(
+                    scopeLabel = rangeLabel,
+                    language = snap.settings.language,
+                    dayCount = allExportDates.size,
+                    habitCount = snap.habits.size,
+                    entryCount = filteredEntries.size,
+                    noteCount = filteredNotes.size,
+                    goalCount = filteredGoals.size,
+                    photoCount = filteredPhotos.size,
+                    packedPhotoCount = photoArchiveMap.size,
+                    voiceCount = filteredVoices.size,
+                    packedVoiceCount = voiceArchiveMap.size
+                )
+            )
 
-            // 2. report.md
-            writeZipText(zos, "report.md", buildMarkdownReport(snap, scope, monthKey, snap.settings.language))
+            // 2. report.md (ChatGPT / Claude ready with full details)
+            val reportMd = buildAiPromptHeader(
+                language = snap.settings.language,
+                rangeLabel = rangeLabel,
+                photoCount = filteredPhotos.size,
+                voiceCount = filteredVoices.size
+            ) + buildMarkdownReport(
+                snap = snap,
+                startDate = startDate,
+                endDate = endDate,
+                isAllTime = isAllTime,
+                photoArchiveMap = photoArchiveMap,
+                voiceArchiveMap = voiceArchiveMap,
+                language = snap.settings.language
+            )
+            writeZipText(zos, "report.md", reportMd)
 
-            // 3. entries.csv (UTF-8 with BOM for Excel Arabic support)
-            writeZipText(zos, "entries.csv", buildEntriesCsv(snap, filteredEntries, filteredNotes))
+            // 3. entries.csv (UTF-8 with BOM for Excel Arabic & German support)
+            writeZipText(
+                zos,
+                "entries.csv",
+                buildEntriesCsv(snap, filteredEntries, filteredNotes, filteredPhotos, filteredVoices)
+            )
 
-            // 4. data.json
+            // 4. days_summary.csv (one row per day with habits, notes, media counts & titles)
+            writeZipText(
+                zos,
+                "days_summary.csv",
+                buildDaysSummaryCsv(
+                    snap = snap,
+                    dates = allExportDates,
+                    filteredEntries = filteredEntries,
+                    filteredNotes = filteredNotes,
+                    filteredPhotos = filteredPhotos,
+                    filteredVoices = filteredVoices,
+                    filteredFreezes = filteredFreezes
+                )
+            )
+
+            // 5. data.json (complete structured snapshot of everything in scope)
             val jsonObj = buildExportJson(
                 snap = snap,
                 entries = filteredEntries,
                 notes = filteredNotes,
+                goals = filteredGoals,
+                photos = filteredPhotos,
                 voices = filteredVoices,
                 freezes = filteredFreezes,
-                scopeLabel = scopeLabel
+                photoArchiveMap = photoArchiveMap,
+                voiceArchiveMap = voiceArchiveMap,
+                scopeLabel = scopeFileTag,
+                rangeStart = startIso,
+                rangeEnd = endIso,
+                isAllTime = isAllTime
             )
             writeZipText(zos, "data.json", jsonObj.toString(2))
 
-            // 5. audio/ folder with YYYY-MM-DD_HH-mm_title.m4a
-            val usedNames = mutableSetOf<String>()
-            val timeFmt = SimpleDateFormat("HH-mm", Locale.US)
-            for (v in filteredVoices) {
-                val src = File(v.filePath)
-                if (!src.exists() || !src.isFile) continue
-                val hhmm = timeFmt.format(Date(v.createdAt))
-                val safeTitle = sanitizeFileName(v.title).ifBlank { "voice" }
-                var candidate = "audio/${v.date}_${hhmm}_${safeTitle}.m4a"
-                var suffix = 2
-                while (candidate in usedNames) {
-                    candidate = "audio/${v.date}_${hhmm}_${safeTitle}_$suffix.m4a"
-                    suffix++
+            // 6. photos/ folder with actual image files
+            for (p in filteredPhotos) {
+                val entryName = photoArchiveMap[p.id] ?: continue
+                val src = File(p.filePath)
+                if (src.exists() && src.isFile) {
+                    writeZipFile(zos, entryName, src)
                 }
-                usedNames.add(candidate)
-                writeZipFile(zos, candidate, src)
+            }
+
+            // 7. audio/ folder with actual voice recording files
+            for (v in filteredVoices) {
+                val entryName = voiceArchiveMap[v.id] ?: continue
+                val src = File(v.filePath)
+                if (src.exists() && src.isFile) {
+                    writeZipFile(zos, entryName, src)
+                }
             }
         }
-        zipFile
+        return zipFile
     }
 
     fun launchShareZip(context: Context, zipFile: File, chooserTitle: String) {
@@ -249,6 +509,16 @@ object ExportBackupManager {
             if (f.exists() && f.isFile) {
                 val rel = "audio/${f.name}"
                 mediaMap[v.filePath] = rel
+                filesToPack.add(rel to f)
+            }
+        }
+
+        // Day photos
+        for (p in snap.dayPhotos) {
+            val f = File(p.filePath)
+            if (f.exists() && f.isFile) {
+                val rel = "photos/${f.name}"
+                mediaMap[p.filePath] = rel
                 filesToPack.add(rel to f)
             }
         }
@@ -320,6 +590,7 @@ object ExportBackupManager {
             ?: throw IllegalStateException("Unable to open backup file")
 
         val voiceDir = File(context.filesDir, "voice_notes").apply { mkdirs() }
+        val photoDir = File(context.filesDir, "day_photos").apply { mkdirs() }
         val alarmMediaDir = File(context.filesDir, "alarm_media").apply { mkdirs() }
 
         var backupJsonText: String? = null
@@ -340,6 +611,14 @@ object ExportBackupManager {
                             val fileName = File(name).name
                             if (fileName.isNotBlank()) {
                                 val dest = File(voiceDir, fileName)
+                                FileOutputStream(dest).use { zis.copyTo(it) }
+                                restoredFiles[name] = dest.absolutePath
+                            }
+                        }
+                        name.startsWith("photos/") -> {
+                            val fileName = File(name).name
+                            if (fileName.isNotBlank()) {
+                                val dest = File(photoDir, fileName)
                                 FileOutputStream(dest).use { zis.copyTo(it) }
                                 restoredFiles[name] = dest.absolutePath
                             }
@@ -382,6 +661,7 @@ object ExportBackupManager {
         val goals = parseGoals(root.optJSONArray("goals"))
         val reminders = parseReminders(root.optJSONArray("reminders"), restoredFiles)
         val voices = parseVoiceNotes(root.optJSONArray("voiceNotes"), restoredFiles)
+        val dayPhotos = parseDayPhotos(root.optJSONArray("dayPhotos"), restoredFiles)
         val freezes = parseFreezes(root.optJSONArray("freezes"))
         val clockAlarms = parseClockAlarms(root.optJSONArray("clockAlarms"), restoredFiles)
         val timerPresets = parseTimerPresets(root.optJSONArray("timerPresets"))
@@ -395,6 +675,7 @@ object ExportBackupManager {
             db.dayEntryDao().deleteAll()
             db.dayNoteDao().deleteAll()
             db.voiceNoteDao().deleteAll()
+            db.dayPhotoDao().deleteAll()
             db.goalDao().deleteAll()
             db.habitDao().deleteAll()
             db.slotDao().deleteAll()
@@ -409,6 +690,7 @@ object ExportBackupManager {
             if (goals.isNotEmpty()) db.goalDao().insertAll(goals)
             if (reminders.isNotEmpty()) db.reminderDao().insertAll(reminders)
             if (voices.isNotEmpty()) db.voiceNoteDao().insertAll(voices)
+            if (dayPhotos.isNotEmpty()) db.dayPhotoDao().insertAll(dayPhotos)
             if (freezes.isNotEmpty()) db.streakFreezeDao().insertAll(freezes)
             if (clockAlarms.isNotEmpty()) db.clockAlarmDao().insertAll(clockAlarms)
             if (timerPresets.isNotEmpty()) db.timerPresetDao().insertAll(timerPresets)
@@ -428,92 +710,262 @@ object ExportBackupManager {
 
     // --- Serialization Helpers ---
 
+    private fun collectExportDates(
+        snap: SnapshotData,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean,
+        filteredEntries: List<DayEntryEntity>,
+        filteredNotes: List<DayNoteEntity>,
+        filteredPhotos: List<DayPhotoEntity>,
+        filteredVoices: List<VoiceNoteEntity>,
+        filteredFreezes: List<StreakFreezeEntity>
+    ): List<String> {
+        val explicitDates = buildSet {
+            filteredEntries.mapTo(this) { it.date }
+            filteredNotes.mapTo(this) { it.date }
+            filteredPhotos.mapTo(this) { it.date }
+            filteredVoices.mapTo(this) { it.date }
+            filteredFreezes.mapTo(this) { it.date }
+        }
+        val spanDays = startDate.daysUntil(endDate).coerceAtLeast(0)
+        val merged = LinkedHashSet<String>()
+        if (spanDays <= 400) {
+            var cursor = startDate
+            while (cursor <= endDate) {
+                merged.add(cursor.toIsoString())
+                cursor = cursor.plusDays(1)
+            }
+        }
+        merged.addAll(explicitDates)
+        if (isAllTime) {
+            merged.add(DateKey.today().toIsoString())
+        }
+        return merged.filter { it.length == 10 }.sorted()
+    }
+
     private fun buildMarkdownReport(
         snap: SnapshotData,
-        scope: ExportScope,
-        monthKey: MonthKey,
+        startDate: DateKey,
+        endDate: DateKey,
+        isAllTime: Boolean,
+        photoArchiveMap: Map<Long, String>,
+        voiceArchiveMap: Map<Long, String>,
         language: AppLanguage
     ): String {
         val strings = stringsFor(language)
-        val entriesByDate = snap.entries.groupBy { it.date }.mapValues { (_, l) -> l.associateBy { it.habitId } }
-        val notesByDate = snap.notes.associate { it.date to it.text }
-        val voicesByDate = snap.voiceNotes.groupBy { it.date }
-        val stats = StatsEngine.computeMonthStats(
-            monthKey = monthKey,
-            slots = snap.slots,
-            habits = snap.habits,
-            entriesByDate = entriesByDate,
-            notesByDate = notesByDate,
-            voiceNotesByDate = voicesByDate,
-            goals = snap.goals,
-            freezes = snap.freezes,
-            startIsoDay = snap.settings.resolvedStartIsoDay(),
-            strings = strings
+        val isAr = language == AppLanguage.AR
+        val startIso = startDate.toIsoString()
+        val endIso = endDate.toIsoString()
+
+        val filteredEntries = snap.entries.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredNotes = snap.notes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredPhotos = snap.dayPhotos.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredVoices = snap.voiceNotes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredFreezes = snap.freezes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
+        val filteredGoals = snap.goals.filter { goalMatchesRange(it, startDate, endDate, isAllTime) }
+
+        val entriesByDate = filteredEntries.groupBy { it.date }.mapValues { (_, l) -> l.associateBy { it.habitId } }
+        val notesByDate = filteredNotes.associate { it.date to it.text }
+        val photosByDate = filteredPhotos.groupBy { it.date }
+        val voicesByDate = filteredVoices.groupBy { it.date }
+        val freezesByDate = filteredFreezes.groupBy { it.date }
+        val slotsById = snap.slots.associateBy { it.id }
+        val habitsById = snap.habits.associateBy { it.id }
+
+        val allDates = collectExportDates(
+            snap = snap,
+            startDate = startDate,
+            endDate = endDate,
+            isAllTime = isAllTime,
+            filteredEntries = filteredEntries,
+            filteredNotes = filteredNotes,
+            filteredPhotos = filteredPhotos,
+            filteredVoices = filteredVoices,
+            filteredFreezes = filteredFreezes
         )
 
+        var totalScheduled = 0
+        var totalCompleted = 0
+        val weekdayTotals = IntArray(8)
+        val weekdayCompleted = IntArray(8)
+        val slotTotals = mutableMapOf<Long, Int>()
+        val slotCompleted = mutableMapOf<Long, Int>()
+
+        val todayIso = DateKey.today().toIsoString()
+        for (iso in allDates) {
+            val dk = runCatching { DateKey.parse(iso) }.getOrNull() ?: continue
+            val dow = dk.isoDayOfWeek()
+            val dayEntries = entriesByDate[iso].orEmpty()
+            val countForStats = iso <= todayIso || dayEntries.isNotEmpty()
+            if (!countForStats) continue
+            for (h in snap.habits) {
+                if (!h.appliesToDate(iso)) continue
+                val done = AdatyRepository.isEntryCompleted(h, dayEntries[h.id])
+                totalScheduled++
+                weekdayTotals[dow]++
+                slotTotals[h.slotId] = (slotTotals[h.slotId] ?: 0) + 1
+                if (done) {
+                    totalCompleted++
+                    weekdayCompleted[dow]++
+                    slotCompleted[h.slotId] = (slotCompleted[h.slotId] ?: 0) + 1
+                }
+            }
+        }
+        val overallRate = if (totalScheduled > 0) totalCompleted.toFloat() / totalScheduled.toFloat() else 0f
+        val rangeLabel = formatRangeDisplayLabel(startDate, endDate, isAllTime, language)
+
         val sb = StringBuilder()
-        val isAr = language == AppLanguage.AR
-        val scopeName = when (scope) {
-            ExportScope.ALL -> if (isAr) "كل البيانات" else "Alle Daten"
-            ExportScope.MONTH -> "${strings.monthName(monthKey.month)} ${monthKey.year}"
-            ExportScope.LAST_30_DAYS -> if (isAr) "آخر 30 يوم" else "Letzte 30 Tage"
-        }
-
-        sb.appendLine("# ${strings.appName} — $scopeName")
+        sb.appendLine("# ${strings.appName} — $rangeLabel")
         sb.appendLine()
-        sb.appendLine("## ${strings.statsOverallRate}: ${(stats.overallRate * 100).roundToInt()}% (${stats.totalCompletedChecks}/${stats.totalScheduledChecks})")
+        if (isAr) {
+            sb.appendLine("- إجمالي الأيام في التقرير: **${allDates.size}**")
+            sb.appendLine("- نسبة الالتزام الإجمالية: **${(overallRate * 100f).roundToInt()}%** ($totalCompleted/$totalScheduled)")
+            sb.appendLine("- العادات المسجلة: **${snap.habits.size}** | الأهداف: **${filteredGoals.size}** | الملاحظات: **${filteredNotes.size}**")
+            sb.appendLine("- الصور المرفقة: **${filteredPhotos.size}** | التسجيلات الصوتية: **${filteredVoices.size}** | التجميدات: **${filteredFreezes.size}**")
+        } else {
+            sb.appendLine("- Tage im Zeitraum: **${allDates.size}**")
+            sb.appendLine("- Gesamtquote: **${(overallRate * 100f).roundToInt()}%** ($totalCompleted/$totalScheduled)")
+            sb.appendLine("- Gewohnheiten: **${snap.habits.size}** | Ziele: **${filteredGoals.size}** | Tagesnotizen: **${filteredNotes.size}**")
+            sb.appendLine("- Fotos: **${filteredPhotos.size}** | Sprachaufnahmen: **${filteredVoices.size}** | Eis-Schutz: **${filteredFreezes.size}**")
+        }
         sb.appendLine()
 
-        if (stats.conclusions.isNotEmpty()) {
-            sb.appendLine("### ${strings.statsConclusionsTitle}")
-            stats.conclusions.forEach { sb.appendLine("- $it") }
-            sb.appendLine()
-        }
-
-        if (stats.bestHabits.isNotEmpty()) {
-            sb.appendLine("### ${strings.statsBestHabits}")
-            stats.bestHabits.forEach {
-                sb.appendLine("- **${it.habit.name}**: ${(it.rate * 100).roundToInt()}% (${it.completedDays}/${it.totalDays}) | ${strings.statsLongestStreaks}: ${it.longestStreak}")
+        // Habit Breakdown
+        if (snap.habits.isNotEmpty()) {
+            sb.appendLine(if (isAr) "## أداء العادات" else "## Gewohnheiten im Zeitraum")
+            for (h in snap.habits.sortedBy { it.sortOrder }) {
+                var applicable = 0
+                var completed = 0
+                var currentRun = 0
+                var longestRun = 0
+                var numSum = 0.0
+                for (iso in allDates) {
+                    if (!h.appliesToDate(iso)) continue
+                    val entry = entriesByDate[iso]?.get(h.id)
+                    if (iso > todayIso && entry == null) continue
+                    applicable++
+                    val isDone = AdatyRepository.isEntryCompleted(h, entry)
+                    val isFrozen = freezesByDate[iso]?.any { it.habitId == h.id } == true
+                    if (isDone) {
+                        completed++
+                        currentRun++
+                        if (currentRun > longestRun) longestRun = currentRun
+                    } else if (!isFrozen) {
+                        currentRun = 0
+                    }
+                    entry?.numberValue?.let { numSum += it }
+                }
+                val pct = if (applicable > 0) (completed * 100f / applicable).roundToInt() else 0
+                val slotName = slotsById[h.slotId]?.name.orEmpty()
+                val statusTag = if (h.active) "" else if (isAr) " [مؤرشفة]" else " [archiviert]"
+                val numPart = if (h.habitTypeEnum() == HabitType.NUMBER && numSum > 0.0) {
+                    val targetStr = h.targetValue?.let { " / Ziel ${formatNumberClean(it)}" }.orEmpty()
+                    " | Summe: ${formatNumberClean(numSum)}$targetStr"
+                } else ""
+                sb.appendLine("- **${h.name}**$statusTag ($slotName): **$pct%** ($completed/$applicable) | Längste Serie: $longestRun$numPart")
             }
             sb.appendLine()
         }
 
-        if (stats.slotStats.any { it.total > 0 }) {
-            sb.appendLine("### ${strings.statsWeakPeriods}")
-            stats.slotStats.filter { it.total > 0 }.forEach {
-                sb.appendLine("- ${it.displayName} (${formatTimeMinutes(it.slot.timeMinutes)}): ${(it.rate * 100).roundToInt()}% (${it.completed}/${it.total})")
+        // Slot Breakdown
+        if (slotTotals.values.any { it > 0 }) {
+            sb.appendLine("## ${strings.statsWeakPeriods}")
+            for (slot in snap.slots.sortedBy { it.sortOrder }) {
+                val tot = slotTotals[slot.id] ?: 0
+                if (tot <= 0) continue
+                val comp = slotCompleted[slot.id] ?: 0
+                val pct = (comp * 100f / tot).roundToInt()
+                sb.appendLine("- ${slot.name} (${formatTimeMinutes(slot.timeMinutes)}): $pct% ($comp/$tot)")
+            }
+            sb.appendLine()
+        }
+
+        // Weekday Breakdown
+        if (weekdayTotals.any { it > 0 }) {
+            sb.appendLine("## ${strings.statsWeekdaysTitle}")
+            for (isoDay in listOf(1, 2, 3, 4, 5, 6, 7)) {
+                val tot = weekdayTotals[isoDay]
+                if (tot <= 0) continue
+                val comp = weekdayCompleted[isoDay]
+                val pct = (comp * 100f / tot).roundToInt()
+                sb.appendLine("- ${strings.weekdayFull(isoDay)}: $pct% ($comp/$tot)")
             }
             sb.appendLine()
         }
 
         // Goals
-        val monthGoals = snap.goals.filter { it.scope == "MONTH" && (scope == ExportScope.ALL || it.periodKey == monthKey.toIsoString()) }
-        if (monthGoals.isNotEmpty()) {
-            sb.appendLine("### ${strings.monthGoals}")
-            monthGoals.forEach { g ->
-                sb.appendLine("- [${if (g.done) "x" else " "}] ${g.text} (${g.periodKey})")
+        if (filteredGoals.isNotEmpty()) {
+            sb.appendLine(if (isAr) "## الأهداف" else "## Ziele")
+            for (g in filteredGoals.sortedWith(compareBy({ it.scope }, { it.periodKey }, { it.sortOrder }))) {
+                val catPart = g.category?.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
+                val duePart = g.targetDate?.takeIf { it.isNotBlank() }?.let { " (bis $it)" }.orEmpty()
+                sb.appendLine("- [${if (g.done) "x" else " "}] ${g.scope} (${g.periodKey}): ${g.text}$catPart$duePart")
             }
             sb.appendLine()
         }
 
-        // Daily log (notes + scores)
-        val filteredDates = snap.entries.map { it.date }
-            .plus(snap.notes.map { it.date })
-            .plus(snap.voiceNotes.map { it.date })
-            .filter { dateMatchesScope(it, scope, monthKey) }
-            .distinct()
-            .sorted()
+        // Daily Log (complete: habits, values, notes, photos, voice recordings, freezes)
+        val activeDates = allDates.filter { iso ->
+            entriesByDate[iso]?.isNotEmpty() == true ||
+                !notesByDate[iso].isNullOrBlank() ||
+                photosByDate[iso]?.isNotEmpty() == true ||
+                voicesByDate[iso]?.isNotEmpty() == true ||
+                freezesByDate[iso]?.isNotEmpty() == true ||
+                iso == todayIso
+        }
+        if (activeDates.isNotEmpty()) {
+            sb.appendLine(if (isAr) "## سجل الأيام الكامل (العادات والملاحظات والصور والتسجيلات)" else "## Vollständiger Tagesverlauf (Gewohnheiten, Notizen, Fotos & Aufnahmen)")
+            sb.appendLine("| Datum | Tag | Quote | Erledigt | Gewohnheiten | Notiz | Fotos | Aufnahmen | Schutz |")
+            sb.appendLine("|---|---|---|---|---|---|---|---|---|")
+            for (iso in activeDates) {
+                val dk = runCatching { DateKey.parse(iso) }.getOrNull() ?: continue
+                val wd = strings.weekdayFull(dk.isoDayOfWeek())
+                val dayEntries = entriesByDate[iso].orEmpty()
+                val summary = AdatyRepository.computeDaySummary(iso, snap.habits, dayEntries)
+                val pct = if (summary.totalHabits > 0) "${(summary.score * 100f).roundToInt()}%" else "-"
+                val doneNames = snap.habits
+                    .filter { h -> h.appliesToDate(iso) && AdatyRepository.isEntryCompleted(h, dayEntries[h.id]) }
+                    .joinToString(", ") { h ->
+                        val v = dayEntries[h.id]?.numberValue
+                        if (h.habitTypeEnum() == HabitType.NUMBER && v != null) "${h.name} (${formatNumberClean(v)})"
+                        else h.name
+                    }
+                    .replace("|", "/")
+                val note = notesByDate[iso].orEmpty().replace("\r\n", " ").replace("\n", " ").replace("|", "/")
+                val photoList = photosByDate[iso].orEmpty()
+                val photoSummary = if (photoList.isEmpty()) "-" else photoList.joinToString("; ") { p ->
+                    val title = p.title.ifBlank { "Foto" }
+                    val path = photoArchiveMap[p.id]
+                    if (path != null) "$title ($path)" else title
+                }.replace("|", "/")
+                val voiceList = voicesByDate[iso].orEmpty()
+                val voiceSummary = if (voiceList.isEmpty()) "-" else voiceList.joinToString("; ") { v ->
+                    val durSec = (v.durationMs / 1000L).coerceAtLeast(1L)
+                    val path = voiceArchiveMap[v.id]
+                    val base = "${v.title} (${durSec}s)"
+                    if (path != null) "$base [$path]" else base
+                }.replace("|", "/")
+                val freezeList = freezesByDate[iso].orEmpty()
+                val freezeSummary = if (freezeList.isEmpty()) "-" else freezeList.joinToString(", ") {
+                    habitsById[it.habitId]?.name ?: "#${it.habitId}"
+                }.replace("|", "/")
+                sb.appendLine("| $iso | $wd | $pct | ${summary.completedHabits}/${summary.totalHabits} | ${doneNames.ifBlank { "-" }} | ${note.ifBlank { "-" }} | $photoSummary | $voiceSummary | $freezeSummary |")
+            }
+            sb.appendLine()
+        }
 
-        if (filteredDates.isNotEmpty()) {
-            sb.appendLine(if (isAr) "### سجل الأيام والملاحظات" else "### Tagesverlauf & Notizen")
-            sb.appendLine("| Date | Score | Done | Note | Voice |")
-            sb.appendLine("|---|---|---|---|---|")
-            for (iso in filteredDates) {
-                val summary = AdatyRepository.computeDaySummary(iso, snap.habits, entriesByDate[iso].orEmpty())
-                val pct = if (summary.totalHabits > 0) "${(summary.score * 100).roundToInt()}%" else "-"
-                val note = notesByDate[iso].orEmpty().replace("\n", " ").replace("|", "/")
-                val vCount = voicesByDate[iso]?.size ?: 0
-                sb.appendLine("| $iso | $pct | ${summary.completedHabits}/${summary.totalHabits} | $note | $vCount |")
+        // Media File Index
+        if (filteredPhotos.isNotEmpty() || filteredVoices.isNotEmpty()) {
+            sb.appendLine(if (isAr) "## فهرس ملفات الوسائط" else "## Medienarchiv-Verzeichnis")
+            for (p in filteredPhotos.sortedWith(compareBy({ it.date }, { it.createdAt }))) {
+                val arch = photoArchiveMap[p.id] ?: "missing"
+                sb.appendLine("- 📷 ${p.date} — ${p.title.ifBlank { "Tagesfoto" }} → `$arch`")
+            }
+            for (v in filteredVoices.sortedWith(compareBy({ it.date }, { it.createdAt }))) {
+                val arch = voiceArchiveMap[v.id] ?: "missing"
+                val durSec = (v.durationMs / 1000L).coerceAtLeast(1L)
+                sb.appendLine("- 🎙️ ${v.date} — ${v.title} (${durSec}s) → `$arch`")
             }
         }
         return sb.toString()
@@ -522,14 +974,18 @@ object ExportBackupManager {
     private fun buildEntriesCsv(
         snap: SnapshotData,
         entries: List<DayEntryEntity>,
-        notes: List<DayNoteEntity>
+        notes: List<DayNoteEntity>,
+        photos: List<DayPhotoEntity>,
+        voices: List<VoiceNoteEntity>
     ): String {
         val habitsById = snap.habits.associateBy { it.id }
         val slotsById = snap.slots.associateBy { it.id }
         val notesByDate = notes.associate { it.date to it.text }
+        val photoCounts = photos.groupingBy { it.date }.eachCount()
+        val voiceCounts = voices.groupingBy { it.date }.eachCount()
         val sb = StringBuilder()
-        sb.append('\uFEFF') // UTF-8 BOM for proper Arabic display in Excel
-        sb.appendLine("date,habit_id,habit_name,habit_type,slot_name,done,number_value,target_value,day_note")
+        sb.append('\uFEFF') // UTF-8 BOM for proper Arabic/German display in Excel
+        sb.appendLine("date,habit_id,habit_name,habit_type,slot_name,done,number_value,target_value,day_note,photo_count,voice_count")
         for (e in entries.sortedWith(compareBy({ it.date }, { it.habitId }))) {
             val h = habitsById[e.habitId]
             val slot = h?.let { slotsById[it.slotId] }
@@ -541,7 +997,58 @@ object ExportBackupManager {
             sb.append(if (e.done) "1" else "0").append(',')
             sb.append(e.numberValue?.let { formatNumberClean(it) }.orEmpty()).append(',')
             sb.append(h?.targetValue?.let { formatNumberClean(it) }.orEmpty()).append(',')
-            sb.appendLine(csvEsc(notesByDate[e.date].orEmpty()))
+            sb.append(csvEsc(notesByDate[e.date].orEmpty())).append(',')
+            sb.append(photoCounts[e.date] ?: 0).append(',')
+            sb.appendLine(voiceCounts[e.date] ?: 0)
+        }
+        return sb.toString()
+    }
+
+    private fun buildDaysSummaryCsv(
+        snap: SnapshotData,
+        dates: List<String>,
+        filteredEntries: List<DayEntryEntity>,
+        filteredNotes: List<DayNoteEntity>,
+        filteredPhotos: List<DayPhotoEntity>,
+        filteredVoices: List<VoiceNoteEntity>,
+        filteredFreezes: List<StreakFreezeEntity>
+    ): String {
+        val strings = stringsFor(snap.settings.language)
+        val entriesByDate = filteredEntries.groupBy { it.date }.mapValues { (_, l) -> l.associateBy { it.habitId } }
+        val notesByDate = filteredNotes.associate { it.date to it.text }
+        val photosByDate = filteredPhotos.groupBy { it.date }
+        val voicesByDate = filteredVoices.groupBy { it.date }
+        val freezesByDate = filteredFreezes.groupBy { it.date }
+
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.appendLine("date,weekday,score_pct,completed_habits,total_habits,completed_names,day_note,photo_count,photo_titles,voice_count,voice_titles,freeze_count")
+        for (iso in dates) {
+            val dk = runCatching { DateKey.parse(iso) }.getOrNull() ?: continue
+            val dayEntries = entriesByDate[iso].orEmpty()
+            val summary = AdatyRepository.computeDaySummary(iso, snap.habits, dayEntries)
+            val pct = if (summary.totalHabits > 0) (summary.score * 100f).roundToInt() else 0
+            val doneNames = snap.habits
+                .filter { h -> h.appliesToDate(iso) && AdatyRepository.isEntryCompleted(h, dayEntries[h.id]) }
+                .joinToString("; ") { h ->
+                    val v = dayEntries[h.id]?.numberValue
+                    if (h.habitTypeEnum() == HabitType.NUMBER && v != null) "${h.name} (${formatNumberClean(v)})" else h.name
+                }
+            val dayPhotos = photosByDate[iso].orEmpty()
+            val dayVoices = voicesByDate[iso].orEmpty()
+            val dayFreezes = freezesByDate[iso].orEmpty()
+            sb.append(csvEsc(iso)).append(',')
+            sb.append(csvEsc(strings.weekdayFull(dk.isoDayOfWeek()))).append(',')
+            sb.append(pct).append(',')
+            sb.append(summary.completedHabits).append(',')
+            sb.append(summary.totalHabits).append(',')
+            sb.append(csvEsc(doneNames)).append(',')
+            sb.append(csvEsc(notesByDate[iso].orEmpty())).append(',')
+            sb.append(dayPhotos.size).append(',')
+            sb.append(csvEsc(dayPhotos.joinToString("; ") { it.title.ifBlank { "Foto" } })).append(',')
+            sb.append(dayVoices.size).append(',')
+            sb.append(csvEsc(dayVoices.joinToString("; ") { it.title })).append(',')
+            sb.appendLine(dayFreezes.size)
         }
         return sb.toString()
     }
@@ -553,26 +1060,52 @@ object ExportBackupManager {
         } else cleaned
     }
 
-    private fun buildReadmeTxt(scopeLabel: String, language: AppLanguage): String {
+    private fun buildReadmeTxt(
+        scopeLabel: String,
+        language: AppLanguage,
+        dayCount: Int,
+        habitCount: Int,
+        entryCount: Int,
+        noteCount: Int,
+        goalCount: Int,
+        photoCount: Int,
+        packedPhotoCount: Int,
+        voiceCount: Int,
+        packedVoiceCount: Int
+    ): String {
         return if (language == AppLanguage.AR) {
             """
-            |حزمة تصدير تطبيق عاداتي (Adaty) — النطاق: $scopeLabel
+            |حزمة تصدير تطبيق عاداتي (Adaty) — الفترة: $scopeLabel
+            |
+            |الإحصاءات:
+            |- الأيام: $dayCount | العادات: $habitCount | السجلات: $entryCount
+            |- الملاحظات: $noteCount | الأهداف: $goalCount
+            |- الصور: $packedPhotoCount/$photoCount | التسجيلات الصوتية: $packedVoiceCount/$voiceCount
             |
             |محتويات هذا الملف المضغوط:
-            |1. report.md   : تقرير مقروء ومختصر جاهز للقراءة أو الرفع لأي ذكاء اصطناعي (ChatGPT / Claude).
-            |2. entries.csv : جدول بيانات العادات اليومي قابل للفتح في Excel أو Google Sheets.
-            |3. data.json   : كل البيانات المنظمة بصيغة JSON (العادات، الفترات، الأهداف، الملاحظات، التجميدات، التسجيلات).
-            |4. audio/      : جميع التسجيلات الصوتية بصيغة .m4a مرتبة بالتاريخ والوقت والاسم.
+            |1. report.md        : تقرير كامل جاهز للقراءة أو الإرسال إلى ChatGPT / Claude.
+            |2. days_summary.csv : ملخص يومي شامل (العادات، النسبة، الملاحظات، الصور، التسجيلات).
+            |3. entries.csv      : جدول بيانات العادات اليومي لـ Excel أو Google Sheets.
+            |4. data.json        : كل البيانات المنظمة بصيغة JSON (كاملة مع مسارات الصور والصوت).
+            |5. photos/          : جميع الصور المرفقة بجودتها الأصلية مرتبة بالتاريخ والوقت والاسم.
+            |6. audio/           : جميع التسجيلات الصوتية مرتبة بالتاريخ والوقت والاسم.
             """.trimMargin()
         } else {
             """
             |Adaty Export-Paket — Zeitraum: $scopeLabel
             |
+            |Übersicht:
+            |- Tage: $dayCount | Gewohnheiten: $habitCount | Einträge: $entryCount
+            |- Notizen: $noteCount | Ziele: $goalCount
+            |- Fotos: $packedPhotoCount/$photoCount | Sprachaufnahmen: $packedVoiceCount/$voiceCount
+            |
             |Inhalt dieses ZIP-Archivs:
-            |1. report.md   : Lesbare Zusammenfassung, ideal zum Lesen oder für KI (ChatGPT / Claude).
-            |2. entries.csv : Tägliche Gewohnheitstabelle für Excel oder Google Sheets.
-            |3. data.json   : Vollständige strukturierte Daten im JSON-Format.
-            |4. audio/      : Alle Sprachnotizen (.m4a) sortiert nach Datum, Uhrzeit und Titel.
+            |1. report.md        : Vollständiger KI-Bericht für ChatGPT / Claude.
+            |2. days_summary.csv : Tagesübersicht mit Gewohnheiten, Notizen, Fotos & Aufnahmen.
+            |3. entries.csv      : Tägliche Gewohnheitstabelle für Excel oder Google Sheets.
+            |4. data.json        : Vollständige strukturierte Daten im JSON-Format inkl. Medienpfade.
+            |5. photos/          : Alle aufgenommenen/hinzugefügten Fotos sortiert nach Datum & Uhrzeit.
+            |6. audio/           : Alle Sprachnotizen sortiert nach Datum, Uhrzeit und Titel.
             """.trimMargin()
         }
     }
@@ -581,20 +1114,39 @@ object ExportBackupManager {
         snap: SnapshotData,
         entries: List<DayEntryEntity>,
         notes: List<DayNoteEntity>,
+        goals: List<GoalEntity>,
+        photos: List<DayPhotoEntity>,
         voices: List<VoiceNoteEntity>,
         freezes: List<StreakFreezeEntity>,
-        scopeLabel: String
+        photoArchiveMap: Map<Long, String>,
+        voiceArchiveMap: Map<Long, String>,
+        scopeLabel: String,
+        rangeStart: String,
+        rangeEnd: String,
+        isAllTime: Boolean
     ): JSONObject = JSONObject().apply {
+        val photoPathMap = photos.mapNotNull { p -> photoArchiveMap[p.id]?.let { p.filePath to it } }.toMap()
+        val voicePathMap = voices.mapNotNull { v -> voiceArchiveMap[v.id]?.let { v.filePath to it } }.toMap()
         put("app", "Adaty")
+        put("exportVersion", 2)
         put("exportedAt", System.currentTimeMillis())
         put("scope", scopeLabel)
+        put("rangeStart", rangeStart)
+        put("rangeEnd", rangeEnd)
+        put("isAllTime", isAllTime)
+        put("settings", settingsToJson(snap.settings))
         put("slots", slotsToJson(snap.slots))
         put("habits", habitsToJson(snap.habits))
         put("entries", entriesToJson(entries))
         put("notes", notesToJson(notes))
-        put("goals", goalsToJson(snap.goals))
-        put("voiceNotes", voicesToJson(voices, emptyMap()))
+        put("goals", goalsToJson(goals))
+        put("dayPhotos", dayPhotosToJson(photos, photoPathMap))
+        put("voiceNotes", voicesToJson(voices, voicePathMap))
         put("freezes", freezesToJson(freezes))
+        put("reminders", remindersToJson(snap.reminders, emptyMap()))
+        put("clockAlarms", clockAlarmsToJson(snap.clockAlarms, emptyMap()))
+        put("timerPresets", timerPresetsToJson(snap.timerPresets))
+        put("worldCities", worldCitiesToJson(snap.worldCities))
     }
 
     private fun buildFullBackupJson(
@@ -602,7 +1154,7 @@ object ExportBackupManager {
         mediaMap: Map<String, String>
     ): JSONObject = JSONObject().apply {
         put("app", "Adaty")
-        put("backupVersion", 1)
+        put("backupVersion", 2)
         put("createdAt", System.currentTimeMillis())
         put("settings", settingsToJson(snap.settings))
         put("slots", slotsToJson(snap.slots))
@@ -612,6 +1164,7 @@ object ExportBackupManager {
         put("goals", goalsToJson(snap.goals))
         put("reminders", remindersToJson(snap.reminders, mediaMap))
         put("voiceNotes", voicesToJson(snap.voiceNotes, mediaMap))
+        put("dayPhotos", dayPhotosToJson(snap.dayPhotos, mediaMap))
         put("freezes", freezesToJson(snap.freezes))
         put("clockAlarms", clockAlarmsToJson(snap.clockAlarms, mediaMap))
         put("timerPresets", timerPresetsToJson(snap.timerPresets))
@@ -917,6 +1470,33 @@ object ExportBackupManager {
                 title = o.getString("title"),
                 filePath = restoredFiles[rawPath] ?: rawPath,
                 durationMs = o.optLong("durationMs", 0L),
+                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            )
+        }
+    }
+
+    private fun dayPhotosToJson(list: List<DayPhotoEntity>, mediaMap: Map<String, String>) = JSONArray().apply {
+        list.forEach { p ->
+            put(JSONObject().apply {
+                put("id", p.id)
+                put("date", p.date)
+                put("title", p.title)
+                put("filePath", mediaMap[p.filePath] ?: p.filePath)
+                put("createdAt", p.createdAt)
+            })
+        }
+    }
+
+    private fun parseDayPhotos(arr: JSONArray?, restoredFiles: Map<String, String>): List<DayPhotoEntity> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val rawPath = o.getString("filePath")
+            DayPhotoEntity(
+                id = o.getLong("id"),
+                date = o.getString("date"),
+                title = o.optString("title", ""),
+                filePath = restoredFiles[rawPath] ?: rawPath,
                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
             )
         }
