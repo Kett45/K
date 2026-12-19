@@ -33,7 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -301,6 +304,7 @@ fun MascotCompanionCard(
     }
 }
 
+@Immutable
 private data class ConfettiParticle(
     val xFraction: Float,
     val startY: Float,
@@ -350,9 +354,12 @@ fun ConfettiCelebrationOverlay(
         )
     }
 
-    val p = progress.value
-    if (p > 0f && p < 1f) {
+    val isAnimating by remember {
+        derivedStateOf { progress.value > 0f && progress.value < 1f }
+    }
+    if (isAnimating) {
         Canvas(modifier = modifier.fillMaxSize()) {
+            val p = progress.value
             val alpha = if (p > 0.75f) ((1f - p) / 0.25f).coerceIn(0f, 1f) else 1f
             particles.forEach { part ->
                 val x = size.width * (part.xFraction + part.driftX * sin(p * PI.toFloat() * 2f))

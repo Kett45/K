@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +84,7 @@ fun rememberCurrentMinuteOfDay(): Int {
     return nowMinutes
 }
 
+@Immutable
 private data class DayTimelineMetrics(
     val wakeMinutes: Int,
     val sleepMinutes: Int,

@@ -10,9 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -498,10 +497,10 @@ private fun AdatyNavHostContent(
         navController = navController,
         startDestination = AdatyRoutes.DAY,
         modifier = Modifier.fillMaxSize(),
-        enterTransition = { fadeIn(animationSpec = tween(65)) },
-        exitTransition = { fadeOut(animationSpec = tween(50)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(65)) },
-        popExitTransition = { fadeOut(animationSpec = tween(50)) }
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None }
     ) {
         composable(AdatyRoutes.MONTH) {
             val uiState by viewModel.monthUiStateFlow.collectAsStateWithLifecycle()
@@ -1099,7 +1098,7 @@ private fun AdatyModalOverlays(
     val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
 
     if (modalState.showHabitEditor && chromeConfig.slots.isNotEmpty()) {
-        val dayUiState by viewModel.dayUiStateFlow.collectAsStateWithLifecycle()
+        val editorSeed by viewModel.habitEditorSeedFlow.collectAsStateWithLifecycle()
         val habitForEdit = modalState.editingHabit
         val slotsOrdered = remember(chromeConfig.slots, habitForEdit, modalState.preselectedSlotId) {
             if (habitForEdit == null && modalState.preselectedSlotId != null) {
@@ -1112,9 +1111,9 @@ private fun AdatyModalOverlays(
         }
         HabitEditorSheet(
             existingHabit = habitForEdit,
-            existingReminder = habitForEdit?.let { dayUiState.remindersByHabitId[it.id] },
+            existingReminder = habitForEdit?.let { editorSeed.remindersByHabitId[it.id] },
             slots = slotsOrdered,
-            referenceDate = dayUiState.selectedDate,
+            referenceDate = editorSeed.selectedDate,
             onDismiss = {
                 modalState.showHabitEditor = false
                 modalState.editingHabit = null

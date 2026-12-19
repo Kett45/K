@@ -1,0 +1,30 @@
+# Baseline Profile (Human-Readable Format) for Adaty startup and scroll hot paths.
+# Installed automatically on release builds via androidx.profileinstaller.
+
+# Startup & DI
+HSPLcom/example/AdatyApplication;->onCreate()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/MainActivityKt;->AdatyAppRoot**(**)**
+HSPLcom/example/MainActivityKt;->AdatyNavHostContent**(**)**
+HSPLcom/example/MainActivityKt;->AdatyBottomBarContainer**(**)**
+
+# ViewModel & Repositories
+HSPLcom/example/ui/AdatyViewModel;->**(**)**
+HSPLcom/example/data/AdatyRepository$Companion;->computeDaySummary**(**)**
+HSPLcom/example/data/AdatyRepository$Companion;->isEntryCompleted**(**)**
+HSPLcom/example/data/AdatyRepository$Companion;->isDayPerfect**(**)**
+HSPLcom/example/streak/StreakEngine;->computeHabitStreaksBatch**(**)**
+HSPLcom/example/streak/StreakEngine;->computeFreezeBudget**(**)**
+HSPLcom/example/streak/StreakEngine;->computeLongestStreak**(**)**
+HSPLcom/example/util/DateKey;->**(**)**
+HSPLcom/example/util/MonthKey;->**(**)**
+HSPLcom/example/util/DateGridHelper;->buildMonthGrid**(**)**
+
+# Primary Screens & Scrolling Hot Paths
+HSPLcom/example/ui/screens/DayScreenKt;->**(**)**
+HSPLcom/example/ui/screens/MonthScreenKt;->**(**)**
+HSPLcom/example/ui/screens/AnalyticsArchiveScreenKt;->**(**)**
+HSPLcom/example/ui/components/DayTimelineKt;->**(**)**
+HSPLcom/example/ui/components/FlexibleGoalsHubKt;->**(**)**
+HSPLcom/example/ui/components/StreakVisualsKt;->**(**)**
+HSPLcom/example/ui/components/LoadingSkeletonsKt;->**(**)**

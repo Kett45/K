@@ -74,9 +74,11 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AdatyRepository
 import com.example.data.DayCompletionState
+import com.example.data.DayEntryEntity
 import com.example.data.DaySummary
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
+import com.example.data.HabitEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.MonthUiState
 import com.example.ui.components.CompactGoalsSection
@@ -86,6 +88,17 @@ import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
+
+// Shared constant shapes to avoid per-cell/per-item allocations during scroll
+private val MonthShape18 = RoundedCornerShape(18.dp)
+private val MonthShape16 = RoundedCornerShape(16.dp)
+private val MonthShape14 = RoundedCornerShape(14.dp)
+private val MonthShape12 = RoundedCornerShape(12.dp)
+private val MonthShape11 = RoundedCornerShape(11.dp)
+private val MonthShape10 = RoundedCornerShape(10.dp)
+private val MonthShape9 = RoundedCornerShape(9.dp)
+private val MonthShape8 = RoundedCornerShape(8.dp)
+private val MonthShapePill = RoundedCornerShape(999.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,7 +133,7 @@ fun MonthScreen(
 
     val monthKey = uiState.selectedMonth
     val monthIso = monthKey.toIsoString()
-    val prevMonthIso = monthKey.plusMonths(-1).toIsoString()
+    val prevMonthIso = remember(monthKey) { monthKey.plusMonths(-1).toIsoString() }
     val today = remember { DateKey.today() }
     val startIsoDay = uiState.settings.resolvedStartIsoDay()
 
@@ -176,14 +189,14 @@ fun MonthScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // --- Month Header Bar ---
-        item(key = "month_header") {
+        item(key = "month_header", contentType = "month_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MonthShape14,
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 0.dp,
                     border = BorderStroke(
@@ -228,7 +241,7 @@ fun MonthScreen(
                     FilledTonalButton(
                         onClick = onJumpToday,
                         contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MonthShape10,
                         modifier = Modifier
                             .height(32.dp)
                             .testTag("month_today_button")
@@ -277,7 +290,7 @@ fun MonthScreen(
 
         // --- Quick Strip: Top Streak, Freezes, Stats & Copy Last Month ---
         if (vis.showMonthQuickStrip) {
-        item(key = "month_quick_strip") {
+        item(key = "month_quick_strip", contentType = "month_quick_strip") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -286,7 +299,7 @@ fun MonthScreen(
             if (vis.showStreaksAndFreezes) {
                 if (topActiveStreak > 0) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MonthShape10,
                         color = adatyColors.mixedDayBg
                     ) {
                         Row(
@@ -311,7 +324,7 @@ fun MonthScreen(
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MonthShape10,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                 ) {
                     Row(
@@ -341,7 +354,7 @@ fun MonthScreen(
             OutlinedButton(
                 onClick = { showCopyLastMonthDialog = true },
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(11.dp),
+                shape = MonthShape11,
                 modifier = Modifier
                     .height(34.dp)
                     .testTag("month_copy_last_btn")
@@ -359,7 +372,7 @@ fun MonthScreen(
             FilledTonalButton(
                 onClick = onOpenStats,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(11.dp),
+                shape = MonthShape11,
                 modifier = Modifier
                     .height(34.dp)
                     .testTag("month_open_stats_btn")
@@ -379,9 +392,9 @@ fun MonthScreen(
         }
 
         // --- Google-Calendar-Style Month Grid ---
-        item(key = "month_calendar_grid") {
+        item(key = "month_calendar_grid", contentType = "month_calendar_grid") {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = MonthShape16,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -423,7 +436,7 @@ fun MonthScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MonthShape8)
                                 .background(if (isFriday) adatyColors.fridayBg else Color.Transparent),
                             contentAlignment = Alignment.Center
                         ) {
@@ -497,9 +510,9 @@ fun MonthScreen(
 
         // --- Dedicated Week Goals & Month Goals Sections (visibility-controlled) ---
         if (vis.showGoalsSection) {
-        item(key = "month_week_selector") {
+        item(key = "month_week_selector", contentType = "month_week_selector") {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = MonthShape16,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
@@ -580,7 +593,7 @@ fun MonthScreen(
                         val (wkGoalsCount, wkDoneCount) = weekGoalStats[row.weekKey] ?: (0 to 0)
                         val containsToday = row.days.contains(today)
                         Surface(
-                            shape = RoundedCornerShape(11.dp),
+                            shape = MonthShape11,
                             color = if (isSelected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                             border = if (!isSelected && containsToday) BorderStroke(
@@ -588,7 +601,7 @@ fun MonthScreen(
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
                             ) else null,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(MonthShape11)
                                 .clickable { selectedWeekKeyInMonth = row.weekKey }
                                 .testTag("month_week_chip_${row.weekNumber}")
                         ) {
@@ -623,7 +636,7 @@ fun MonthScreen(
         }
         }
 
-        item(key = "month_week_goals") {
+        item(key = "month_week_goals", contentType = "month_goals_section") {
         CompactGoalsSection(
             title = "${strings.weekGoals} (${strings.weekShort} $activeWeekNumber)",
             goals = selectedWeekGoals,
@@ -644,7 +657,7 @@ fun MonthScreen(
         }
 
         // --- Slim Collapsible Month Goals Section ---
-        item(key = "month_goals") {
+        item(key = "month_goals", contentType = "month_goals_section") {
         CompactGoalsSection(
             title = strings.monthGoals,
             goals = monthGoals,
@@ -665,9 +678,9 @@ fun MonthScreen(
 
         // Friendly playful prompt if user hasn't created any habits yet
         if (uiState.habits.none { it.active }) {
-        item(key = "month_empty_habits") {
+        item(key = "month_empty_habits", contentType = "month_empty_habits") {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = MonthShape18,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -681,7 +694,7 @@ fun MonthScreen(
                         contentDescription = strings.appName,
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(RoundedCornerShape(16.dp)),
+                            .clip(MonthShape16),
                         contentScale = ContentScale.Crop
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -718,7 +731,8 @@ fun MonthScreen(
     if (showMonthPicker) {
         MonthAndDaysPickerSheet(
             currentMonth = monthKey,
-            uiState = uiState,
+            habits = uiState.habits,
+            entriesByDate = uiState.entriesByDate,
             onSelectMonth = { onSelectMonth(it) },
             onOpenDay = { date ->
                 showMonthPicker = false
@@ -772,7 +786,7 @@ private fun WeekNumberPill(
         modifier = Modifier
             .width(28.dp)
             .height(46.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(MonthShape9)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
             .clickable(onClick = onClick)
             .testTag("week_pill_$weekNumber"),
@@ -828,12 +842,12 @@ private fun MonthDayCell(
     Box(
         modifier = modifier
             .height(46.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(MonthShape9)
             .background(baseBg)
             .border(
                 width = if (isToday) 1.5.dp else if (isFriday && inCurrentMonth) 1.dp else 0.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(9.dp)
+                shape = MonthShape9
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 3.dp)
@@ -901,7 +915,8 @@ private fun MonthDayCell(
 @Composable
 private fun MonthAndDaysPickerSheet(
     currentMonth: MonthKey,
-    uiState: MonthUiState,
+    habits: List<HabitEntity>,
+    entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
     onSelectMonth: (MonthKey) -> Unit,
     onOpenDay: (DateKey) -> Unit,
     onDismiss: () -> Unit
@@ -957,7 +972,7 @@ private fun MonthAndDaysPickerSheet(
                             val m = rowIdx * 4 + col
                             val selected = currentMonth.year == pickerYear && currentMonth.month == m
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = MonthShape10,
                                 color = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
@@ -983,13 +998,13 @@ private fun MonthAndDaysPickerSheet(
             HorizontalDivider()
 
             // Days of selected month with Good / Mixed / Bad badges (precomputed once instead of per scroll frame)
-            val pickerSummaries = remember(monthDays, uiState.habits, uiState.entriesByDate) {
+            val pickerSummaries = remember(monthDays, habits, entriesByDate) {
                 monthDays.associate { d ->
                     val iso = d.toIsoString()
                     iso to AdatyRepository.computeDaySummary(
                         dateIso = iso,
-                        allHabits = uiState.habits,
-                        entriesForDate = uiState.entriesByDate[iso].orEmpty()
+                        allHabits = habits,
+                        entriesForDate = entriesByDate[iso].orEmpty()
                     )
                 }
             }
@@ -999,13 +1014,13 @@ private fun MonthAndDaysPickerSheet(
                     .height(260.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(monthDays, key = { it.toIsoString() }) { dateKey ->
+                items(
+                    items = monthDays,
+                    key = { it.toIsoString() },
+                    contentType = { "picker_day_row" }
+                ) { dateKey ->
                     val iso = dateKey.toIsoString()
-                    val summary = pickerSummaries[iso] ?: AdatyRepository.computeDaySummary(
-                        dateIso = iso,
-                        allHabits = uiState.habits,
-                        entriesForDate = uiState.entriesByDate[iso].orEmpty()
-                    )
+                    val summary = pickerSummaries.getValue(iso)
                     val (badgeBg, badgeFg, badgeText) = when (summary.state) {
                         DayCompletionState.GOOD -> Triple(adatyColors.goodDayBg, adatyColors.goodDayFg, strings.goodDay)
                         DayCompletionState.MIXED -> Triple(adatyColors.mixedDayBg, adatyColors.mixedDayFg, strings.mixedDay)
@@ -1018,7 +1033,7 @@ private fun MonthAndDaysPickerSheet(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MonthShape12,
                         color = if (dateKey.isFriday()) adatyColors.fridayBg.copy(alpha = 0.6f)
                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier
@@ -1059,7 +1074,7 @@ private fun MonthAndDaysPickerSheet(
                                     )
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(999.dp),
+                                    shape = MonthShapePill,
                                     color = badgeBg
                                 ) {
                                     Text(

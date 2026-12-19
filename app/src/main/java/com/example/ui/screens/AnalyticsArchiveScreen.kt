@@ -99,6 +99,22 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+// Shared constant shapes to avoid per-item allocations during scroll
+private val AnalyticsShape22 = RoundedCornerShape(22.dp)
+private val AnalyticsShape20 = RoundedCornerShape(20.dp)
+private val AnalyticsShape14 = RoundedCornerShape(14.dp)
+private val AnalyticsShape12 = RoundedCornerShape(12.dp)
+private val AnalyticsShape11 = RoundedCornerShape(11.dp)
+private val AnalyticsShape10 = RoundedCornerShape(10.dp)
+private val AnalyticsShape9 = RoundedCornerShape(9.dp)
+
+private val AnalyticsTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.GERMANY)
+}
+
+private fun formatTimeHhMm(epochMs: Long): String =
+    AnalyticsTimeFormatter.get()?.format(Date(epochMs)).orEmpty()
+
 private enum class AnalyticsRangePreset(val labelDe: String) {
     ALL("Alle Zeiten"),
     DAYS_7("7 Tage"),
@@ -389,7 +405,7 @@ fun AnalyticsArchiveScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // --- 1. Top Header with Back Button & Sort Order Toggle ---
-        item(key = "analytics_top_bar") {
+        item(key = "analytics_top_bar", contentType = "analytics_top_bar") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +413,7 @@ fun AnalyticsArchiveScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AnalyticsShape12,
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                         onClick = onBack,
@@ -431,7 +447,7 @@ fun AnalyticsArchiveScreen(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AnalyticsShape12,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)),
                     onClick = { sortNewestFirst = !sortNewestFirst },
@@ -460,15 +476,15 @@ fun AnalyticsArchiveScreen(
         }
 
         // --- 2. Freeform Custom Date Range Card (Presets + Von / Bis DatePickers) ---
-        item(key = "analytics_date_range_card") {
+        item(key = "analytics_date_range_card", contentType = "analytics_date_range_card") {
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = AnalyticsShape22,
                 color = Color.Transparent,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(AnalyticsShape22)
                     .background(neonHeroBrush)
                     .testTag("analytics_range_card")
             ) {
@@ -517,7 +533,7 @@ fun AnalyticsArchiveScreen(
                         AnalyticsRangePreset.entries.forEach { preset ->
                             val selected = selectedPreset == preset
                             Surface(
-                                shape = RoundedCornerShape(11.dp),
+                                shape = AnalyticsShape11,
                                 color = if (selected) Color(0xFF00F0FF) else Color.White.copy(alpha = 0.10f),
                                 border = BorderStroke(
                                     width = 1.dp,
@@ -543,7 +559,7 @@ fun AnalyticsArchiveScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AnalyticsShape12,
                             color = Color.Black.copy(alpha = 0.32f),
                             border = BorderStroke(1.dp, Color(0xFF00F0FF).copy(alpha = 0.55f)),
                             onClick = {
@@ -594,7 +610,7 @@ fun AnalyticsArchiveScreen(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AnalyticsShape12,
                             color = Color.Black.copy(alpha = 0.32f),
                             border = BorderStroke(1.dp, Color(0xFFE040FB).copy(alpha = 0.55f)),
                             onClick = {
@@ -680,7 +696,7 @@ fun AnalyticsArchiveScreen(
         }
 
         // --- 3. 4 Neon Category Tabs (Tage | Gewohnheiten | Fotos | Aufnahmen) ---
-        item(key = "analytics_tabs_bar") {
+        item(key = "analytics_tabs_bar", contentType = "analytics_tabs_bar") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -694,7 +710,7 @@ fun AnalyticsArchiveScreen(
                         AnalyticsTab.RECORDINGS -> Color(0xFFFFEA00)
                     }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AnalyticsShape14,
                         color = if (selected) tabAccent.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             width = if (selected) 1.5.dp else 1.dp,
@@ -739,7 +755,7 @@ fun AnalyticsArchiveScreen(
         when (activeTab) {
             AnalyticsTab.DAYS -> {
                 if (rangeData.dayItems.isEmpty()) {
-                    item(key = "days_empty") {
+                    item(key = "days_empty", contentType = "analytics_empty") {
                         EmptyAnalyticsStateCard(
                             icon = Icons.Filled.CalendarMonth,
                             title = "Keine Einträge in diesem Zeitraum",
@@ -747,7 +763,11 @@ fun AnalyticsArchiveScreen(
                         )
                     }
                 } else {
-                    items(items = rangeData.dayItems, key = { "day_archive_${it.dateIso}" }) { dayItem ->
+                    items(
+                        items = rangeData.dayItems,
+                        key = { "day_archive_${it.dateIso}" },
+                        contentType = { "analytics_day_card" }
+                    ) { dayItem ->
                         val pct = (dayItem.score * 100f).roundToInt()
                         val weekdayName = strings.weekdayFull(dayItem.dateKey.isoDayOfWeek())
                         val scoreAccent = when {
@@ -758,7 +778,7 @@ fun AnalyticsArchiveScreen(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = AnalyticsShape20,
                             color = MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, scoreAccent.copy(alpha = 0.45f)),
@@ -793,7 +813,7 @@ fun AnalyticsArchiveScreen(
                                         )
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AnalyticsShape10,
                                         color = scoreAccent.copy(alpha = 0.16f),
                                         border = BorderStroke(1.dp, scoreAccent.copy(alpha = 0.55f))
                                     ) {
@@ -817,7 +837,7 @@ fun AnalyticsArchiveScreen(
                                         dayItem.completedHabitList.forEach { (habit, numVal) ->
                                             val hColor = Color(habit.colorHex)
                                             Surface(
-                                                shape = RoundedCornerShape(9.dp),
+                                                shape = AnalyticsShape9,
                                                 color = hColor.copy(alpha = 0.15f),
                                                 border = BorderStroke(0.8.dp, hColor.copy(alpha = 0.55f))
                                             ) {
@@ -850,7 +870,7 @@ fun AnalyticsArchiveScreen(
                                 // Day Note if present
                                 if (dayItem.noteText.isNotEmpty()) {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = AnalyticsShape12,
                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
                                     ) {
@@ -885,7 +905,7 @@ fun AnalyticsArchiveScreen(
                                     ) {
                                         if (dayItem.photos.isNotEmpty()) {
                                             Surface(
-                                                shape = RoundedCornerShape(9.dp),
+                                                shape = AnalyticsShape9,
                                                 color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
                                                 border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
                                                 onClick = { activeTab = AnalyticsTab.PHOTOS }
@@ -913,7 +933,7 @@ fun AnalyticsArchiveScreen(
                                         if (dayItem.voiceNotes.isNotEmpty()) {
                                             val voiceAccent = Color(0xFFFFEA00)
                                             Surface(
-                                                shape = RoundedCornerShape(9.dp),
+                                                shape = AnalyticsShape9,
                                                 color = voiceAccent.copy(alpha = 0.16f),
                                                 border = BorderStroke(0.8.dp, voiceAccent.copy(alpha = 0.5f)),
                                                 onClick = { activeTab = AnalyticsTab.RECORDINGS }
@@ -948,7 +968,7 @@ fun AnalyticsArchiveScreen(
 
             AnalyticsTab.HABITS -> {
                 if (rangeData.habitSummaries.isEmpty()) {
-                    item(key = "habits_empty") {
+                    item(key = "habits_empty", contentType = "analytics_empty") {
                         EmptyAnalyticsStateCard(
                             icon = Icons.Filled.Checklist,
                             title = "Keine Gewohnheiten vorhanden",
@@ -956,12 +976,16 @@ fun AnalyticsArchiveScreen(
                         )
                     }
                 } else {
-                    items(items = rangeData.habitSummaries, key = { "habit_range_${it.habit.id}" }) { item ->
+                    items(
+                        items = rangeData.habitSummaries,
+                        key = { "habit_range_${it.habit.id}" },
+                        contentType = { "analytics_habit_card" }
+                    ) { item ->
                         val hColor = Color(item.habit.colorHex)
                         val pct = (item.completionRatio * 100f).roundToInt()
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = AnalyticsShape20,
                             color = MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, hColor.copy(alpha = 0.55f)),
@@ -987,9 +1011,9 @@ fun AnalyticsArchiveScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(38.dp)
-                                                .clip(RoundedCornerShape(11.dp))
+                                                .clip(AnalyticsShape11)
                                                 .background(hColor.copy(alpha = 0.18f))
-                                                .border(1.dp, hColor.copy(alpha = 0.6f), RoundedCornerShape(11.dp)),
+                                                .border(1.dp, hColor.copy(alpha = 0.6f), AnalyticsShape11),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -1022,7 +1046,7 @@ fun AnalyticsArchiveScreen(
                                     }
 
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AnalyticsShape10,
                                         color = hColor.copy(alpha = 0.16f),
                                         border = BorderStroke(1.dp, hColor.copy(alpha = 0.55f))
                                     ) {
@@ -1055,7 +1079,7 @@ fun AnalyticsArchiveScreen(
 
             AnalyticsTab.PHOTOS -> {
                 if (rangeData.photos.isEmpty()) {
-                    item(key = "photos_empty") {
+                    item(key = "photos_empty", contentType = "analytics_empty") {
                         EmptyAnalyticsStateCard(
                             icon = Icons.Filled.PhotoLibrary,
                             title = "Keine Fotos im gewählten Zeitraum",
@@ -1063,16 +1087,20 @@ fun AnalyticsArchiveScreen(
                         )
                     }
                 } else {
-                    items(items = rangeData.photos, key = { "photo_archive_${it.id}" }) { photo ->
+                    items(
+                        items = rangeData.photos,
+                        key = { "photo_archive_${it.id}" },
+                        contentType = { "analytics_photo_card" }
+                    ) { photo ->
                         val dateKey = remember(photo.date) {
                             runCatching { DateKey.parse(photo.date) }.getOrDefault(today)
                         }
                         val timeText = remember(photo.createdAt) {
-                            SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(photo.createdAt))
+                            formatTimeHhMm(photo.createdAt)
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = AnalyticsShape20,
                             color = MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
@@ -1092,11 +1120,11 @@ fun AnalyticsArchiveScreen(
                                     filePath = photo.filePath,
                                     modifier = Modifier
                                         .size(76.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(AnalyticsShape14)
                                         .border(
                                             1.dp,
                                             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
-                                            RoundedCornerShape(14.dp)
+                                            AnalyticsShape14
                                         )
                                 )
 
@@ -1164,7 +1192,7 @@ fun AnalyticsArchiveScreen(
 
             AnalyticsTab.RECORDINGS -> {
                 if (rangeData.voiceNotes.isEmpty()) {
-                    item(key = "voices_empty") {
+                    item(key = "voices_empty", contentType = "analytics_empty") {
                         EmptyAnalyticsStateCard(
                             icon = Icons.Filled.Mic,
                             title = "Keine Sprachaufnahmen im Zeitraum",
@@ -1172,18 +1200,22 @@ fun AnalyticsArchiveScreen(
                         )
                     }
                 } else {
-                    items(items = rangeData.voiceNotes, key = { "voice_archive_${it.id}" }) { voice ->
+                    items(
+                        items = rangeData.voiceNotes,
+                        key = { "voice_archive_${it.id}" },
+                        contentType = { "analytics_voice_card" }
+                    ) { voice ->
                         val isPlaying = playingVoiceId == voice.id
                         val dateKey = remember(voice.date) {
                             runCatching { DateKey.parse(voice.date) }.getOrDefault(today)
                         }
                         val timeText = remember(voice.createdAt) {
-                            SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(voice.createdAt))
+                            formatTimeHhMm(voice.createdAt)
                         }
 
                         val voiceAccent = Color(0xFFFFEA00)
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = AnalyticsShape20,
                             color = MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
                             border = BorderStroke(
@@ -1213,16 +1245,27 @@ fun AnalyticsArchiveScreen(
                                             val file = File(voice.filePath)
                                             if (file.exists()) {
                                                 runCatching {
-                                                    val mp = MediaPlayer().apply {
-                                                        setDataSource(file.absolutePath)
-                                                        prepare()
-                                                        setOnCompletionListener {
-                                                            stopPlayback()
-                                                        }
-                                                        start()
-                                                    }
+                                                    val mp = MediaPlayer()
                                                     mediaPlayerRef.value = mp
                                                     playingVoiceId = voice.id
+                                                    mp.setDataSource(file.absolutePath)
+                                                    mp.setOnPreparedListener { player ->
+                                                        if (mediaPlayerRef.value === player) {
+                                                            player.start()
+                                                        } else {
+                                                            player.release()
+                                                        }
+                                                    }
+                                                    mp.setOnCompletionListener {
+                                                        stopPlayback()
+                                                    }
+                                                    mp.setOnErrorListener { _, _, _ ->
+                                                        stopPlayback()
+                                                        true
+                                                    }
+                                                    mp.prepareAsync()
+                                                }.onFailure {
+                                                    stopPlayback()
                                                 }
                                             }
                                         }
@@ -1388,7 +1431,7 @@ private fun NeonKpiMiniBadge(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = AnalyticsShape12,
         color = Color.Black.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, neonColor.copy(alpha = 0.65f)),
         modifier = modifier
@@ -1422,7 +1465,7 @@ private fun EmptyAnalyticsStateCard(
     subtitle: String
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = AnalyticsShape22,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth()
@@ -1437,7 +1480,7 @@ private fun EmptyAnalyticsStateCard(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(AnalyticsShape14)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {

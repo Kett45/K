@@ -329,11 +329,20 @@ fun DayScreen(
     var confettiBaselineReady by remember(dateIso) { mutableStateOf(false) }
     var lastCelebratedScore by remember(dateIso) { mutableStateOf(summary.score) }
     var lastCelebratedMilestone by remember(dateIso) {
-        mutableStateOf(streakInfos.values.mapNotNull { it.milestoneToday }.maxOrNull())
+        var maxMs: Int? = null
+        for (info in streakInfos.values) {
+            val ms = info.milestoneToday
+            if (ms != null && (maxMs == null || ms > maxMs)) maxMs = ms
+        }
+        mutableStateOf(maxMs)
     }
     LaunchedEffect(uiState.isSecondaryLoaded, summary.score, streakInfos) {
         if (!uiState.isSecondaryLoaded) return@LaunchedEffect
-        val curMilestone = streakInfos.values.mapNotNull { it.milestoneToday }.maxOrNull()
+        var curMilestone: Int? = null
+        for (info in streakInfos.values) {
+            val ms = info.milestoneToday
+            if (ms != null && (curMilestone == null || ms > curMilestone)) curMilestone = ms
+        }
         if (!confettiBaselineReady) {
             confettiBaselineReady = true
             lastCelebratedScore = summary.score
@@ -910,14 +919,16 @@ fun DayScreen(
                                     .fillMaxWidth()
                                     .padding(bottom = if (isLast) 10.dp else 6.dp)
                             ) {
+                                val rowOnTap = remember(habit, onTapHabit) { { onTapHabit(habit) } }
+                                val rowOnLongPress = remember(habit, onLongPressHabit) { { onLongPressHabit(habit) } }
                                 DayHabitItemRow(
                                     habit = habit,
                                     entry = row.entry,
                                     completed = row.completed,
                                     reminder = reminder,
                                     streakInfo = streakInfo,
-                                    onTap = { onTapHabit(habit) },
-                                    onLongPress = { onLongPressHabit(habit) }
+                                    onTap = rowOnTap,
+                                    onLongPress = rowOnLongPress
                                 )
                             }
                         }
@@ -949,7 +960,7 @@ fun DayScreen(
             if (vis.showDayNoteCard) {
                 item(
                     key = "day_note_card",
-                    contentType = if (!uiState.isSecondaryLoaded) "skeleton_card" else "day_note_card"
+                    contentType = "day_note_card"
                 ) {
                     if (!uiState.isSecondaryLoaded) {
                         DaySecondarySkeletonCard(
@@ -1012,7 +1023,7 @@ fun DayScreen(
             // --- Section 4: Daily Photos (launchers & LazyRow mounted only in Stage 3) ---
             item(
                 key = "day_photos_card",
-                contentType = if (!uiState.isMediaLoaded) "skeleton_card" else "day_photos_card"
+                contentType = "day_photos_card"
             ) {
                 if (!uiState.isMediaLoaded) {
                     DaySecondarySkeletonCard(
@@ -1036,7 +1047,7 @@ fun DayScreen(
             if (vis.showVoiceNotesSection) {
                 item(
                     key = "day_voice_notes",
-                    contentType = if (!uiState.isMediaLoaded) "skeleton_card" else "day_voice_notes"
+                    contentType = "day_voice_notes"
                 ) {
                     if (!uiState.isMediaLoaded) {
                         DaySecondarySkeletonCard(

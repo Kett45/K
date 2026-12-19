@@ -38,7 +38,6 @@ import com.example.util.MonthKey
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,14 +48,13 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
+@Immutable
 data class UndoEvent(
     val message: String,
     val undoLabel: String,
@@ -67,6 +65,12 @@ data class UndoEvent(
 data class ChromeConfig(
     val settings: AppSettings = AppSettings(),
     val slots: List<SlotEntity> = emptyList()
+)
+
+@Immutable
+data class HabitEditorSeed(
+    val remindersByHabitId: Map<Long, ReminderEntity> = emptyMap(),
+    val selectedDate: DateKey = DateKey.today()
 )
 
 class AdatyViewModel(application: Application) : AndroidViewModel(application) {
@@ -110,7 +114,6 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     private val cachedTheme = com.example.data.SettingsStore.readCachedThemeMode(application)
-    private val dayStageReached = MutableStateFlow(1)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val selectedDateIsoFlow: Flow<String> = _selectedDate
@@ -157,24 +160,36 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .map { it.resolvedStartIsoDay() }
         .distinctUntilChanged()
 
-    // --- Priority-Staged Day Screen Flow (P0 shell -> P1 core -> P2 secondary -> P3 media) ---
-    private val dayPriorityStageFlow: Flow<Int> = flow {
-        val current = dayStageReached.value
-        if (current >= 3) {
-            emit(3)
-            return@flow
+    private val streakSettingsFlow = repo.settingsFlow
+        .map { settings ->
+            StreakSettingsKey(
+                differentSleepPerDay = settings.differentSleepPerDay,
+                defaultSleepMinutes = settings.defaultSleepMinutes,
+                perDaySleep = settings.perDaySleep,
+                freezeMode = settings.freezeMode
+            )
         }
-        emit(current)
-        if (current < 2) {
-            delay(120L)
-            dayStageReached.value = 2
-            emit(2)
-        }
-        delay(180L)
-        dayStageReached.value = 3
-        emit(3)
-    }
+        .distinctUntilChanged()
 
+    // --- Lightweight flow for HabitEditorSheet so opening it from other tabs never triggers full DayUiState ---
+    val habitEditorSeedFlow: StateFlow<HabitEditorSeed> = combine(
+        remindersMapFlow,
+        _selectedDate
+    ) { reminders, date ->
+        HabitEditorSeed(
+            remindersByHabitId = reminders,
+            selectedDate = date
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = HabitEditorSeed()
+        )
+
+    // --- Unified Parallel Day Screen Flow (single atomic emission, zero artificial delays or flicker) ---
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dayCoreFlow: Flow<DayCoreBundle> = combine(
         repo.settingsFlow,
@@ -200,14 +215,15 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         repo.habitsFlow,
         entriesMapFlow,
         repo.freezesFlow,
-        repo.settingsFlow,
+        streakSettingsFlow,
         _selectedDate
-    ) { habits, entriesByDate, freezes, settings, selectedDate ->
+    ) { habits, entriesByDate, freezes, streakSettings, selectedDate ->
         val dateIso = selectedDate.toIsoString()
-        val sleepForDay = if (settings.differentSleepPerDay) {
-            settings.perDaySleep[selectedDate.isoDayOfWeek()]?.sleepMinutes ?: settings.defaultSleepMinutes
+        val sleepForDay = if (streakSettings.differentSleepPerDay) {
+            streakSettings.perDaySleep[selectedDate.isoDayOfWeek()]?.sleepMinutes
+                ?: streakSettings.defaultSleepMinutes
         } else {
-            settings.defaultSleepMinutes
+            streakSettings.defaultSleepMinutes
         }
         val applicableForDay = habits.filter { it.appliesToDate(dateIso) }
         val dayStreaks = StreakEngine.computeHabitStreaksBatch(
@@ -224,7 +240,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             habits = habits,
             entriesByDate = entriesByDate,
             freezes = freezes,
-            freezeMode = settings.freezeMode
+            freezeMode = streakSettings.freezeMode
         )
         DayStreakSlice(dayStreaks, topStreak, dayFreezeBudget)
     }
@@ -232,45 +248,27 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val daySecondaryFlow: Flow<DaySecondaryBundle?> = dayPriorityStageFlow
-        .map { it >= 2 }
-        .distinctUntilChanged()
-        .flatMapLatest { enabled ->
-            if (!enabled) {
-                flowOf(null)
-            } else {
-                combine(
-                    selectedDateIsoFlow.flatMapLatest { repo.noteForDateFlow(it) },
-                    repo.goalsFlow,
-                    dayStreaksOnlyFlow
-                ) { noteEntity, goals, streakSlice ->
-                    DaySecondaryBundle(
-                        dayNote = noteEntity?.text.orEmpty(),
-                        goals = goals,
-                        streaks = streakSlice
-                    )
-                }.flowOn(Dispatchers.Default)
-            }
-        }
+    private val daySecondaryFlow: Flow<DaySecondaryBundle> = combine(
+        selectedDateIsoFlow.flatMapLatest { repo.noteForDateFlow(it) },
+        repo.goalsFlow,
+        dayStreaksOnlyFlow
+    ) { noteEntity, goals, streakSlice ->
+        DaySecondaryBundle(
+            dayNote = noteEntity?.text.orEmpty(),
+            goals = goals,
+            streaks = streakSlice
+        )
+    }.flowOn(Dispatchers.Default)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val dayMediaFlow: Flow<DayMediaBundle?> = dayPriorityStageFlow
-        .map { it >= 3 }
-        .distinctUntilChanged()
-        .flatMapLatest { enabled ->
-            if (!enabled) {
-                flowOf(null)
-            } else {
-                selectedDateIsoFlow.flatMapLatest { dateIso ->
-                    combine(
-                        repo.voiceNotesForDateFlow(dateIso),
-                        repo.photosForDateFlow(dateIso)
-                    ) { voices, photos ->
-                        DayMediaBundle(voices = voices, photos = photos)
-                    }
-                }.flowOn(Dispatchers.Default)
-            }
+    private val dayMediaFlow: Flow<DayMediaBundle> = selectedDateIsoFlow.flatMapLatest { dateIso ->
+        combine(
+            repo.voiceNotesForDateFlow(dateIso),
+            repo.photosForDateFlow(dateIso)
+        ) { voices, photos ->
+            DayMediaBundle(voices = voices, photos = photos)
         }
+    }.flowOn(Dispatchers.Default)
 
     val dayUiStateFlow: StateFlow<DayUiState> = combine(
         dayCoreFlow,
@@ -279,23 +277,24 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     ) { core, secondary, media ->
         DayUiState(
             isCoreLoaded = true,
-            isSecondaryLoaded = secondary != null,
-            isMediaLoaded = media != null,
+            isSecondaryLoaded = true,
+            isMediaLoaded = true,
             settings = core.settings,
             slots = core.slots,
             habits = core.habits,
             selectedDate = core.selectedDate,
             entriesForDay = core.entriesForDay,
             remindersByHabitId = core.remindersByHabitId,
-            dayNote = secondary?.dayNote.orEmpty(),
-            goals = secondary?.goals.orEmpty(),
-            selectedDayStreaks = secondary?.streaks?.dayStreaks.orEmpty(),
-            topActiveStreak = secondary?.streaks?.topStreak ?: 0,
-            selectedDayFreezeBudget = secondary?.streaks?.freezeBudget ?: FreezeBudget(0, 0, 0, 0, 0),
-            dayVoiceNotes = media?.voices.orEmpty(),
-            dayPhotos = media?.photos.orEmpty()
+            dayNote = secondary.dayNote,
+            goals = secondary.goals,
+            selectedDayStreaks = secondary.streaks.dayStreaks,
+            topActiveStreak = secondary.streaks.topStreak,
+            selectedDayFreezeBudget = secondary.streaks.freezeBudget,
+            dayVoiceNotes = media.voices,
+            dayPhotos = media.photos
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -332,21 +331,22 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         repo.habitsFlow,
         entriesMapFlow,
         repo.freezesFlow,
-        repo.settingsFlow,
+        streakSettingsFlow,
         _selectedMonth
-    ) { habits, entriesByDate, freezes, settings, selectedMonth ->
+    ) { habits, entriesByDate, freezes, streakSettings, selectedMonth ->
         val monthFreezeBudget = StreakEngine.computeFreezeBudget(
             monthKey = selectedMonth,
             habits = habits,
             entriesByDate = entriesByDate,
             freezes = freezes,
-            freezeMode = settings.freezeMode
+            freezeMode = streakSettings.freezeMode
         )
         val today = DateKey.today()
-        val sleepToday = if (settings.differentSleepPerDay) {
-            settings.perDaySleep[today.isoDayOfWeek()]?.sleepMinutes ?: settings.defaultSleepMinutes
+        val sleepToday = if (streakSettings.differentSleepPerDay) {
+            streakSettings.perDaySleep[today.isoDayOfWeek()]?.sleepMinutes
+                ?: streakSettings.defaultSleepMinutes
         } else {
-            settings.defaultSleepMinutes
+            streakSettings.defaultSleepMinutes
         }
         val applicableToday = habits.filter { it.appliesToDate(today.toIsoString()) }
         val topStreak = StreakEngine.computeHabitStreaksBatch(
@@ -379,6 +379,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             selectedMonthFreezeBudget = budget
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -404,6 +405,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             selectedWeekKey = weekKey
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -427,6 +429,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             remindersByHabitId = reminders
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -445,6 +448,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             slots = slots
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -482,6 +486,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             selectedMonthFreezeBudget = monthFreezeBudget
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -509,12 +514,20 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             voiceNotesByDate = voiceMap
         )
     }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = AnalyticsUiState(isLoaded = false)
         )
+
+    private data class StreakSettingsKey(
+        val differentSleepPerDay: Boolean,
+        val defaultSleepMinutes: Int,
+        val perDaySleep: Map<Int, com.example.data.SleepSchedule>,
+        val freezeMode: FreezeMode
+    )
 
     private data class DayCoreBundle(
         val settings: AppSettings,

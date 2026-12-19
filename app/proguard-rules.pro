@@ -20,14 +20,22 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# Room & Data models
--keep class com.example.data.** { *; }
+# Room & Data models (narrow keeps so R8 can optimize/inline AdatyRepository, SettingsStore, ClockRepository)
 -keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
--keep @androidx.room.Dao class *
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+-keep class com.example.data.AdatyDatabase_Impl { *; }
+-keep @androidx.room.Entity class com.example.data.** { *; }
+-keep @androidx.room.Dao interface com.example.data.** { *; }
+-keep @androidx.room.Dao class com.example.data.** { *; }
+-keepclassmembers enum com.example.data.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 -dontwarn androidx.room.**
 
-# Widgets & Alarm / Voice Services
+# Widgets & Alarm / Voice Services (invoked by Android framework / PendingIntent / Manifest)
 -keep class com.example.widget.** { *; }
 -keep class com.example.alarm.** { *; }
 -keep class com.example.voice.** { *; }
