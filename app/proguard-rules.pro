@@ -36,11 +36,16 @@
 -dontwarn androidx.room.**
 
 # Widgets & Alarm / Voice Services (invoked by Android framework / PendingIntent / Manifest)
+-keep class com.example.AdatyApplication { *; }
 -keep class com.example.widget.** { *; }
 -keep class com.example.alarm.** { *; }
 -keep class com.example.voice.** { *; }
+-keep class com.example.export.ExportBackupManager { *; }
+-keepclassmembers enum com.example.export.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
 # Keep Compose testTags & resources clean
 -dontwarn org.slf4j.**
 -dontwarn java.lang.invoke.**
-

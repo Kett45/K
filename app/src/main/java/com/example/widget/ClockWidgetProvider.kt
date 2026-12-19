@@ -9,19 +9,19 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.format.DateFormat
+import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.example.AdatyApplication
 import com.example.R
 import com.example.alarm.AlarmScheduler
 import com.example.clock.ClockMath
 import com.example.data.AppLanguage
 import com.example.data.ClockFaceStyle
-import com.example.util.formatTimeMinutes
+import com.example.util.formatTimeMinutesForSystem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -70,10 +70,17 @@ class ClockWidgetProvider : AppWidgetProvider() {
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_DATE_CHANGED -> {
-                val mgr = AppWidgetManager.getInstance(context)
-                val ids = mgr.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java))
-                if (ids.isNotEmpty()) {
-                    updateWidgets(context, mgr, ids)
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val mgr = AppWidgetManager.getInstance(context)
+                        val ids = mgr.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java))
+                        if (ids.isNotEmpty()) {
+                            updateWidgetsSync(context, mgr, ids)
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
             }
         }
@@ -103,6 +110,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
             val isArabic = settings.language == AppLanguage.AR
             val style = settings.clockFaceStyle
             val now = System.currentTimeMillis()
+            val is24h = DateFormat.is24HourFormat(context)
 
             // Compute earliest upcoming alarm across standalone clock alarms & habit alarms
             val standaloneAlarms = repo.clock.clockAlarmsFlow.first()
@@ -113,7 +121,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 .mapNotNull { alarm ->
                     val trigger = ClockMath.computeNextClockAlarmTriggerMillis(alarm, now)
                         ?: return@mapNotNull null
-                    Pair(formatTimeMinutes(alarm.timeMinutes), trigger)
+                    Pair(formatTimeMinutesForSystem(context, alarm.timeMinutes, isArabic), trigger)
                 }
 
             val nextHabit: List<Pair<String, Long>> = habitReminders
@@ -124,7 +132,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
                         daysMask = rem.daysOfWeekMask,
                         nowMillis = now
                     ) ?: return@mapNotNull null
-                    Pair(formatTimeMinutes(rem.timeMinutes), trigger)
+                    Pair(formatTimeMinutesForSystem(context, rem.timeMinutes, isArabic), trigger)
                 }
 
             val earliest = (nextStandalone + nextHabit).minByOrNull { it.second }
@@ -135,20 +143,82 @@ class ClockWidgetProvider : AppWidgetProvider() {
             }
 
             val styleLabel = when (style) {
-                ClockFaceStyle.DIGITAL_MODERN -> if (isArabic) "🎨 رقمية" else "🎨 Digital"
-                ClockFaceStyle.ANALOG_CLASSIC -> if (isArabic) "🎨 عقارب" else "🎨 Analog"
-                ClockFaceStyle.MINIMAL_CLEAN -> if (isArabic) "🎨 هادئة" else "🎨 Minimal"
-                ClockFaceStyle.NEON_NIGHT -> if (isArabic) "🎨 نيون" else "🎨 Neon"
+                ClockFaceStyle.DIGITAL_MODERN -> if (isArabic) "رقمي" else "Digital"
+                ClockFaceStyle.ANALOG_CLASSIC -> if (isArabic) "عقارب" else "Analog"
+                ClockFaceStyle.MINIMAL_CLEAN -> if (isArabic) "هادئ" else "Minimal"
+                ClockFaceStyle.NEON_NIGHT -> if (isArabic) "نيون" else "Neon"
             }
 
-            val bitmap = renderClockFaceBitmap(style = style, nowMillis = now, isArabic = isArabic)
+            val locale = if (isArabic) Locale("ar") else Locale.GERMAN
+            val datePattern = if (isArabic) "EEEE، d MMM" else "EEEE, d. MMM"
+            val dateStr = SimpleDateFormat(datePattern, locale).format(Date(now))
+
+            val analogBitmap = if (style == ClockFaceStyle.ANALOG_CLASSIC) {
+                renderAnalogFaceBitmap(
+                    nowMillis = now,
+                    is24h = is24h,
+                    isArabic = isArabic
+                )
+            } else null
+
+            val cardBgRes = if (style == ClockFaceStyle.NEON_NIGHT) {
+                R.drawable.widget_dark_bg_neon_card
+            } else {
+                R.drawable.widget_dark_bg_card
+            }
+
+            val timeColor = ContextCompat.getColor(
+                context,
+                when (style) {
+                    ClockFaceStyle.NEON_NIGHT -> R.color.widget_dark_neon_text
+                    else -> R.color.widget_dark_text_primary
+                }
+            )
+            val amPmColor = ContextCompat.getColor(
+                context,
+                when (style) {
+                    ClockFaceStyle.NEON_NIGHT -> R.color.widget_dark_neon_sub
+                    else -> R.color.widget_dark_text_secondary
+                }
+            )
+            val dateColor = ContextCompat.getColor(
+                context,
+                when (style) {
+                    ClockFaceStyle.NEON_NIGHT -> R.color.widget_dark_neon_sub
+                    else -> R.color.widget_dark_text_secondary
+                }
+            )
+
+            // Use dynamic 'a' format so TextClock flips AM/PM automatically at noon and midnight
+            val amPmFormat12 = "a"
 
             for (widgetId in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_clock)
 
-                views.setImageViewBitmap(R.id.img_clock_face, bitmap)
-                views.setTextViewText(R.id.tv_clock_next_alarm, nextAlarmText)
+                views.setInt(R.id.widget_clock_root, "setBackgroundResource", cardBgRes)
                 views.setTextViewText(R.id.btn_clock_style, styleLabel)
+                views.setTextViewText(R.id.tv_clock_date, dateStr)
+                views.setTextColor(R.id.tv_clock_date, dateColor)
+                views.setTextViewText(R.id.tv_clock_next_alarm, nextAlarmText)
+
+                if (style == ClockFaceStyle.ANALOG_CLASSIC && analogBitmap != null) {
+                    views.setViewVisibility(R.id.clock_digital_container, View.GONE)
+                    views.setViewVisibility(R.id.img_clock_analog, View.VISIBLE)
+                    views.setImageViewBitmap(R.id.img_clock_analog, analogBitmap)
+                } else {
+                    views.setViewVisibility(R.id.clock_digital_container, View.VISIBLE)
+                    views.setViewVisibility(R.id.img_clock_analog, View.GONE)
+                    views.setTextColor(R.id.tv_clock_time, timeColor)
+                    views.setTextColor(R.id.tv_clock_ampm, amPmColor)
+                    views.setCharSequence(R.id.tv_clock_time, "setFormat12Hour", "h:mm")
+                    views.setCharSequence(R.id.tv_clock_time, "setFormat24Hour", "HH:mm")
+                    views.setCharSequence(R.id.tv_clock_ampm, "setFormat12Hour", amPmFormat12)
+                    views.setCharSequence(R.id.tv_clock_ampm, "setFormat24Hour", "")
+                    views.setViewVisibility(
+                        R.id.tv_clock_ampm,
+                        if (is24h) View.GONE else View.VISIBLE
+                    )
+                }
 
                 // 1. Tap clock body -> open Clock Hub (Alarms tab) immediately
                 val openClockIntent = WidgetDeepLink.buildOpenMainIntent(
@@ -162,7 +232,8 @@ class ClockWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.widget_clock_root, openClockPi)
-                views.setOnClickPendingIntent(R.id.img_clock_face, openClockPi)
+                views.setOnClickPendingIntent(R.id.clock_center_slot, openClockPi)
+                views.setOnClickPendingIntent(R.id.tv_clock_date, openClockPi)
                 views.setOnClickPendingIntent(R.id.tv_clock_next_alarm, openClockPi)
 
                 // 2. Tap '+' -> open Clock Hub with New Alarm editor sheet immediately
@@ -195,184 +266,113 @@ class ClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun renderClockFaceBitmap(
-            style: ClockFaceStyle,
+        private fun renderAnalogFaceBitmap(
             nowMillis: Long,
+            is24h: Boolean,
             isArabic: Boolean
         ): Bitmap {
-            val width = 520
-            val height = 300
+            val width = 460
+            val height = 190
             val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
             val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            val hour24 = cal.get(Calendar.HOUR_OF_DAY)
             val minute = cal.get(Calendar.MINUTE)
             val second = cal.get(Calendar.SECOND)
-            val timeStr = String.format(Locale.US, "%02d:%02d", hour, minute)
-            val locale = if (isArabic) Locale("ar") else Locale.GERMAN
-            val dateStr = SimpleDateFormat("EEEE، d MMM", locale).format(Date(nowMillis))
 
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            val rect = RectF(4f, 4f, width - 4f, height - 4f)
-
-            when (style) {
-                ClockFaceStyle.DIGITAL_MODERN -> {
-                    bgPaint.shader = LinearGradient(
-                        0f, 0f, width.toFloat(), height.toFloat(),
-                        intArrayOf(Color.parseColor("#0F172A"), Color.parseColor("#1E293B")),
-                        null,
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawRoundRect(rect, 36f, 36f, bgPaint)
-
-                    val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        textSize = 104f
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(timeStr, width / 2f, height / 2f + 34f, timePaint)
-
-                    val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#94A3B8")
-                        textSize = 26f
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(dateStr, width / 2f, height - 34f, datePaint)
+            val timeStr = if (is24h) {
+                String.format(Locale.US, "%02d:%02d", hour24, minute)
+            } else {
+                val h12 = when {
+                    hour24 == 0 -> 12
+                    hour24 > 12 -> hour24 - 12
+                    else -> hour24
                 }
-
-                ClockFaceStyle.ANALOG_CLASSIC -> {
-                    bgPaint.color = Color.parseColor("#0F172A")
-                    canvas.drawRoundRect(rect, 36f, 36f, bgPaint)
-
-                    val cx = width * 0.32f
-                    val cy = height * 0.56f
-                    val radius = min(width, height) * 0.34f
-
-                    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#38BDF8")
-                        this.style = Paint.Style.STROKE
-                        strokeWidth = 5f
-                    }
-                    canvas.drawCircle(cx, cy, radius, ringPaint)
-
-                    val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#94A3B8")
-                        strokeWidth = 3f
-                        strokeCap = Paint.Cap.ROUND
-                    }
-                    for (i in 0 until 12) {
-                        val angle = Math.toRadians((i * 30.0) - 90.0)
-                        val inner = if (i % 3 == 0) radius * 0.78f else radius * 0.86f
-                        val sx = cx + (inner * cos(angle)).toFloat()
-                        val sy = cy + (inner * sin(angle)).toFloat()
-                        val ex = cx + (radius * 0.95f * cos(angle)).toFloat()
-                        val ey = cy + (radius * 0.95f * sin(angle)).toFloat()
-                        canvas.drawLine(sx, sy, ex, ey, tickPaint)
-                    }
-
-                    // Hour hand
-                    val hourAngle = Math.toRadians(((hour % 12) + minute / 60.0) * 30.0 - 90.0)
-                    val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        strokeWidth = 7f
-                        strokeCap = Paint.Cap.ROUND
-                    }
-                    canvas.drawLine(
-                        cx, cy,
-                        cx + (radius * 0.52f * cos(hourAngle)).toFloat(),
-                        cy + (radius * 0.52f * sin(hourAngle)).toFloat(),
-                        hourPaint
-                    )
-
-                    // Minute hand
-                    val minAngle = Math.toRadians((minute + second / 60.0) * 6.0 - 90.0)
-                    val minPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#38BDF8")
-                        strokeWidth = 5f
-                        strokeCap = Paint.Cap.ROUND
-                    }
-                    canvas.drawLine(
-                        cx, cy,
-                        cx + (radius * 0.76f * cos(minAngle)).toFloat(),
-                        cy + (radius * 0.76f * sin(minAngle)).toFloat(),
-                        minPaint
-                    )
-
-                    val centerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#38BDF8")
-                    }
-                    canvas.drawCircle(cx, cy, 6f, centerDot)
-
-                    // Right side digital + date
-                    val rightX = width * 0.70f
-                    val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        textSize = 62f
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(timeStr, rightX, cy + 10f, timePaint)
-
-                    val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#94A3B8")
-                        textSize = 22f
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(dateStr, rightX, cy + 48f, datePaint)
+                val period = if (isArabic) {
+                    if (hour24 < 12) "ص" else "م"
+                } else {
+                    if (hour24 < 12) "AM" else "PM"
                 }
-
-                ClockFaceStyle.MINIMAL_CLEAN -> {
-                    bgPaint.color = Color.parseColor("#18181B")
-                    canvas.drawRoundRect(rect, 36f, 36f, bgPaint)
-
-                    val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#F4F4F5")
-                        textSize = 96f
-                        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(timeStr, width / 2f, height / 2f + 30f, timePaint)
-
-                    val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#A1A1AA")
-                        textSize = 24f
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(dateStr, width / 2f, height - 36f, datePaint)
-                }
-
-                ClockFaceStyle.NEON_NIGHT -> {
-                    bgPaint.color = Color.parseColor("#070B19")
-                    canvas.drawRoundRect(rect, 36f, 36f, bgPaint)
-
-                    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#00F5D4")
-                        this.style = Paint.Style.STROKE
-                        strokeWidth = 3.5f
-                    }
-                    canvas.drawRoundRect(rect, 36f, 36f, borderPaint)
-
-                    val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#00F5D4")
-                        textSize = 104f
-                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                        textAlign = Paint.Align.CENTER
-                        setShadowLayer(14f, 0f, 0f, Color.parseColor("#00BBF9"))
-                    }
-                    canvas.drawText(timeStr, width / 2f, height / 2f + 34f, timePaint)
-
-                    val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#00BBF9")
-                        textSize = 24f
-                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText(dateStr, width / 2f, height - 34f, datePaint)
-                }
+                String.format(Locale.US, "%d:%02d %s", h12, minute, period)
             }
+
+            // Analog dial on left, clean system-formatted time on right
+            val cx = width * 0.28f
+            val cy = height * 0.50f
+            val radius = min(width, height) * 0.42f
+
+            val dialBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#162032")
+            }
+            canvas.drawCircle(cx, cy, radius, dialBgPaint)
+
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8")
+                style = Paint.Style.STROKE
+                strokeWidth = 4.5f
+            }
+            canvas.drawCircle(cx, cy, radius, ringPaint)
+
+            val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#94A3B8")
+                strokeWidth = 3f
+                strokeCap = Paint.Cap.ROUND
+            }
+            for (i in 0 until 12) {
+                val angle = Math.toRadians((i * 30.0) - 90.0)
+                val inner = if (i % 3 == 0) radius * 0.74f else radius * 0.85f
+                canvas.drawLine(
+                    cx + (inner * cos(angle)).toFloat(),
+                    cy + (inner * sin(angle)).toFloat(),
+                    cx + (radius * 0.93f * cos(angle)).toFloat(),
+                    cy + (radius * 0.93f * sin(angle)).toFloat(),
+                    tickPaint
+                )
+            }
+
+            // Hour hand
+            val hourAngle = Math.toRadians(((hour24 % 12) + minute / 60.0) * 30.0 - 90.0)
+            val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                strokeWidth = 6.5f
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawLine(
+                cx, cy,
+                cx + (radius * 0.50f * cos(hourAngle)).toFloat(),
+                cy + (radius * 0.50f * sin(hourAngle)).toFloat(),
+                hourPaint
+            )
+
+            // Minute hand
+            val minAngle = Math.toRadians((minute + second / 60.0) * 6.0 - 90.0)
+            val minPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8")
+                strokeWidth = 4.5f
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawLine(
+                cx, cy,
+                cx + (radius * 0.74f * cos(minAngle)).toFloat(),
+                cy + (radius * 0.74f * sin(minAngle)).toFloat(),
+                minPaint
+            )
+
+            val centerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8")
+            }
+            canvas.drawCircle(cx, cy, 5.5f, centerDot)
+
+            // Companion digital readout respecting system 12h/24h
+            val rightX = width * 0.69f
+            val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = if (is24h) 60f else 48f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(timeStr, rightX, cy + 18f, timePaint)
 
             return bmp
         }

@@ -112,6 +112,7 @@ import com.example.ui.components.DayVoiceNotesSection
 import com.example.ui.components.FlexibleGoalsHubModals
 import com.example.ui.components.MascotCompanionCard
 import com.example.ui.components.NumberHabitDialog
+import com.example.ui.components.RichNoteCard
 import com.example.ui.components.flexibleGoalsHubItems
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
@@ -968,54 +969,11 @@ fun DayScreen(
                             modifier = Modifier.padding(bottom = 12.dp)
                         )
                     } else {
-                        Surface(
-                            shape = Shape20,
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 0.dp,
-                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.EditNote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = strings.dayNoteTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                OutlinedTextField(
-                                    value = noteDraft,
-                                    onValueChange = { noteDraft = it },
-                                    placeholder = {
-                                        Text(
-                                            text = strings.dayNotePlaceholder,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    },
-                                    textStyle = MaterialTheme.typography.bodyMedium,
-                                    minLines = 2,
-                                    maxLines = 4,
-                                    shape = Shape12,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("day_note_input")
-                                )
-                            }
-                        }
+                        RichNoteCard(
+                            rawNote = noteDraft,
+                            onNoteChange = { noteDraft = it },
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
                     }
                 }
             }

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
@@ -63,9 +64,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,11 +79,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
@@ -133,6 +138,7 @@ class FlexibleGoalsHubState(
     var editorGoal by mutableStateOf<GoalEntity?>(null)
     var showCreateSheet by mutableStateOf(false)
     var showCarryOverConfirm by mutableStateOf(false)
+    var showPeriodPicker by mutableStateOf(false)
 
     var activePeriodKey by mutableStateOf(referenceDate.toIsoWeekKey())
         internal set
@@ -357,6 +363,18 @@ private fun FlexibleGoalsHubHeader(
 ) {
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
+    val isArabic = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentWeekKey = remember(state.today) { state.today.toIsoWeekKey() }
+    val currentMonthKey = remember(state.today) { MonthKey(state.today.year, state.today.month) }
+    val isViewingCurrent = when (state.selectedScope) {
+        GoalScope.WEEK -> state.weekKey == currentWeekKey
+        GoalScope.MONTH -> state.monthKey == currentMonthKey
+        GoalScope.QUARTER -> state.quarterKey == state.today.toQuarterKey()
+        GoalScope.YEAR -> state.yearKey == state.today.toYearKey()
+        else -> true
+    }
+
+    val canStepPeriod = state.selectedScope != GoalScope.DAY && state.selectedScope != GoalScope.CUSTOM
 
     Surface(
         modifier = Modifier
@@ -374,44 +392,45 @@ private fun FlexibleGoalsHubHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // --- Calm Breathable Header ---
+            // --- Clean Top Row: Period Picker Dropdown Button + Top Prev/Next Arrows + Add (+) ---
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                // Single sleek dropdown pill replacing the static 6-tab bar
+                Surface(
+                    shape = GoalsPillShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    onClick = { state.showPeriodPicker = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("goals_period_picker_btn")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(GoalsIconShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Flag,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.goalsHubTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(GoalsIconShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Flag,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         Text(
                             text = formatPeriodLabel(
                                 scope = state.selectedScope,
@@ -422,197 +441,165 @@ private fun FlexibleGoalsHubHeader(
                                 yearKey = state.yearKey,
                                 strings = strings
                             ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = if (isArabic) "تغيير الفترة" else "Zeitraum wählen",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                // Prominent Prev / Next arrows right at the top
+                if (canStepPeriod) {
+                    IconButton(
+                        onClick = {
+                            when (state.selectedScope) {
+                                GoalScope.WEEK -> state.weekKey = DateGridHelper.shiftWeekKey(state.weekKey, -1)
+                                GoalScope.MONTH -> state.monthKey = state.monthKey.plusMonths(-1)
+                                GoalScope.QUARTER -> state.quarterKey = DateGridHelper.shiftQuarterKey(state.quarterKey, -1)
+                                GoalScope.YEAR -> state.yearKey = DateGridHelper.shiftYearKey(state.yearKey, -1)
+                                else -> Unit
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("goals_prev_period_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = if (isArabic) "الفترة السابقة" else "Vorheriger Zeitraum",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            when (state.selectedScope) {
+                                GoalScope.WEEK -> state.weekKey = DateGridHelper.shiftWeekKey(state.weekKey, 1)
+                                GoalScope.MONTH -> state.monthKey = state.monthKey.plusMonths(1)
+                                GoalScope.QUARTER -> state.quarterKey = DateGridHelper.shiftQuarterKey(state.quarterKey, 1)
+                                GoalScope.YEAR -> state.yearKey = DateGridHelper.shiftYearKey(state.yearKey, 1)
+                                else -> Unit
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("goals_next_period_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = if (isArabic) "الفترة التالية" else "Nächster Zeitraum",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
 
-                FilledTonalButton(
+                // Detailed add goal button (+)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
                     onClick = { state.showCreateSheet = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = GoalsBtnShape,
                     modifier = Modifier
-                        .height(32.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
                         .testTag("goals_hub_add_detailed_btn")
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = strings.addDetailedGoal,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            // --- Horizontal 6-Horizon Switcher Pills ---
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GoalScopesOrder.forEach { scope ->
-                    val selected = scope == state.selectedScope
-                    val (scopeCount, scopeDone) = state.scopeGoalStats[scope] ?: (0 to 0)
-
-                    Surface(
-                        shape = GoalsPillShape,
-                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        border = BorderStroke(
-                            width = if (selected) 1.dp else 0.75.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
-                        ),
-                        onClick = {
-                            state.selectedScope = scope
-                            state.selectedCustomCategory = null
-                        },
-                        modifier = Modifier.testTag("goal_scope_tab_${scope.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = scopeShortLabel(scope, strings),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface
-                            )
-                            if (scopeCount > 0) {
-                                Text(
-                                    text = "$scopeDone/$scopeCount",
-                                    fontFamily = DisplayFontFamily,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    color = adatyColors.emeraldAccent
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(7.dp))
-
-            // --- Period Stepper + Progress Bar Row ---
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = GoalsCapsuleShape,
-                        color = if (state.totalCount > 0 && state.doneCount == state.totalCount) adatyColors.emeraldSoft
-                        else MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "${state.doneCount}/${state.totalCount}",
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (state.totalCount > 0 && state.doneCount == state.totalCount) adatyColors.emeraldAccent
-                            else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = strings.addDetailedGoal,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { state.progress },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(5.dp)
-                            .clip(GoalsCapsuleShape),
-                        color = adatyColors.emeraldAccent,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                }
+            }
+
+            // --- Slim Progress Bar + Return-to-Current / Week Details Link ---
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = GoalsCapsuleShape,
+                    color = if (state.totalCount > 0 && state.doneCount == state.totalCount) adatyColors.emeraldSoft
+                    else MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "${state.doneCount}/${state.totalCount}",
+                        fontFamily = DisplayFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.totalCount > 0 && state.doneCount == state.totalCount) adatyColors.emeraldAccent
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(5.dp)
+                        .clip(GoalsCapsuleShape),
+                    color = adatyColors.emeraldAccent,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
 
-                if (state.selectedScope != GoalScope.DAY && state.selectedScope != GoalScope.CUSTOM) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (state.selectedScope == GoalScope.WEEK) {
-                            TextButton(
-                                onClick = { onOpenWeek(state.weekKey) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Text(
-                                    text = strings.openWeekDetails,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                if (!isViewingCurrent && canStepPeriod) {
+                    Surface(
+                        shape = GoalsCapsuleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        onClick = {
+                            when (state.selectedScope) {
+                                GoalScope.WEEK -> state.weekKey = currentWeekKey
+                                GoalScope.MONTH -> state.monthKey = currentMonthKey
+                                GoalScope.QUARTER -> state.quarterKey = state.today.toQuarterKey()
+                                GoalScope.YEAR -> state.yearKey = state.today.toYearKey()
+                                else -> Unit
                             }
-                        }
-                        IconButton(
-                            onClick = {
-                                when (state.selectedScope) {
-                                    GoalScope.WEEK -> state.weekKey = DateGridHelper.shiftWeekKey(state.weekKey, -1)
-                                    GoalScope.MONTH -> state.monthKey = state.monthKey.plusMonths(-1)
-                                    GoalScope.QUARTER -> state.quarterKey = DateGridHelper.shiftQuarterKey(state.quarterKey, -1)
-                                    GoalScope.YEAR -> state.yearKey = DateGridHelper.shiftYearKey(state.yearKey, -1)
-                                    else -> Unit
-                                }
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Previous period",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                when (state.selectedScope) {
-                                    GoalScope.WEEK -> state.weekKey = DateGridHelper.shiftWeekKey(state.weekKey, 1)
-                                    GoalScope.MONTH -> state.monthKey = state.monthKey.plusMonths(1)
-                                    GoalScope.QUARTER -> state.quarterKey = DateGridHelper.shiftQuarterKey(state.quarterKey, 1)
-                                    GoalScope.YEAR -> state.yearKey = DateGridHelper.shiftYearKey(state.yearKey, 1)
-                                    else -> Unit
-                                }
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Next period",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("goals_back_to_current_btn")
+                    ) {
+                        Text(
+                            text = if (isArabic) "الحالي" else "Aktuell",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (state.selectedScope == GoalScope.WEEK) {
+                    TextButton(
+                        onClick = { onOpenWeek(state.weekKey) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = strings.openWeekDetails,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
 
             if (state.selectedScope == GoalScope.CUSTOM && state.customCategories.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp),
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val allSelected = state.selectedCustomCategory == null
@@ -620,7 +607,8 @@ private fun FlexibleGoalsHubHeader(
                         shape = GoalsCapsuleShape,
                         color = if (allSelected) adatyColors.emeraldSoft
                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        onClick = { state.selectedCustomCategory = null }
+                        onClick = { state.selectedCustomCategory = null },
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text(
                             text = strings.exportScopeAll,
@@ -636,7 +624,8 @@ private fun FlexibleGoalsHubHeader(
                             shape = GoalsCapsuleShape,
                             color = if (catSel) adatyColors.emeraldSoft
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            onClick = { state.selectedCustomCategory = if (catSel) null else cat }
+                            onClick = { state.selectedCustomCategory = if (catSel) null else cat },
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(
                                 text = cat,
@@ -877,6 +866,14 @@ fun FlexibleGoalsHubModals(
         )
     }
 
+    if (state.showPeriodPicker) {
+        GoalPeriodPickerSheet(
+            state = state,
+            allGoals = allGoals,
+            onDismiss = { state.showPeriodPicker = false }
+        )
+    }
+
     val prevKey = state.prevPeriodKey
     if (state.showCarryOverConfirm && prevKey != null) {
         AlertDialog(
@@ -894,6 +891,280 @@ fun FlexibleGoalsHubModals(
             dismissButton = {
                 TextButton(onClick = { state.showCarryOverConfirm = false }) { Text(strings.cancel) }
             }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun GoalPeriodPickerSheet(
+    state: FlexibleGoalsHubState,
+    allGoals: List<GoalEntity>,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
+    val isArabic = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var pickerYear by remember { mutableIntStateOf(state.monthKey.year) }
+
+    val monthGoalCounts = remember(allGoals, pickerYear) {
+        (1..12).associateWith { m ->
+            val key = MonthKey(pickerYear, m).toIsoString()
+            allGoals.count { it.scope == GoalScope.MONTH.name && it.periodKey == key }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = if (isArabic) "اختر الفترة أو الشهر" else "Zeitraum wählen",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+
+            // Quick Current Horizon Buttons
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PeriodQuickChip(
+                    label = if (isArabic) "الأسبوع الحالي" else "Diese Woche",
+                    selected = state.selectedScope == GoalScope.WEEK && state.weekKey == state.today.toIsoWeekKey(),
+                    testTag = "period_pick_this_week",
+                    onClick = {
+                        state.selectedScope = GoalScope.WEEK
+                        state.weekKey = state.today.toIsoWeekKey()
+                        state.selectedCustomCategory = null
+                        onDismiss()
+                    }
+                )
+                PeriodQuickChip(
+                    label = if (isArabic) "الأسبوع القادم" else "Nächste Woche",
+                    selected = false,
+                    testTag = "period_pick_next_week",
+                    onClick = {
+                        state.selectedScope = GoalScope.WEEK
+                        state.weekKey = DateGridHelper.shiftWeekKey(state.today.toIsoWeekKey(), 1)
+                        state.selectedCustomCategory = null
+                        onDismiss()
+                    }
+                )
+                PeriodQuickChip(
+                    label = if (isArabic) "الشهر الحالي" else "Dieser Monat",
+                    selected = state.selectedScope == GoalScope.MONTH && state.monthKey == MonthKey(state.today.year, state.today.month),
+                    testTag = "period_pick_this_month",
+                    onClick = {
+                        state.selectedScope = GoalScope.MONTH
+                        state.monthKey = MonthKey(state.today.year, state.today.month)
+                        state.selectedCustomCategory = null
+                        onDismiss()
+                    }
+                )
+                PeriodQuickChip(
+                    label = if (isArabic) "اليوم" else "Heute",
+                    selected = state.selectedScope == GoalScope.DAY,
+                    testTag = "period_pick_today",
+                    onClick = {
+                        state.selectedScope = GoalScope.DAY
+                        state.selectedCustomCategory = null
+                        onDismiss()
+                    }
+                )
+                PeriodQuickChip(
+                    label = strings.customGoals,
+                    selected = state.selectedScope == GoalScope.CUSTOM,
+                    testTag = "period_pick_custom",
+                    onClick = {
+                        state.selectedScope = GoalScope.CUSTOM
+                        state.selectedCustomCategory = null
+                        onDismiss()
+                    }
+                )
+            }
+
+            HorizontalDivider()
+
+            // Year Stepper + Direct 12-Month Grid
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isArabic) "اختر أي شهر" else "Monat wählen",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { pickerYear-- },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                    }
+                    Text(
+                        text = "$pickerYear",
+                        fontFamily = DisplayFontFamily,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    IconButton(
+                        onClick = { pickerYear++ },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (1..12).chunked(3).forEach { rowMonths ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowMonths.forEach { m ->
+                            val candidate = MonthKey(pickerYear, m)
+                            val isSelected = state.selectedScope == GoalScope.MONTH && state.monthKey == candidate
+                            val count = monthGoalCounts[m] ?: 0
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = {
+                                    state.selectedScope = GoalScope.MONTH
+                                    state.monthKey = candidate
+                                    state.selectedCustomCategory = null
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("period_pick_month_${pickerYear}_$m")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = strings.monthName(m),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (count > 0) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "($count)",
+                                            fontFamily = DisplayFontFamily,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                            else adatyColors.emeraldAccent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quarters & Full Year Shortcuts
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                (1..4).forEach { q ->
+                    val qKey = "$pickerYear-Q$q"
+                    val isSel = state.selectedScope == GoalScope.QUARTER && state.quarterKey == qKey
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSel) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        onClick = {
+                            state.selectedScope = GoalScope.QUARTER
+                            state.quarterKey = qKey
+                            state.selectedCustomCategory = null
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Q$q",
+                                fontFamily = DisplayFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSel) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            FilledTonalButton(
+                onClick = {
+                    state.selectedScope = GoalScope.YEAR
+                    state.yearKey = pickerYear.toString().padStart(4, '0')
+                    state.selectedCustomCategory = null
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "${strings.yearGoals} ($pickerYear)",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodQuickChip(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+        onClick = onClick,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
         )
     }
 }

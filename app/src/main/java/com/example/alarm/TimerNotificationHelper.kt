@@ -69,7 +69,7 @@ object TimerNotificationHelper {
         val endAt = timer.endAtEpochMs ?: (System.currentTimeMillis() + timer.remainingMs)
 
         val subtitle = if (isRunning) {
-            "جاري العد التنازلي • ينتهي عند ${ClockMath.formatEpochTime24h(endAt)}"
+            "جاري العد التنازلي • ينتهي عند ${ClockMath.formatEpochTimeForSystem(appCtx, endAt, isArabic = true)}"
         } else {
             "متوقف مؤقتاً • المتبقي ${ClockMath.formatTimerMs(timer.remainingMs)}"
         }

@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import com.example.ui.components.RichNoteCodec
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -688,10 +689,13 @@ fun StatsScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        val readableNote = remember(badDay.note) {
+                            RichNoteCodec.toPlainReadableText(badDay.note)
+                        }
                         Text(
-                            text = badDay.note.ifBlank { strings.statsNoNoteForDay },
+                            text = readableNote.ifBlank { strings.statsNoNoteForDay },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (badDay.note.isNotBlank()) MaterialTheme.colorScheme.onSurface
+                            color = if (readableNote.isNotBlank()) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

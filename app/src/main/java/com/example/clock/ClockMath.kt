@@ -126,6 +126,34 @@ object ClockMath {
     }
 
     /**
+     * Formats an epoch timestamp respecting the device's system 12-hour / 24-hour setting.
+     */
+    fun formatEpochTimeForSystem(
+        context: android.content.Context,
+        epochMillis: Long,
+        isArabic: Boolean
+    ): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = epochMillis }
+        val h24 = cal.get(Calendar.HOUR_OF_DAY)
+        val m = cal.get(Calendar.MINUTE)
+        return if (android.text.format.DateFormat.is24HourFormat(context)) {
+            String.format(Locale.US, "%02d:%02d", h24, m)
+        } else {
+            val h12 = when {
+                h24 == 0 -> 12
+                h24 > 12 -> h24 - 12
+                else -> h24
+            }
+            val period = if (isArabic) {
+                if (h24 < 12) "ص" else "م"
+            } else {
+                if (h24 < 12) "AM" else "PM"
+            }
+            String.format(Locale.US, "%d:%02d %s", h12, m, period)
+        }
+    }
+
+    /**
      * Returns Pair(fastestLapNumber, slowestLapNumber) when at least 2 laps exist, else Pair(null, null).
      */
     fun findFastestAndSlowestLap(laps: List<StopwatchLap>): Pair<Int?, Int?> {

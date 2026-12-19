@@ -9,9 +9,7 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.AdatyDatabase
-import com.example.data.AdatyRepository
 import com.example.data.AppLanguage
-import com.example.data.DayCompletionState
 import com.example.data.SettingsStore
 import com.example.localization.stringsFor
 import com.example.util.DateGridHelper
@@ -90,10 +88,6 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
                 // Keep week number on the visual LEFT; in Arabic, render weekdays right-to-left in slots 6..0
                 val displayWeekdays = if (isRtl) orderedWeekdays.reversed() else orderedWeekdays
 
-                val habits = db.habitDao().observeAll().first()
-                val entries = db.dayEntryDao().observeAll().first()
-                    .groupBy { it.date }
-                    .mapValues { (_, list) -> list.associateBy { it.habitId } }
                 val today = DateKey.today()
 
                 for (widgetId in appWidgetIds) {
@@ -160,16 +154,15 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
                     )
                     views.setOnClickPendingIntent(R.id.btn_add_habit, addPi)
 
-                    // Weekday headers
+                    // Weekday headers (clean muted dark palette, no yellow/pink clash)
                     displayWeekdays.forEachIndexed { colIdx, isoDay ->
                         val hdrId = HEADER_IDS[colIdx]
                         views.setTextViewText(hdrId, strings.weekdayShort(isoDay))
-                        val isFriday = isoDay == 5
                         views.setTextColor(
                             hdrId,
                             ContextCompat.getColor(
                                 context,
-                                if (isFriday) R.color.widget_friday_text else R.color.widget_text_secondary
+                                if (isoDay == 5) R.color.widget_dark_text_primary else R.color.widget_dark_text_secondary
                             )
                         )
                     }
@@ -197,56 +190,45 @@ class MonthCalendarWidgetProvider : AppWidgetProvider() {
                             val cellId = CELL_IDS[colIdx]
                             val inMonth = dateKey.month == monthKey.month && dateKey.year == monthKey.year
                             val isToday = dateKey == today
-                            val isFriday = dateKey.isFriday()
+                            val isPast = dateKey < today
+                            val isFuture = dateKey > today
                             val iso = dateKey.toIsoString()
 
-                            val summary = AdatyRepository.computeDaySummary(
-                                dateIso = iso,
-                                allHabits = habits,
-                                entriesForDate = entries[iso].orEmpty()
-                            )
+                            if (!inMonth) {
+                                // Keep grid aligned cleanly with blank outside-month filler cells
+                                rowView.setTextViewText(cellId, "")
+                                rowView.setInt(cellId, "setBackgroundResource", 0)
+                                rowView.setOnClickPendingIntent(cellId, null)
+                            } else {
+                                rowView.setTextViewText(cellId, dateKey.day.toString())
 
-                            rowView.setTextViewText(cellId, dateKey.day.toString())
-
-                            val bgRes = when {
-                                isToday -> R.drawable.widget_cell_today
-                                !inMonth -> 0
-                                summary.totalHabits > 0 -> when (summary.state) {
-                                    DayCompletionState.GOOD -> R.drawable.widget_cell_good
-                                    DayCompletionState.MIXED -> R.drawable.widget_cell_mixed
-                                    DayCompletionState.BAD -> R.drawable.widget_cell_bad
-                                    DayCompletionState.EMPTY -> if (isFriday) R.drawable.widget_cell_friday else 0
+                                val bgRes = when {
+                                    isToday -> R.drawable.widget_dark_cell_today
+                                    isFuture -> R.drawable.widget_dark_cell_future
+                                    else -> 0 // Past days: no colored background
                                 }
-                                isFriday -> R.drawable.widget_cell_friday
-                                else -> 0
-                            }
-                            rowView.setInt(cellId, "setBackgroundResource", bgRes)
+                                rowView.setInt(cellId, "setBackgroundResource", bgRes)
 
-                            val textColorRes = when {
-                                !inMonth -> R.color.widget_text_secondary
-                                isToday -> R.color.widget_accent
-                                summary.totalHabits > 0 -> when (summary.state) {
-                                    DayCompletionState.GOOD -> R.color.widget_good_text
-                                    DayCompletionState.MIXED -> R.color.widget_mixed_text
-                                    DayCompletionState.BAD -> R.color.widget_bad_text
-                                    DayCompletionState.EMPTY -> if (isFriday) R.color.widget_friday_text else R.color.widget_text_primary
+                                val textColorRes = when {
+                                    isToday -> R.color.widget_month_today_text
+                                    isFuture -> R.color.widget_month_future_text
+                                    isPast -> R.color.widget_month_past_text // Heavily faded / almost hidden
+                                    else -> R.color.widget_month_past_text
                                 }
-                                isFriday -> R.color.widget_friday_text
-                                else -> R.color.widget_text_primary
-                            }
-                            rowView.setTextColor(cellId, ContextCompat.getColor(context, textColorRes))
+                                rowView.setTextColor(cellId, ContextCompat.getColor(context, textColorRes))
 
-                            val openDayPi = PendingIntent.getActivity(
-                                context,
-                                widgetId * 1000 + rowIdx * 20 + colIdx + 2,
-                                WidgetDeepLink.buildOpenMainIntent(
-                                    context = context,
-                                    target = WidgetDeepLink.TARGET_DAY,
-                                    dateIso = iso
-                                ),
-                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                            )
-                            rowView.setOnClickPendingIntent(cellId, openDayPi)
+                                val openDayPi = PendingIntent.getActivity(
+                                    context,
+                                    widgetId * 1000 + rowIdx * 20 + colIdx + 2,
+                                    WidgetDeepLink.buildOpenMainIntent(
+                                        context = context,
+                                        target = WidgetDeepLink.TARGET_DAY,
+                                        dateIso = iso
+                                    ),
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                )
+                                rowView.setOnClickPendingIntent(cellId, openDayPi)
+                            }
                         }
 
                         views.addView(R.id.month_grid_container, rowView)

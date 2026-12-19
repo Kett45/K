@@ -1,24 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_clock_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_card"
-    android:padding="10dp">
+    android:background="@drawable/widget_dark_bg_card"
+    android:gravity="center_horizontal"
+    android:layoutDirection="ltr"
+    android:orientation="vertical"
+    android:paddingStart="12dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="10dp">
 
-    <!-- Full-bleed bitmap canvas for the selected Clock Face Style (Digital, Analog, Minimal, Neon) -->
-    <ImageView
-        android:id="@+id/img_clock_face"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:contentDescription="@string/widget_clock_name"
-        android:scaleType="fitCenter" />
-
-    <!-- Top action bar overlay: Style switcher chip (left/start) & Quick + Alarm button (right/end) -->
+    <!-- Row 1: Isolated Top Bar (Style Switcher + Quick Add Alarm) -->
     <LinearLayout
+        android:id="@+id/clock_header_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -26,39 +24,127 @@
             android:id="@+id/btn_clock_style"
             android:layout_width="wrap_content"
             android:layout_height="26dp"
-            android:background="@drawable/widget_pill_subtle"
-            android:gravity="center"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
-            android:text="🎨"
-            android:textColor="#E2E8F0"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tv_clock_next_alarm"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:background="@drawable/widget_dark_pill_subtle"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:textColor="#38BDF8"
-            android:textSize="11sp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="رقمي"
+            android:textColor="@color/widget_dark_text_primary"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/btn_clock_add_alarm"
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:background="@drawable/widget_pill_accent"
+            android:background="@drawable/widget_dark_pill_accent"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:text="+"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-</FrameLayout>
+    <!-- Row 2: Dedicated Center Clock Slot (Zero overlap with top/bottom rows) -->
+    <FrameLayout
+        android:id="@+id/clock_center_slot"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="2dp"
+        android:layout_weight="1">
+
+        <!-- Live System-Aware Digital Clock (ticks every minute, auto 12h/24h) -->
+        <LinearLayout
+            android:id="@+id/clock_digital_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextClock
+                android:id="@+id/tv_clock_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:format12Hour="h:mm"
+                android:format24Hour="HH:mm"
+                android:includeFontPadding="false"
+                android:textColor="@color/widget_dark_text_primary"
+                android:textSize="38sp"
+                android:textStyle="bold" />
+
+            <TextClock
+                android:id="@+id/tv_clock_ampm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="5dp"
+                android:layout_marginTop="8dp"
+                android:format12Hour="a"
+                android:format24Hour=""
+                android:includeFontPadding="false"
+                android:textColor="@color/widget_dark_text_secondary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Clean Analog Clock Bitmap (shown only when Analog style is selected) -->
+        <ImageView
+            android:id="@+id/img_clock_analog"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/widget_clock_name"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Row 3: Clean Date Subtitle -->
+    <TextView
+        android:id="@+id/tv_clock_date"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/widget_dark_text_secondary"
+        android:textSize="11.5sp"
+        android:textStyle="bold" />
+
+    <!-- Row 4: Dedicated Bottom Next-Alarm Badge -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tv_clock_next_alarm"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_dark_pill_alarm"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingStart="11dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="11dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/widget_dark_alarm_text"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -18,4 +18,29 @@
     <color name="widget_bad_text">#BE123C</color>
     <color name="widget_checked_bg">#111318</color>
     <color name="widget_checked_fg">#FFFFFF</color>
+
+    <!-- Dedicated Dark Card Palette (Clock & Month Calendar Widgets) -->
+    <color name="widget_dark_bg">#10151F</color>
+    <color name="widget_dark_surface">#1B2434</color>
+    <color name="widget_dark_surface_neon">#070B19</color>
+    <color name="widget_dark_border">#283447</color>
+    <color name="widget_dark_border_neon">#00F5D4</color>
+    <color name="widget_dark_text_primary">#F8FAFC</color>
+    <color name="widget_dark_text_secondary">#94A3B8</color>
+    <color name="widget_dark_accent">#22C55E</color>
+    <color name="widget_dark_alarm_bg">#16263B</color>
+    <color name="widget_dark_alarm_border">#274263</color>
+    <color name="widget_dark_alarm_text">#7DD3FC</color>
+    <color name="widget_dark_neon_text">#00F5D4</color>
+    <color name="widget_dark_neon_sub">#00BBF9</color>
+
+    <!-- Month Calendar Widget: Past (faded/hidden), Today (Green), Future (Red, no pink) -->
+    <color name="widget_month_past_text">#232C3C</color>
+    <color name="widget_month_today_bg">#15803D</color>
+    <color name="widget_month_today_border">#4ADE80</color>
+    <color name="widget_month_today_text">#FFFFFF</color>
+    <color name="widget_month_future_bg">#7F1D1D</color>
+    <color name="widget_month_future_border">#DC2626</color>
+    <color name="widget_month_future_text">#FFFFFF</color>
+    <color name="widget_month_week_text">#64748B</color>
 </resources>

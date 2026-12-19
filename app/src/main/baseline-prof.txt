@@ -24,6 +24,7 @@ HSPLcom/example/util/DateGridHelper;->buildMonthGrid**(**)**
 HSPLcom/example/ui/screens/DayScreenKt;->**(**)**
 HSPLcom/example/ui/screens/MonthScreenKt;->**(**)**
 HSPLcom/example/ui/screens/AnalyticsArchiveScreenKt;->**(**)**
+HSPLcom/example/ui/components/TimelineRangeSliderKt;->**(**)**
 HSPLcom/example/ui/components/DayTimelineKt;->**(**)**
 HSPLcom/example/ui/components/FlexibleGoalsHubKt;->**(**)**
 HSPLcom/example/ui/components/StreakVisualsKt;->**(**)**

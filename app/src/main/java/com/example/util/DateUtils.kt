@@ -336,6 +336,29 @@ fun formatTimeMinutes(minutes: Int): String {
     return String(chars)
 }
 
+/**
+ * Formats minutes-of-day according to the device's system 12-hour / 24-hour clock preference.
+ */
+fun formatTimeMinutesForSystem(context: Context, minutes: Int, isArabic: Boolean): String {
+    val safe = ((minutes % 1440) + 1440) % 1440
+    val h24 = safe / 60
+    val m = safe % 60
+    if (android.text.format.DateFormat.is24HourFormat(context)) {
+        return formatTimeMinutes(safe)
+    }
+    val h12 = when {
+        h24 == 0 -> 12
+        h24 > 12 -> h24 - 12
+        else -> h24
+    }
+    val period = if (isArabic) {
+        if (h24 < 12) "ص" else "م"
+    } else {
+        if (h24 < 12) "AM" else "PM"
+    }
+    return String.format(Locale.US, "%d:%02d %s", h12, m, period)
+}
+
 fun formatNumberClean(value: Double): String {
     return if (value % 1.0 == 0.0) value.toLong().toString()
     else String.format(Locale.US, "%.1f", value)
