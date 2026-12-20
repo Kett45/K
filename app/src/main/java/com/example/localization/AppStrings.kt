@@ -202,6 +202,19 @@ interface AppStrings {
     val voiceNotificationBody: String
     val voiceSavedMessage: String
     val voiceCancelledMessage: String
+    val voiceSlideToLock: String
+    val voiceLockedStatus: String
+    val voiceSlideForCamera: String
+    val quickCameraTitle: String
+    val quickCameraHint: String
+    val quickCameraRetake: String
+    val quickCameraSave: String
+    val quickCameraSaved: String
+    val quickCameraPermissionNeeded: String
+    val quickCameraCaptureError: String
+    val quickCameraShort: String
+    val voiceLockShort: String
+    val quickCameraSwitchLens: String
 
     // Part 2: Day Timeline
     val timelineHoursShort: String
@@ -522,6 +535,19 @@ object ArabicStrings : AppStrings {
     override val voiceNotificationBody = "عاداتي يسجّل صوتك الآن — اضغط للإيقاف والحفظ"
     override val voiceSavedMessage = "تم حفظ التسجيل الصوتي في يوم النهاردة"
     override val voiceCancelledMessage = "تم إلغاء التسجيل"
+    override val voiceSlideToLock = "اسحب للأعلى أو لليمين للقفل"
+    override val voiceLockedStatus = "التسجيل مقفل — اضغط ✓ للحفظ"
+    override val voiceSlideForCamera = "اسحب لليسار للكاميرا"
+    override val quickCameraTitle = "التقاط سريع 1:1"
+    override val quickCameraHint = "بدون زوم — اضغط للالتقاط الفوري"
+    override val quickCameraRetake = "إعادة التصوير"
+    override val quickCameraSave = "حفظ"
+    override val quickCameraSaved = "تم حفظ الصورة في يوم النهاردة"
+    override val quickCameraPermissionNeeded = "مطلوب إذن الكاميرا للالتقاط السريع"
+    override val quickCameraCaptureError = "تعذر التقاط الصورة، حاول مرة أخرى"
+    override val quickCameraShort = "كاميرا"
+    override val voiceLockShort = "قفل"
+    override val quickCameraSwitchLens = "تبديل الكاميرا"
     override val timelineHoursShort = "س"
     override val timelineMinutesShort = "د"
     override val timelineDoneForToday = "وقت النوم"
@@ -752,7 +778,7 @@ object GermanStrings : AppStrings {
     override val soundOptionLabel = "Weckton"
     override val soundSystem = "Systemton"
     override val soundFile = "Audiodatei"
-    override val soundRecording = "Eigene Aufnahme"
+    override val soundRecording = "Aufnahme"
     override val pickAudioFile = "Audiodatei wählen"
     override val selectedAudioFile = "Audiodatei gewählt"
     override val recordCustomSound = "Ton aufnehmen"
@@ -818,6 +844,19 @@ object GermanStrings : AppStrings {
     override val voiceNotificationBody = "Adaty nimmt auf — tippen zum Beenden"
     override val voiceSavedMessage = "Sprachnotiz für heute gespeichert"
     override val voiceCancelledMessage = "Aufnahme abgebrochen"
+    override val voiceSlideToLock = "Hoch / rechts ziehen zum Sperren"
+    override val voiceLockedStatus = "Gesperrt — ✓ zum Speichern"
+    override val voiceSlideForCamera = "Links ziehen für Kamera"
+    override val quickCameraTitle = "Schnellfoto 1:1"
+    override val quickCameraHint = "Ohne Zoom — sofort aufnehmen"
+    override val quickCameraRetake = "Nochmal"
+    override val quickCameraSave = "Speichern"
+    override val quickCameraSaved = "Foto für heute gespeichert"
+    override val quickCameraPermissionNeeded = "Kamerazugriff für Schnellfoto erforderlich"
+    override val quickCameraCaptureError = "Aufnahme fehlgeschlagen, bitte erneut versuchen"
+    override val quickCameraShort = "Kamera"
+    override val voiceLockShort = "Sperren"
+    override val quickCameraSwitchLens = "Kamera wechseln"
     override val timelineHoursShort = "Std."
     override val timelineMinutesShort = "Min."
     override val timelineDoneForToday = "Schlafenszeit"

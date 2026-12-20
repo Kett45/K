@@ -61,7 +61,15 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
     }
 
     companion object {
-        fun today(): DateKey = fromCalendar(Calendar.getInstance())
+        private val localCalendar = object : ThreadLocal<Calendar>() {
+            override fun initialValue(): Calendar = Calendar.getInstance()
+        }
+
+        fun today(): DateKey {
+            val cal = localCalendar.get() ?: Calendar.getInstance()
+            cal.timeInMillis = System.currentTimeMillis()
+            return fromCalendar(cal)
+        }
 
         fun fromCalendar(cal: Calendar): DateKey = DateKey(
             year = cal.get(Calendar.YEAR),
@@ -87,7 +95,7 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
             )
         }
 
-        private fun parseFourDigits(s: String, offset: Int): Int {
+        internal fun parseFourDigits(s: String, offset: Int): Int {
             val d0 = s[offset] - '0'
             val d1 = s[offset + 1] - '0'
             val d2 = s[offset + 2] - '0'
@@ -96,7 +104,7 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
             return d0 * 1000 + d1 * 100 + d2 * 10 + d3
         }
 
-        private fun parseTwoDigits(s: String, offset: Int): Int {
+        internal fun parseTwoDigits(s: String, offset: Int): Int {
             val d0 = s[offset] - '0'
             val d1 = s[offset + 1] - '0'
             if (d0 !in 0..9 || d1 !in 0..9) return -1
@@ -221,6 +229,13 @@ data class MonthKey(val year: Int, val month: Int) : Comparable<MonthKey> {
         }
 
         fun parse(iso: String): MonthKey {
+            if (iso.length == 7 && iso[4] == '-') {
+                val y = DateKey.parseFourDigits(iso, 0)
+                val m = DateKey.parseTwoDigits(iso, 5)
+                if (y > 0 && m in 1..12) {
+                    return MonthKey(y, m)
+                }
+            }
             val parts = iso.split("-")
             if (parts.size != 2) return current()
             return MonthKey(

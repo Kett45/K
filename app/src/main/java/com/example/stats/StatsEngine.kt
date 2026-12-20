@@ -100,14 +100,15 @@ object StatsEngine {
         strings: AppStrings
     ): MonthlyStatsReport {
         val today = DateKey.today()
+        val currentMonth = MonthKey.current()
+        val isCurrentMonth = monthKey == currentMonth
+        val isFutureMonth = monthKey > currentMonth
         val allMonthDates = monthKey.allDates()
         // For current month only count days up to today; for past months count full month
-        val evaluatedDates = if (monthKey == MonthKey.current()) {
-            allMonthDates.filter { it <= today }
-        } else if (monthKey > MonthKey.current()) {
-            emptyList()
-        } else {
-            allMonthDates
+        val evaluatedDates = when {
+            isCurrentMonth -> allMonthDates.filter { it <= today }
+            isFutureMonth -> emptyList()
+            else -> allMonthDates
         }
 
         var totalDone = 0
@@ -115,33 +116,37 @@ object StatsEngine {
         var activeDays = 0
         var perfectDays = 0
 
-        val dailyPoints = allMonthDates.map { d ->
+        val dailyPoints = ArrayList<DayStatPoint>(allMonthDates.size)
+        val evaluatedPointsWithHabits = ArrayList<DayStatPoint>(allMonthDates.size)
+        for (d in allMonthDates) {
             val iso = d.toIsoString()
-            val summary = AdatyRepository.computeDaySummary(iso, habits, entriesByDate[iso].orEmpty())
-            val isEvaluated = d in evaluatedDates
-            if (isEvaluated && summary.totalHabits > 0) {
-                totalDone += summary.completedHabits
-                totalScheduled += summary.totalHabits
+            val counts = AdatyRepository.computeDayCounts(iso, habits, entriesByDate[iso].orEmpty())
+            val isEvaluated = !isFutureMonth && (!isCurrentMonth || d <= today)
+            if (isEvaluated && counts.totalHabits > 0) {
+                totalDone += counts.completedHabits
+                totalScheduled += counts.totalHabits
                 activeDays++
-                if (summary.completedHabits == summary.totalHabits) perfectDays++
+                if (counts.completedHabits == counts.totalHabits) perfectDays++
             }
-            val paperScore = if (summary.totalHabits > 0) {
-                2f + summary.score * 16f // Maps 0%..100% smoothly onto paper scale 2..18
+            val paperScore = if (counts.totalHabits > 0) {
+                2f + counts.score * 16f // Maps 0%..100% smoothly onto paper scale 2..18
             } else {
                 0f
             }
-            DayStatPoint(
+            val point = DayStatPoint(
                 dateKey = d,
-                completed = summary.completedHabits,
-                total = summary.totalHabits,
-                rate = summary.score,
+                completed = counts.completedHabits,
+                total = counts.totalHabits,
+                rate = counts.score,
                 paperScore = paperScore,
                 note = notesByDate[iso].orEmpty(),
                 voiceCount = voiceNotesByDate[iso]?.size ?: 0
             )
+            dailyPoints.add(point)
+            if (isEvaluated && counts.totalHabits > 0) {
+                evaluatedPointsWithHabits.add(point)
+            }
         }
-
-        val evaluatedPointsWithHabits = dailyPoints.filter { it.dateKey in evaluatedDates && it.total > 0 }
 
         val bestDays = evaluatedPointsWithHabits
             .sortedWith(compareByDescending<DayStatPoint> { it.rate }.thenByDescending { it.completed })
@@ -151,6 +156,12 @@ object StatsEngine {
             .filter { it.rate < 0.75f }
             .sortedWith(compareBy<DayStatPoint> { it.rate }.thenBy { it.completed })
             .take(4)
+
+        val freezesByHabitId = HashMap<Long, HashSet<String>>(habits.size * 2 + 4)
+        for (freeze in freezes) {
+            freezesByHabitId.getOrPut(freeze.habitId) { HashSet() }.add(freeze.date)
+        }
+        val epochByIso = HashMap<String, Int>(entriesByDate.size * 2 + 8)
 
         // Per-habit stats
         val habitStats = habits.mapNotNull { habit ->
@@ -165,8 +176,8 @@ object StatsEngine {
                 }
             }
             if (hTotal == 0) return@mapNotNull null
-            val freezeDates = freezes.filter { it.habitId == habit.id }.map { it.date }.toHashSet()
-            val longest = StreakEngine.computeLongestStreak(habit, entriesByDate, freezeDates)
+            val freezeDates = freezesByHabitId[habit.id].orEmpty()
+            val longest = StreakEngine.computeLongestStreak(habit, entriesByDate, freezeDates, epochByIso)
             HabitStatItem(
                 habit = habit,
                 completedDays = hDone,

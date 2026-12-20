@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,8 +88,13 @@ import com.example.util.MediaStorageHelper
 import com.example.util.MonthKey
 import com.example.util.formatNumberClean
 import com.example.util.formatTimeMinutes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+
+private val EditorDecimalRegex = Regex("^\\d*\\.?\\d*$")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -102,6 +108,7 @@ fun HabitEditorSheet(
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var name by remember(existingHabit) { mutableStateOf(existingHabit?.name ?: "") }
@@ -179,16 +186,21 @@ fun HabitEditorSheet(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val copied = MediaStorageHelper.copyUriToInternalFile(
-                context = context,
-                sourceUri = uri,
-                subDir = "alarm_audio",
-                prefix = "audio",
-                defaultExtension = "m4a"
-            )
-            if (copied != null) {
-                soundType = AlarmSoundType.FILE
-                soundUri = copied
+            val appContext = context.applicationContext
+            coroutineScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.copyUriToInternalFile(
+                        context = appContext,
+                        sourceUri = uri,
+                        subDir = "alarm_audio",
+                        prefix = "audio",
+                        defaultExtension = "m4a"
+                    )
+                }
+                if (copied != null) {
+                    soundType = AlarmSoundType.FILE
+                    soundUri = copied
+                }
             }
         }
     }
@@ -197,15 +209,20 @@ fun HabitEditorSheet(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val copied = MediaStorageHelper.copyUriToInternalFile(
-                context = context,
-                sourceUri = uri,
-                subDir = "alarm_images",
-                prefix = "bg",
-                defaultExtension = "jpg"
-            )
-            if (copied != null) {
-                bgImageUri = copied
+            val appContext = context.applicationContext
+            coroutineScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.copyUriToInternalFile(
+                        context = appContext,
+                        sourceUri = uri,
+                        subDir = "alarm_images",
+                        prefix = "bg",
+                        defaultExtension = "jpg"
+                    )
+                }
+                if (copied != null) {
+                    bgImageUri = copied
+                }
             }
         }
     }
@@ -276,7 +293,7 @@ fun HabitEditorSheet(
             if (type == HabitType.NUMBER) {
                 OutlinedTextField(
                     value = targetText,
-                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) targetText = it },
+                    onValueChange = { if (it.isEmpty() || it.matches(EditorDecimalRegex)) targetText = it },
                     label = { Text(strings.targetValueLabel) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,

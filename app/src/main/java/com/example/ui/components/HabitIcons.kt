@@ -46,8 +46,14 @@ val HabitIconCatalog: List<HabitIconChoice> = listOf(
     HabitIconChoice("check", Icons.Filled.CheckCircle)
 )
 
+private val HabitIconMap: HashMap<String, ImageVector> = HashMap<String, ImageVector>(HabitIconCatalog.size * 2).apply {
+    for (choice in HabitIconCatalog) {
+        put(choice.key, choice.icon)
+    }
+}
+
 fun habitIconFor(key: String): ImageVector =
-    HabitIconCatalog.firstOrNull { it.key == key }?.icon ?: Icons.Filled.Star
+    HabitIconMap[key] ?: Icons.Filled.Star
 
 val HabitColorPalette: List<Long> = listOf(
     0xFF00F0FF, // Electric Neon Cyan

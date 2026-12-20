@@ -46,9 +46,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -105,48 +107,70 @@ fun SamsungTimerWheel(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = targetIndex)
     val snapBehavior = rememberSnapFlingBehavior(lazyListState = listState)
 
-    // Sync wheel smoothly whenever an external preset capsule or +1/+5/+10 chip changes the value
+    val latestValue by rememberUpdatedState(safeValue)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    var programmaticScrollCount by remember { mutableIntStateOf(0) }
+    var lastUserEmittedValue by remember { mutableIntStateOf(safeValue) }
+
+    fun currentCenteredIndex(): Int? {
+        val layoutInfo = listState.layoutInfo
+        if (layoutInfo.visibleItemsInfo.isEmpty()) return null
+        val center = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+        return layoutInfo.visibleItemsInfo.minByOrNull { item ->
+            abs((item.offset + item.size / 2) - center)
+        }?.index
+    }
+
+    // Sync wheel whenever an external Reset, preset capsule, or +1/+5/+10 chip changes the value
     LaunchedEffect(safeValue) {
-        if (!listState.isScrollInProgress && listState.firstVisibleItemIndex != targetIndex) {
-            listState.animateScrollToItem(targetIndex)
+        if (safeValue == lastUserEmittedValue) return@LaunchedEffect
+        lastUserEmittedValue = safeValue
+        val centered = currentCenteredIndex()
+        if (centered != targetIndex || listState.firstVisibleItemScrollOffset != 0 || listState.isScrollInProgress) {
+            programmaticScrollCount++
+            try {
+                val distance = abs((centered ?: targetIndex) - targetIndex)
+                if (distance > 8 || listState.isScrollInProgress || targetIndex == 0) {
+                    listState.scrollToItem(targetIndex)
+                } else {
+                    listState.animateScrollToItem(targetIndex)
+                }
+            } finally {
+                programmaticScrollCount = (programmaticScrollCount - 1).coerceAtLeast(0)
+            }
         }
     }
 
-    // Track the currently centered index during fling/drag and emit crisp haptic ticks
+    // Track the currently centered index during user drag/fling and emit crisp haptic ticks
     LaunchedEffect(listState) {
-        snapshotFlow {
-            val layoutInfo = listState.layoutInfo
-            val center = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-            val closest = layoutInfo.visibleItemsInfo.minByOrNull { item ->
-                abs((item.offset + item.size / 2) - center)
-            }
-            closest?.index
-        }
+        snapshotFlow { currentCenteredIndex() }
             .distinctUntilChanged()
             .collect { centeredIdx ->
-                if (centeredIdx != null && centeredIdx in 0 until totalCount && listState.isScrollInProgress) {
+                if (
+                    centeredIdx != null &&
+                    centeredIdx in 0 until totalCount &&
+                    listState.isScrollInProgress &&
+                    programmaticScrollCount == 0
+                ) {
                     val newVal = range.first + centeredIdx
-                    if (newVal != safeValue) {
+                    if (newVal != latestValue) {
+                        lastUserEmittedValue = newVal
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onValueChange(newVal)
+                        latestOnValueChange(newVal)
                     }
                 }
             }
     }
 
-    // Also commit final settled position when scrolling finishes
+    // Also commit final settled position when a user scroll finishes
     LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) {
-            val layoutInfo = listState.layoutInfo
-            val center = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-            val closest = layoutInfo.visibleItemsInfo.minByOrNull { item ->
-                abs((item.offset + item.size / 2) - center)
-            }
-            val centeredIdx = closest?.index
+        if (!listState.isScrollInProgress && programmaticScrollCount == 0) {
+            val centeredIdx = currentCenteredIndex()
             if (centeredIdx != null && centeredIdx in 0 until totalCount) {
                 val newVal = range.first + centeredIdx
-                if (newVal != safeValue) {
-                    onValueChange(newVal)
+                if (newVal != latestValue) {
+                    lastUserEmittedValue = newVal
+                    latestOnValueChange(newVal)
                 }
             }
         }
@@ -221,9 +245,15 @@ fun SamsungTimerWheel(
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onValueChange(itemValue)
+                                lastUserEmittedValue = itemValue
+                                latestOnValueChange(itemValue)
                                 coroutineScope.launch {
-                                    listState.animateScrollToItem(idx)
+                                    programmaticScrollCount++
+                                    try {
+                                        listState.animateScrollToItem(idx)
+                                    } finally {
+                                        programmaticScrollCount = (programmaticScrollCount - 1).coerceAtLeast(0)
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center

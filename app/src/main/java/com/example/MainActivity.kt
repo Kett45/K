@@ -115,6 +115,7 @@ import com.example.ui.clock.ClockHubScreen
 import com.example.ui.components.HabitEditorSheet
 import com.example.ui.components.OnboardingGuideDialog
 import com.example.ui.components.PinnedDayTimelineBar
+import com.example.ui.components.QuickCameraDialog
 import com.example.ui.components.TelegramMicButton
 import com.example.ui.components.VoiceRecordingOverlayBar
 import com.example.ui.screens.AnalyticsArchiveScreen
@@ -237,6 +238,7 @@ private class AdatyModalState {
     var showGuideManually by mutableStateOf(false)
     var onboardingDismissedThisSession by mutableStateOf(false)
     var openAddAlarmFromWidget by mutableStateOf(false)
+    var showQuickCamera by mutableStateOf(false)
 }
 
 @Composable
@@ -346,22 +348,25 @@ fun AdatyAppRoot(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     if (showTopTimeline) {
+                        val timelineConfig by viewModel.timelineConfigFlow.collectAsStateWithLifecycle()
                         PinnedDayTimelineBar(
-                            settings = chromeConfig.settings,
-                            slots = chromeConfig.slots,
+                            config = timelineConfig,
                             onOpenClock = onOpenClockFromTopBar
                         )
                     }
                 },
                 bottomBar = {
+                    val onOpenQuickCamera = remember(modalState) {
+                        { modalState.showQuickCamera = true }
+                    }
                     AdatyBottomBarContainer(
                         currentRoute = currentRoute,
                         showBottomMicButton = visibility.showBottomMicButton,
                         baseDensity = baseDensity,
-                        direction = direction,
                         coroutineScope = coroutineScope,
                         snackbarHostState = snackbarHostState,
-                        navigateToTab = navigateToTab
+                        navigateToTab = navigateToTab,
+                        onOpenQuickCamera = onOpenQuickCamera
                     )
                 },
                 floatingActionButton = {
@@ -856,38 +861,25 @@ private fun AdatyBottomBarContainer(
     currentRoute: String,
     showBottomMicButton: Boolean,
     baseDensity: Density,
-    direction: LayoutDirection,
     coroutineScope: kotlinx.coroutines.CoroutineScope,
     snackbarHostState: SnackbarHostState,
-    navigateToTab: (String) -> Unit
+    navigateToTab: (String) -> Unit,
+    onOpenQuickCamera: () -> Unit
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
     val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
 
+    // Physically Left -> Right: [Settings | Clock | Habits | Calendar | Home | Mic (far right)]
     val tabs = remember(strings) {
         listOf(
             BottomTab(
-                route = AdatyRoutes.DAY,
-                label = strings.navHome,
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
-                testTag = "nav_day"
-            ),
-            BottomTab(
-                route = AdatyRoutes.MONTH,
-                label = strings.navCalendar,
-                selectedIcon = Icons.Filled.CalendarMonth,
-                unselectedIcon = Icons.Outlined.CalendarMonth,
-                testTag = "nav_month"
-            ),
-            BottomTab(
-                route = AdatyRoutes.HABITS,
-                label = strings.navHabits,
-                selectedIcon = Icons.Filled.Checklist,
-                unselectedIcon = Icons.Outlined.Checklist,
-                testTag = "nav_habits"
+                route = AdatyRoutes.SETTINGS,
+                label = strings.navSettings,
+                selectedIcon = Icons.Filled.Settings,
+                unselectedIcon = Icons.Outlined.Settings,
+                testTag = "nav_settings"
             ),
             BottomTab(
                 route = AdatyRoutes.CLOCK,
@@ -897,11 +889,25 @@ private fun AdatyBottomBarContainer(
                 testTag = "nav_clock"
             ),
             BottomTab(
-                route = AdatyRoutes.SETTINGS,
-                label = strings.navSettings,
-                selectedIcon = Icons.Filled.Settings,
-                unselectedIcon = Icons.Outlined.Settings,
-                testTag = "nav_settings"
+                route = AdatyRoutes.HABITS,
+                label = strings.navHabits,
+                selectedIcon = Icons.Filled.Checklist,
+                unselectedIcon = Icons.Outlined.Checklist,
+                testTag = "nav_habits"
+            ),
+            BottomTab(
+                route = AdatyRoutes.MONTH,
+                label = strings.navCalendar,
+                selectedIcon = Icons.Filled.CalendarMonth,
+                unselectedIcon = Icons.Outlined.CalendarMonth,
+                testTag = "nav_month"
+            ),
+            BottomTab(
+                route = AdatyRoutes.DAY,
+                label = strings.navHome,
+                selectedIcon = Icons.Filled.Home,
+                unselectedIcon = Icons.Outlined.Home,
+                testTag = "nav_day"
             )
         )
     }
@@ -913,34 +919,20 @@ private fun AdatyBottomBarContainer(
             AdatyRoutes.ANALYTICS -> AdatyRoutes.SETTINGS
             else -> currentRoute
         }
-        tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(0)
+        tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(tabs.lastIndex)
     }
 
-    var micDragX by remember { mutableFloatStateOf(0f) }
-    var micDragY by remember { mutableFloatStateOf(0f) }
-    var bottomSwipeDragPx by remember { mutableFloatStateOf(0f) }
+    val micDragState = remember { MicDragState() }
+    val bottomSwipeState = remember { BottomSwipeState() }
     val swipeThresholdPx = with(baseDensity) { 46.dp.toPx() }
+
+    val tabClickCallbacks = remember(tabs, navigateToTab) {
+        tabs.associate { tab -> tab.route to { navigateToTab(tab.route) } }
+    }
 
     val currentTabIndexState by rememberUpdatedState(activeTabIndex)
     val currentTabsState by rememberUpdatedState(tabs)
-    val currentDirState by rememberUpdatedState(direction)
     val currentNavigateToTab by rememberUpdatedState(navigateToTab)
-
-    val swipeStep by remember(swipeThresholdPx, direction) {
-        androidx.compose.runtime.derivedStateOf {
-            val drag = bottomSwipeDragPx
-            if (abs(drag) < swipeThresholdPx * 0.45f) 0
-            else if (direction == LayoutDirection.Rtl) {
-                if (drag > 0f) 1 else -1
-            } else {
-                if (drag < 0f) 1 else -1
-            }
-        }
-    }
-    val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
-        if (swipeStep == 0) null
-        else tabs.getOrNull(activeTabIndex + swipeStep)
-    }
 
     val pillShape = remember { RoundedCornerShape(14.dp) }
 
@@ -952,12 +944,11 @@ private fun AdatyBottomBarContainer(
             .windowInsetsPadding(WindowInsets.navigationBars),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Transient recording bar ONLY composed when actively recording
+        // Transient recording bar isolated in its own scope so mic drag updates never recompose tabs
         if (recordingState.isRecording) {
-            VoiceRecordingOverlayBar(
+            MicRecordingOverlayHost(
                 recordingState = recordingState,
-                dragX = micDragX,
-                dragY = micDragY,
+                micDragState = micDragState,
                 onStopAndSave = {
                     VoiceRecordingService.stopAndSave(context)
                     coroutineScope.launch {
@@ -977,140 +968,118 @@ private fun AdatyBottomBarContainer(
                             duration = SnackbarDuration.Short
                         )
                     }
-                },
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                }
             )
         }
 
-        // Transient swipe tab preview pill ONLY composed when actively swiping
-        if (swipePreviewTab != null) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(vertical = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = swipePreviewTab.selectedIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = swipePreviewTab.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
+        // Transient swipe preview pill isolated in its own scope so dragging never recomposes tabs
+        BottomSwipePreviewHost(
+            bottomSwipeState = bottomSwipeState,
+            swipeThresholdPx = swipeThresholdPx,
+            activeTabIndex = activeTabIndex,
+            tabs = tabs
+        )
 
         HorizontalDivider(
             thickness = 0.8.dp,
             color = MaterialTheme.colorScheme.outlineVariant
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 4.dp)
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { bottomSwipeDragPx = 0f },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            bottomSwipeDragPx = (bottomSwipeDragPx + dragAmount)
-                                .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
-                        },
-                        onDragCancel = { bottomSwipeDragPx = 0f },
-                        onDragEnd = {
-                            val drag = bottomSwipeDragPx
-                            bottomSwipeDragPx = 0f
-                            if (abs(drag) >= swipeThresholdPx) {
-                                val step = if (currentDirState == LayoutDirection.Rtl) {
-                                    if (drag > 0f) 1 else -1
-                                } else {
-                                    if (drag < 0f) 1 else -1
-                                }
-                                val targetIdx = (currentTabIndexState + step)
-                                    .coerceIn(0, currentTabsState.lastIndex)
-                                if (targetIdx != currentTabIndexState) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentNavigateToTab(currentTabsState[targetIdx].route)
+        // Lock physical horizontal order to LTR so Mic stays far-right, Home next to it, and Settings far-left
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 4.dp)
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { bottomSwipeState.dragPx = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                bottomSwipeState.dragPx = (bottomSwipeState.dragPx + dragAmount)
+                                    .coerceIn(-swipeThresholdPx * 2.2f, swipeThresholdPx * 2.2f)
+                            },
+                            onDragCancel = { bottomSwipeState.dragPx = 0f },
+                            onDragEnd = {
+                                val drag = bottomSwipeState.dragPx
+                                bottomSwipeState.dragPx = 0f
+                                if (abs(drag) >= swipeThresholdPx) {
+                                    val step = if (drag < 0f) 1 else -1
+                                    val targetIdx = (currentTabIndexState + step)
+                                        .coerceIn(0, currentTabsState.lastIndex)
+                                    if (targetIdx != currentTabIndexState) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        currentNavigateToTab(currentTabsState[targetIdx].route)
+                                    }
                                 }
                             }
-                        }
-                    )
-                }
-                .testTag("chrome_swipe_bottom_bar"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            tabs.forEachIndexed { idx, tab ->
-                val selected = currentRoute == tab.route ||
-                    (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                    (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
-
-                val pillBg = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    Color.Transparent
-                }
-                val iconTint = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .clip(pillShape)
-                        .clickable { navigateToTab(tab.route) }
-                        .padding(vertical = 4.dp)
-                        .testTag(tab.testTag),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(46.dp)
-                            .height(28.dp)
-                            .clip(pillShape)
-                            .background(pillBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = iconTint,
-                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    .testTag("chrome_swipe_bottom_bar"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                tabs.forEach { tab ->
+                    val selected = currentRoute == tab.route ||
+                        (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
+                        (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+
+                    val pillBg = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    }
+                    val iconTint = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(pillShape)
+                            .clickable(onClick = tabClickCallbacks.getValue(tab.route))
+                            .padding(vertical = 4.dp)
+                            .testTag(tab.testTag),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(46.dp)
+                                .height(28.dp)
+                                .clip(pillShape)
+                                .background(pillBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = iconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                if (idx == 1 && (showBottomMicButton || recordingState.isRecording)) {
+                if (showBottomMicButton || recordingState.isRecording) {
                     TelegramMicButton(
                         recordingState = recordingState,
                         onShowHint = { msg ->
@@ -1123,9 +1092,10 @@ private fun AdatyBottomBarContainer(
                             }
                         },
                         onDragProgress = { dx, dy ->
-                            micDragX = dx
-                            micDragY = dy
+                            micDragState.x = dx
+                            micDragState.y = dy
                         },
+                        onOpenQuickCamera = onOpenQuickCamera,
                         interactive = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1135,52 +1105,163 @@ private fun AdatyBottomBarContainer(
     }
 }
 
+@Stable
+private class MicDragState {
+    var x by mutableFloatStateOf(0f)
+    var y by mutableFloatStateOf(0f)
+}
+
+@Composable
+private fun MicRecordingOverlayHost(
+    recordingState: com.example.voice.VoiceRecordingState,
+    micDragState: MicDragState,
+    onStopAndSave: () -> Unit,
+    onCancel: () -> Unit
+) {
+    VoiceRecordingOverlayBar(
+        recordingState = recordingState,
+        dragX = micDragState.x,
+        dragY = micDragState.y,
+        onStopAndSave = onStopAndSave,
+        onCancel = onCancel,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@Stable
+private class BottomSwipeState {
+    var dragPx by mutableFloatStateOf(0f)
+}
+
+@Composable
+private fun BottomSwipePreviewHost(
+    bottomSwipeState: BottomSwipeState,
+    swipeThresholdPx: Float,
+    activeTabIndex: Int,
+    tabs: List<BottomTab>
+) {
+    val swipeStep by remember(swipeThresholdPx) {
+        androidx.compose.runtime.derivedStateOf {
+            val drag = bottomSwipeState.dragPx
+            if (abs(drag) < swipeThresholdPx * 0.45f) 0
+            else if (drag < 0f) 1 else -1
+        }
+    }
+    val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
+        if (swipeStep == 0) null
+        else tabs.getOrNull(activeTabIndex + swipeStep)
+    }
+    if (swipePreviewTab != null) {
+        Surface(
+            shape = BottomPillShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(vertical = 4.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = swipePreviewTab.selectedIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = swipePreviewTab.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+private val BottomPillShape = RoundedCornerShape(999.dp)
+
 @Composable
 private fun AdatyModalOverlays(
     viewModel: AdatyViewModel,
     modalState: AdatyModalState
 ) {
+    HabitEditorModalHost(viewModel = viewModel, modalState = modalState)
+    OnboardingModalHost(viewModel = viewModel, modalState = modalState)
+    QuickCameraModalHost(viewModel = viewModel, modalState = modalState)
+}
+
+@Composable
+private fun HabitEditorModalHost(
+    viewModel: AdatyViewModel,
+    modalState: AdatyModalState
+) {
+    if (!modalState.showHabitEditor) return
     val chromeConfig by viewModel.chromeConfigFlow.collectAsStateWithLifecycle()
-
-    if (modalState.showHabitEditor && chromeConfig.slots.isNotEmpty()) {
-        val editorSeed by viewModel.habitEditorSeedFlow.collectAsStateWithLifecycle()
-        val habitForEdit = modalState.editingHabit
-        val slotsOrdered = remember(chromeConfig.slots, habitForEdit, modalState.preselectedSlotId) {
-            if (habitForEdit == null && modalState.preselectedSlotId != null) {
-                val chosen = chromeConfig.slots.firstOrNull { it.id == modalState.preselectedSlotId }
-                if (chosen != null) listOf(chosen) + chromeConfig.slots.filter { it.id != chosen.id }
-                else chromeConfig.slots
-            } else {
-                chromeConfig.slots
-            }
+    if (chromeConfig.slots.isEmpty()) return
+    val editorSeed by viewModel.habitEditorSeedFlow.collectAsStateWithLifecycle()
+    val habitForEdit = modalState.editingHabit
+    val slotsOrdered = remember(chromeConfig.slots, habitForEdit, modalState.preselectedSlotId) {
+        if (habitForEdit == null && modalState.preselectedSlotId != null) {
+            val chosen = chromeConfig.slots.firstOrNull { it.id == modalState.preselectedSlotId }
+            if (chosen != null) listOf(chosen) + chromeConfig.slots.filter { it.id != chosen.id }
+            else chromeConfig.slots
+        } else {
+            chromeConfig.slots
         }
-        HabitEditorSheet(
-            existingHabit = habitForEdit,
-            existingReminder = habitForEdit?.let { editorSeed.remindersByHabitId[it.id] },
-            slots = slotsOrdered,
-            referenceDate = editorSeed.selectedDate,
-            onDismiss = {
-                modalState.showHabitEditor = false
-                modalState.editingHabit = null
-            },
-            onSave = { habit, reminderDraft ->
-                viewModel.saveHabit(habit, reminderDraft)
-            }
-        )
     }
+    HabitEditorSheet(
+        existingHabit = habitForEdit,
+        existingReminder = habitForEdit?.let { editorSeed.remindersByHabitId[it.id] },
+        slots = slotsOrdered,
+        referenceDate = editorSeed.selectedDate,
+        onDismiss = {
+            modalState.showHabitEditor = false
+            modalState.editingHabit = null
+        },
+        onSave = { habit, reminderDraft ->
+            viewModel.saveHabit(habit, reminderDraft)
+        }
+    )
+}
 
+@Composable
+private fun OnboardingModalHost(
+    viewModel: AdatyViewModel,
+    modalState: AdatyModalState
+) {
+    val needsOnboarding by viewModel.needsOnboardingFlow.collectAsStateWithLifecycle()
     val showOnboarding = modalState.showGuideManually ||
-        (!modalState.onboardingDismissedThisSession &&
-            chromeConfig.slots.isNotEmpty() &&
-            !chromeConfig.settings.onboardingCompleted)
-    if (showOnboarding) {
-        OnboardingGuideDialog(
-            onFinish = {
-                modalState.showGuideManually = false
-                modalState.onboardingDismissedThisSession = true
-                viewModel.setOnboardingCompleted(true)
-            }
-        )
-    }
+        (!modalState.onboardingDismissedThisSession && needsOnboarding)
+    if (!showOnboarding) return
+    OnboardingGuideDialog(
+        onFinish = {
+            modalState.showGuideManually = false
+            modalState.onboardingDismissedThisSession = true
+            viewModel.setOnboardingCompleted(true)
+        }
+    )
+}
+
+@Composable
+private fun QuickCameraModalHost(
+    viewModel: AdatyViewModel,
+    modalState: AdatyModalState
+) {
+    if (!modalState.showQuickCamera) return
+    val strings = LocalAppStrings.current
+    val todayIso = remember { DateKey.today().toIsoString() }
+    QuickCameraDialog(
+        createOutputFile = { viewModel.createNewDayPhotoFile(todayIso) },
+        onPhotoSaved = { file ->
+            modalState.showQuickCamera = false
+            viewModel.addDayPhotoFromCameraFile(
+                dateIso = todayIso,
+                file = file,
+                savedMessage = strings.quickCameraSaved
+            )
+        },
+        onDismiss = { modalState.showQuickCamera = false }
+    )
 }
 

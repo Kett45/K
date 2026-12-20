@@ -89,6 +89,20 @@ class ClockWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_CYCLE_CLOCK_STYLE = "com.example.widget.ACTION_CYCLE_CLOCK_STYLE"
 
+        private val arDateFormatter = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat =
+                SimpleDateFormat("EEEE، d MMM", Locale.forLanguageTag("ar"))
+        }
+
+        private val deDateFormatter = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat =
+                SimpleDateFormat("EEEE, d. MMM", Locale.GERMAN)
+        }
+
+        private val localCalendar = object : ThreadLocal<Calendar>() {
+            override fun initialValue(): Calendar = Calendar.getInstance()
+        }
+
         fun updateWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -149,9 +163,8 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 ClockFaceStyle.NEON_NIGHT -> if (isArabic) "نيون" else "Neon"
             }
 
-            val locale = if (isArabic) Locale("ar") else Locale.GERMAN
-            val datePattern = if (isArabic) "EEEE، d MMM" else "EEEE, d. MMM"
-            val dateStr = SimpleDateFormat(datePattern, locale).format(Date(now))
+            val formatter = if (isArabic) arDateFormatter.get() else deDateFormatter.get()
+            val dateStr = formatter?.format(Date(now)).orEmpty()
 
             val analogBitmap = if (style == ClockFaceStyle.ANALOG_CLASSIC) {
                 renderAnalogFaceBitmap(
@@ -276,7 +289,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
             val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
-            val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            val cal = (localCalendar.get() ?: Calendar.getInstance()).apply { timeInMillis = nowMillis }
             val hour24 = cal.get(Calendar.HOUR_OF_DAY)
             val minute = cal.get(Calendar.MINUTE)
             val second = cal.get(Calendar.SECOND)

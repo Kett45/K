@@ -203,25 +203,37 @@ fun DayScreen(
     val isFriday = dateKey.isFriday()
 
     val entriesForDay = uiState.entriesForDay
-    val summary = remember(dateIso, uiState.habits, entriesForDay) {
-        AdatyRepository.computeDaySummary(dateIso, uiState.habits, entriesForDay)
-    }
-
     val applicableHabits = remember(dateIso, uiState.habits) {
         uiState.habits.filter { it.appliesToDate(dateIso) }
     }
+    val summary = remember(dateIso, applicableHabits, entriesForDay) {
+        AdatyRepository.computeDayCounts(dateIso, applicableHabits, entriesForDay)
+    }
 
-    val slotRenderModels = remember(uiState.slots, applicableHabits, entriesForDay) {
+    val sortedHabitsBySlot = remember(uiState.slots, applicableHabits) {
         val grouped = applicableHabits.groupBy { it.slotId }
+        HashMap<Long, List<HabitEntity>>(uiState.slots.size * 2 + 2).apply {
+            for (slot in uiState.slots) {
+                val list = grouped[slot.id]
+                put(
+                    slot.id,
+                    if (list.isNullOrEmpty()) emptyList()
+                    else list.sortedWith(compareBy({ it.sortOrder }, { it.id }))
+                )
+            }
+        }
+    }
+
+    val slotRenderModels = remember(uiState.slots, sortedHabitsBySlot, entriesForDay) {
         uiState.slots.map { slot ->
-            val sorted = grouped[slot.id].orEmpty()
-                .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+            val sorted = sortedHabitsBySlot[slot.id].orEmpty()
             var doneCount = 0
-            val rows = sorted.map { habit ->
+            val rows = ArrayList<HabitRowModel>(sorted.size)
+            for (habit in sorted) {
                 val entry = entriesForDay[habit.id]
                 val completed = AdatyRepository.isEntryCompleted(habit, entry)
                 if (completed) doneCount++
-                HabitRowModel(habit = habit, entry = entry, completed = completed)
+                rows.add(HabitRowModel(habit = habit, entry = entry, completed = completed))
             }
             SlotRenderModel(slot = slot, rows = rows, completedCount = doneCount)
         }

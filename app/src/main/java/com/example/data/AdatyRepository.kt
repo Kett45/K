@@ -10,6 +10,7 @@ import com.example.streak.StreakEngine
 import com.example.util.DateKey
 import com.example.util.MonthKey
 import com.example.widget.WidgetUpdater
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -31,6 +32,14 @@ data class HabitMark(
     val habitId: Long,
     val colorHex: Long,
     val completed: Boolean
+)
+
+@Immutable
+data class DayCompletionCounts(
+    val totalHabits: Int,
+    val completedHabits: Int,
+    val score: Float,
+    val state: DayCompletionState
 )
 
 class AdatyRepository(
@@ -66,28 +75,26 @@ class AdatyRepository(
 
     suspend fun ensureDefaultSlots() {
         if (db.slotDao().count() == 0) {
-            db.slotDao().insert(
-                SlotEntity(
-                    name = "Tagesbeginn",
-                    timeMinutes = 7 * 60,
-                    sortOrder = 0,
-                    defaultKey = "start"
-                )
-            )
-            db.slotDao().insert(
-                SlotEntity(
-                    name = "Mittag",
-                    timeMinutes = 12 * 60,
-                    sortOrder = 1,
-                    defaultKey = "midday"
-                )
-            )
-            db.slotDao().insert(
-                SlotEntity(
-                    name = "Tagesende",
-                    timeMinutes = 19 * 60,
-                    sortOrder = 2,
-                    defaultKey = "end"
+            db.slotDao().insertAll(
+                listOf(
+                    SlotEntity(
+                        name = "Tagesbeginn",
+                        timeMinutes = 7 * 60,
+                        sortOrder = 0,
+                        defaultKey = "start"
+                    ),
+                    SlotEntity(
+                        name = "Mittag",
+                        timeMinutes = 12 * 60,
+                        sortOrder = 1,
+                        defaultKey = "midday"
+                    ),
+                    SlotEntity(
+                        name = "Tagesende",
+                        timeMinutes = 19 * 60,
+                        sortOrder = 2,
+                        defaultKey = "end"
+                    )
                 )
             )
         }
@@ -122,13 +129,18 @@ class AdatyRepository(
     }
 
     suspend fun deleteSlot(slot: SlotEntity): Boolean {
-        val all = db.slotDao().getAll()
-        if (all.size <= 1) return false
-        val fallback = all.first { it.id != slot.id }
-        db.habitDao().moveHabitsToSlot(slot.id, fallback.id)
-        db.slotDao().delete(slot)
-        WidgetUpdater.refreshAll(context)
-        return true
+        val deleted = db.withTransaction {
+            val all = db.slotDao().getAll()
+            if (all.size <= 1) return@withTransaction false
+            val fallback = all.first { it.id != slot.id }
+            db.habitDao().moveHabitsToSlot(slot.id, fallback.id)
+            db.slotDao().delete(slot)
+            true
+        }
+        if (deleted) {
+            WidgetUpdater.refreshAll(context)
+        }
+        return deleted
     }
 
     // --- Habits & Reminders ---
@@ -393,40 +405,51 @@ class AdatyRepository(
         fromPeriodKey: String,
         toPeriodKey: String
     ): Int {
-        val sourceUnfinished = db.goalDao().getForPeriod(scope.name, fromPeriodKey).filter { !it.done }
-        if (sourceUnfinished.isEmpty()) return 0
-        val existingTarget = db.goalDao().getForPeriod(scope.name, toPeriodKey)
-        val existingTexts = existingTarget.map { it.text.trim().lowercase() }.toSet()
-        var nextOrder = (existingTarget.maxOfOrNull { it.sortOrder } ?: -1) + 1
-        var added = 0
-        for (goal in sourceUnfinished) {
-            if (goal.text.trim().lowercase() in existingTexts) continue
-            db.goalDao().insert(
-                GoalEntity(
-                    scope = scope.name,
-                    periodKey = toPeriodKey,
-                    text = goal.text,
-                    done = false,
-                    sortOrder = nextOrder++,
-                    parentGoalId = goal.parentGoalId,
-                    carriedOverFrom = fromPeriodKey,
-                    category = goal.category,
-                    targetDate = goal.targetDate
+        val added = db.withTransaction {
+            val sourceUnfinished = db.goalDao().getForPeriod(scope.name, fromPeriodKey).filter { !it.done }
+            if (sourceUnfinished.isEmpty()) return@withTransaction 0
+            val existingTarget = db.goalDao().getForPeriod(scope.name, toPeriodKey)
+            val existingTexts = HashSet<String>(existingTarget.size * 2 + 4)
+            var maxOrder = -1
+            for (g in existingTarget) {
+                existingTexts.add(g.text.trim().lowercase())
+                if (g.sortOrder > maxOrder) maxOrder = g.sortOrder
+            }
+            var nextOrder = maxOrder + 1
+            val toInsert = ArrayList<GoalEntity>(sourceUnfinished.size)
+            for (goal in sourceUnfinished) {
+                val normalized = goal.text.trim().lowercase()
+                if (!existingTexts.add(normalized)) continue
+                toInsert.add(
+                    GoalEntity(
+                        scope = scope.name,
+                        periodKey = toPeriodKey,
+                        text = goal.text,
+                        done = false,
+                        sortOrder = nextOrder++,
+                        parentGoalId = goal.parentGoalId,
+                        carriedOverFrom = fromPeriodKey,
+                        category = goal.category,
+                        targetDate = goal.targetDate
+                    )
                 )
-            )
-            added++
+            }
+            if (toInsert.isNotEmpty()) {
+                db.goalDao().insertAll(toInsert)
+            }
+            toInsert.size
         }
         if (added > 0) WidgetUpdater.refreshGoalWidgets(context)
         return added
     }
 
     // --- Streak Freezes ---
-    suspend fun applyAutoFreezesIfNeeded() {
-        val settings = settingsStore.settingsFlow.first()
+    suspend fun applyAutoFreezesIfNeeded(prefetchedSettings: AppSettings? = null) {
+        val settings = prefetchedSettings ?: settingsStore.settingsFlow.first()
+        if (settings.freezeMode == FreezeMode.MANUAL_ONLY) return
         val habits = db.habitDao().getAll()
-        val entriesByDate = db.dayEntryDao().getAll()
-            .groupBy { it.date }
-            .mapValues { (_, list) -> list.associateBy { it.habitId } }
+        if (habits.isEmpty()) return
+        val entriesByDate = buildEntriesMap(db.dayEntryDao().getAll())
         val freezes = db.streakFreezeDao().getAll()
         val toInsert = StreakEngine.findAutoFreezeCandidates(
             habits = habits,
@@ -443,9 +466,7 @@ class AdatyRepository(
     suspend fun applyManualFreeze(dateIso: String, habitId: Long): Boolean {
         val settings = settingsStore.settingsFlow.first()
         val habits = db.habitDao().getAll()
-        val entriesByDate = db.dayEntryDao().getAll()
-            .groupBy { it.date }
-            .mapValues { (_, list) -> list.associateBy { it.habitId } }
+        val entriesByDate = buildEntriesMap(db.dayEntryDao().getAll())
         val freezes = db.streakFreezeDao().getAll()
         val dateKey = DateKey.parse(dateIso)
         val budget = StreakEngine.computeFreezeBudget(
@@ -475,51 +496,66 @@ class AdatyRepository(
         val targetStart = targetMonth.firstDate().toIsoString()
         val targetEnd = targetMonth.lastDate().toIsoString()
 
-        val allHabits = db.habitDao().getAll()
-        val existingInTargetNames = allHabits
-            .filter { it.active && it.appliesToDate(targetStart) }
-            .map { it.name.trim().lowercase() }
-            .toHashSet()
-
-        // Copy ALL_MONTH habits from previous month (FROM_DATE habits already carry over naturally)
-        val prevMonthScopedHabits = allHabits.filter {
-            it.active && it.habitScopeEnum() == HabitScope.ALL_MONTH && it.startDate.startsWith(prevPrefix)
-        }
-
-        var copiedCount = 0
-        for (h in prevMonthScopedHabits) {
-            if (h.name.trim().lowercase() in existingInTargetNames) continue
-            db.habitDao().insert(
-                h.copy(
-                    id = 0L,
-                    startDate = targetStart,
-                    endDate = targetEnd,
-                    createdAt = System.currentTimeMillis()
+        val copiedCount = db.withTransaction {
+            val allHabits = db.habitDao().getAll()
+            val existingInTargetNames = HashSet<String>(allHabits.size * 2 + 4)
+            val habitsToInsert = ArrayList<HabitEntity>()
+            val now = System.currentTimeMillis()
+            for (h in allHabits) {
+                if (h.active && h.appliesToDate(targetStart)) {
+                    existingInTargetNames.add(h.name.trim().lowercase())
+                }
+            }
+            // Copy ALL_MONTH habits from previous month (FROM_DATE habits already carry over naturally)
+            for (h in allHabits) {
+                if (!h.active || h.habitScopeEnum() != HabitScope.ALL_MONTH || !h.startDate.startsWith(prevPrefix)) {
+                    continue
+                }
+                val key = h.name.trim().lowercase()
+                if (!existingInTargetNames.add(key)) continue
+                habitsToInsert.add(
+                    h.copy(
+                        id = 0L,
+                        startDate = targetStart,
+                        endDate = targetEnd,
+                        createdAt = now
+                    )
                 )
-            )
-            existingInTargetNames.add(h.name.trim().lowercase())
-            copiedCount++
-        }
+            }
 
-        // Copy month goals from previous month without duplicates
-        val prevGoals = db.goalDao().getForPeriod(GoalScope.MONTH.name, prevPrefix)
-        val existingGoals = db.goalDao().getForPeriod(GoalScope.MONTH.name, targetPrefix)
-        val existingGoalTexts = existingGoals.map { it.text.trim().lowercase() }.toHashSet()
-        var nextGoalOrder = (existingGoals.maxOfOrNull { it.sortOrder } ?: -1) + 1
-        for (g in prevGoals) {
-            if (g.text.trim().lowercase() in existingGoalTexts) continue
-            db.goalDao().insert(
-                GoalEntity(
-                    scope = GoalScope.MONTH.name,
-                    periodKey = targetPrefix,
-                    text = g.text,
-                    done = false,
-                    sortOrder = nextGoalOrder++,
-                    carriedOverFrom = prevPrefix
+            // Copy month goals from previous month without duplicates
+            val prevGoals = db.goalDao().getForPeriod(GoalScope.MONTH.name, prevPrefix)
+            val existingGoals = db.goalDao().getForPeriod(GoalScope.MONTH.name, targetPrefix)
+            val existingGoalTexts = HashSet<String>(existingGoals.size * 2 + 4)
+            var maxGoalOrder = -1
+            for (g in existingGoals) {
+                existingGoalTexts.add(g.text.trim().lowercase())
+                if (g.sortOrder > maxGoalOrder) maxGoalOrder = g.sortOrder
+            }
+            var nextGoalOrder = maxGoalOrder + 1
+            val goalsToInsert = ArrayList<GoalEntity>(prevGoals.size)
+            for (g in prevGoals) {
+                val key = g.text.trim().lowercase()
+                if (!existingGoalTexts.add(key)) continue
+                goalsToInsert.add(
+                    GoalEntity(
+                        scope = GoalScope.MONTH.name,
+                        periodKey = targetPrefix,
+                        text = g.text,
+                        done = false,
+                        sortOrder = nextGoalOrder++,
+                        carriedOverFrom = prevPrefix
+                    )
                 )
-            )
-            existingGoalTexts.add(g.text.trim().lowercase())
-            copiedCount++
+            }
+
+            if (habitsToInsert.isNotEmpty()) {
+                db.habitDao().insertAll(habitsToInsert)
+            }
+            if (goalsToInsert.isNotEmpty()) {
+                db.goalDao().insertAll(goalsToInsert)
+            }
+            habitsToInsert.size + goalsToInsert.size
         }
 
         if (copiedCount > 0) WidgetUpdater.refreshAll(context)
@@ -546,6 +582,16 @@ class AdatyRepository(
         ExportBackupManager.restoreFullBackupFromUri(context, db, settingsStore, srcUri)
 
     companion object {
+        fun buildEntriesMap(entries: List<DayEntryEntity>): Map<String, Map<Long, DayEntryEntity>> {
+            if (entries.isEmpty()) return emptyMap()
+            val result = HashMap<String, HashMap<Long, DayEntryEntity>>((entries.size / 4).coerceAtLeast(8))
+            for (entry in entries) {
+                val byHabit = result.getOrPut(entry.date) { HashMap(8) }
+                byHabit[entry.habitId] = entry
+            }
+            return result
+        }
+
         fun isNumberValueCompleted(habit: HabitEntity, value: Double?): Boolean {
             if (value == null || value <= 0.0) return false
             val target = habit.targetValue
@@ -558,6 +604,30 @@ class AdatyRepository(
                 HabitType.CHECK -> entry.done
                 HabitType.NUMBER -> isNumberValueCompleted(habit, entry.numberValue)
             }
+        }
+
+        fun computeDayCounts(
+            dateIso: String,
+            allHabits: List<HabitEntity>,
+            entriesForDate: Map<Long, DayEntryEntity>
+        ): DayCompletionCounts {
+            var total = 0
+            var completed = 0
+            for (habit in allHabits) {
+                if (!habit.appliesToDate(dateIso)) continue
+                total++
+                if (isEntryCompleted(habit, entriesForDate[habit.id])) completed++
+            }
+            if (total == 0) {
+                return DayCompletionCounts(0, 0, 0f, DayCompletionState.EMPTY)
+            }
+            val score = completed.toFloat() / total.toFloat()
+            val state = when {
+                score >= 0.75f -> DayCompletionState.GOOD
+                score >= 0.35f -> DayCompletionState.MIXED
+                else -> DayCompletionState.BAD
+            }
+            return DayCompletionCounts(total, completed, score, state)
         }
 
         fun computeDaySummary(

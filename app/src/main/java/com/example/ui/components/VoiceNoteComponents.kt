@@ -6,10 +6,14 @@ import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,11 +36,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -66,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,39 +96,94 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
+private val VoiceShape20 = RoundedCornerShape(20.dp)
+private val VoiceShape16 = RoundedCornerShape(16.dp)
+private val VoiceShape15 = RoundedCornerShape(15.dp)
+private val VoiceShape14 = RoundedCornerShape(14.dp)
+private val VoiceShapePill = RoundedCornerShape(999.dp)
+
 fun formatDurationMs(durationMs: Long): String {
     val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
     val mins = totalSec / 60L
     val secs = totalSec % 60L
-    return String.format(Locale.US, "%02d:%02d", mins, secs)
+    if (mins < 100L) {
+        val m = mins.toInt()
+        val s = secs.toInt()
+        val chars = CharArray(5)
+        chars[0] = ('0' + (m / 10))
+        chars[1] = ('0' + (m % 10))
+        chars[2] = ':'
+        chars[3] = ('0' + (s / 10))
+        chars[4] = ('0' + (s % 10))
+        return String(chars)
+    }
+    val s = secs.toInt()
+    val sb = StringBuilder(8)
+    sb.append(mins).append(':')
+    sb.append(('0' + (s / 10))).append(('0' + (s % 10)))
+    return sb.toString()
+}
+
+private enum class MicGestureMode {
+    IDLE,
+    CAMERA,
+    LOCK,
+    RECORDING
 }
 
 /**
- * Rock-solid Hold-to-Record Mic button sitting in the bottom bar:
- * - Press & Hold = immediately starts recording (zero layout shift!)
- * - Lift finger = immediately stops & saves to today's voice notes!
- * - Slide sideways (>96dp) while holding = cancels & discards cleanly
- * - Brief tap (<250ms) = friendly hold-and-release hint only, nothing saved
- * - Stable pointerInput(Unit) + try/finally guarantees recording NEVER gets stuck!
+ * WhatsApp-style Hold-to-Record Mic button sitting at the far right of the bottom bar:
+ * - On touch down (0px): does NOT start recording immediately
+ * - Slide LEFT (>12dp): instantly morphs icon to Camera (zero recording!) and opens Quick 1:1 Camera
+ *   at ~52dp or on finger release while in Camera mode
+ * - Slide UP or RIGHT (>16dp): instantly morphs icon to Lock (emerald) and atomically starts locked
+ *   recording at ~44dp UP or ~36dp RIGHT
+ * - Hold stationary inside center (<12dp): starts normal hold-to-record after a brief stationary pause
  */
 @Composable
 fun TelegramMicButton(
     recordingState: VoiceRecordingState,
     onShowHint: (String) -> Unit,
     onDragProgress: (dragX: Float, dragY: Float) -> Unit,
+    onOpenQuickCamera: () -> Unit,
     interactive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val adatyColors = LocalAdatyColors.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
     val currentStrings by rememberUpdatedState(strings)
     val currentOnShowHint by rememberUpdatedState(onShowHint)
     val currentOnDragProgress by rememberUpdatedState(onDragProgress)
+    val currentOnOpenQuickCamera by rememberUpdatedState(onOpenQuickCamera)
     val currentInteractive by rememberUpdatedState(interactive)
-    val cancelThresholdPx = with(density) { 96.dp.toPx() }
+
+    val intentDeadzonePx = with(density) { 12.dp.toPx() }
+    val lockUpIntentPx = with(density) { 16.dp.toPx() }
+    val lockRightIntentPx = with(density) { 16.dp.toPx() }
+    val lockUpTriggerPx = with(density) { 44.dp.toPx() }
+    val lockRightTriggerPx = with(density) { 36.dp.toPx() }
+    val cameraTriggerPx = with(density) { 52.dp.toPx() }
+    val maxFollowX = with(density) { 26.dp.toPx() }
+    val maxFollowY = with(density) { 20.dp.toPx() }
+
+    var gestureMode by remember { mutableStateOf(MicGestureMode.IDLE) }
+    var rawDragOffsetX by remember { mutableFloatStateOf(0f) }
+    var rawDragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val animatedOffsetX by animateFloatAsState(
+        targetValue = rawDragOffsetX,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 620f),
+        label = "mic_follow_x"
+    )
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = rawDragOffsetY,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 620f),
+        label = "mic_follow_y"
+    )
 
     val micPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -134,7 +196,16 @@ fun TelegramMicButton(
     }
 
     val isActive = recordingState.isRecording
-    val pulseScale = if (isActive) {
+    val isLocked = recordingState.isLocked
+    val displayMode = when {
+        gestureMode == MicGestureMode.CAMERA -> MicGestureMode.CAMERA
+        gestureMode == MicGestureMode.LOCK -> MicGestureMode.LOCK
+        isLocked -> MicGestureMode.LOCK
+        isActive -> MicGestureMode.RECORDING
+        else -> MicGestureMode.IDLE
+    }
+
+    val pulseScale = if (isActive && displayMode != MicGestureMode.CAMERA) {
         val pulse = rememberInfiniteTransition(label = "mic_pulse")
         pulse.animateFloat(
             initialValue = 1.0f,
@@ -145,7 +216,31 @@ fun TelegramMicButton(
     } else {
         1.0f
     }
-    val bgColor = if (isActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+
+    val targetBgColor = when (displayMode) {
+        MicGestureMode.CAMERA -> MaterialTheme.colorScheme.secondary
+        MicGestureMode.LOCK -> adatyColors.emeraldAccent
+        MicGestureMode.RECORDING -> MaterialTheme.colorScheme.error
+        MicGestureMode.IDLE -> MaterialTheme.colorScheme.primary
+    }
+    val bgColor by animateColorAsState(
+        targetValue = targetBgColor,
+        animationSpec = tween(120),
+        label = "mic_mode_color"
+    )
+
+    fun classifyMode(dx: Float, dy: Float, defaultMode: MicGestureMode): MicGestureMode = when {
+        dx < -intentDeadzonePx && abs(dx) >= abs(dy) * 0.7f -> MicGestureMode.CAMERA
+        dy < -lockUpIntentPx || dx > lockRightIntentPx -> MicGestureMode.LOCK
+        else -> defaultMode
+    }
+
+    fun resetVisuals() {
+        gestureMode = MicGestureMode.IDLE
+        rawDragOffsetX = 0f
+        rawDragOffsetY = 0f
+        currentOnDragProgress(0f, 0f)
+    }
 
     Column(
         modifier = modifier
@@ -158,39 +253,206 @@ fun TelegramMicButton(
                     down.consume()
                     val downTime = System.currentTimeMillis()
 
+                    // If recording is already active (e.g. locked hands-free), tapping Mic saves & finishes cleanly
+                    if (VoiceRecordingService.state.value.isRecording) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.all { !it.pressed }) break
+                        }
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        VoiceRecordingService.stopAndSave(context)
+                        currentOnShowHint(currentStrings.voiceSavedMessage)
+                        return@awaitEachGesture
+                    }
+
                     val hasMic = ContextCompat.checkSelfPermission(
                         context,
                         Manifest.permission.RECORD_AUDIO
                     ) == PackageManager.PERMISSION_GRANTED
                     if (!hasMic) {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.all { !it.pressed }) break
-                        }
-                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        return@awaitEachGesture
-                    }
-
-                    // If an earlier recording somehow remained active, stop it cleanly first
-                    if (VoiceRecordingService.state.value.isRecording) {
-                        VoiceRecordingService.stopAndSave(context)
-                        currentOnShowHint(currentStrings.voiceSavedMessage)
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.all { !it.pressed }) break
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var triggeredCamera = false
+                        var lastMode = MicGestureMode.IDLE
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (ch == null || !ch.pressed) break
+                                ch.consume()
+                                val delta = ch.position - ch.previousPosition
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                val nextMode = classifyMode(totalDx, totalDy, MicGestureMode.IDLE)
+                                if (nextMode == MicGestureMode.CAMERA) {
+                                    if (lastMode != MicGestureMode.CAMERA) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    lastMode = MicGestureMode.CAMERA
+                                    gestureMode = MicGestureMode.CAMERA
+                                    rawDragOffsetX = (totalDx * 0.48f).coerceIn(-maxFollowX, 0f)
+                                    rawDragOffsetY = 0f
+                                    if (totalDx <= -cameraTriggerPx) {
+                                        triggeredCamera = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        currentOnOpenQuickCamera()
+                                        break
+                                    }
+                                } else {
+                                    lastMode = MicGestureMode.IDLE
+                                    gestureMode = MicGestureMode.IDLE
+                                    rawDragOffsetX = (totalDx * 0.25f).coerceIn(-maxFollowX * 0.3f, maxFollowX * 0.3f)
+                                    rawDragOffsetY = 0f
+                                }
+                            }
+                            if (!triggeredCamera) {
+                                if (lastMode == MicGestureMode.CAMERA) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnOpenQuickCamera()
+                                } else {
+                                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        } finally {
+                            resetVisuals()
                         }
                         return@awaitEachGesture
                     }
 
                     var cancelled = false
+                    var locked = false
                     var finishedCleanly = false
+                    var recordingStarted = false
                     var totalDx = 0f
                     var totalDy = 0f
+                    var activeMode = MicGestureMode.IDLE
 
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    VoiceRecordingService.start(context, DateKey.today().toIsoString())
+                    fun updateThumbFollow(mode: MicGestureMode, dx: Float, dy: Float) {
+                        when (mode) {
+                            MicGestureMode.CAMERA -> {
+                                rawDragOffsetX = (dx * 0.48f).coerceIn(-maxFollowX, 0f)
+                                rawDragOffsetY = 0f
+                            }
+                            MicGestureMode.LOCK -> {
+                                rawDragOffsetX = (dx * 0.42f).coerceIn(0f, maxFollowX * 0.7f)
+                                rawDragOffsetY = (dy * 0.45f).coerceIn(-maxFollowY, 0f)
+                            }
+                            else -> {
+                                rawDragOffsetX = (dx * 0.25f).coerceIn(-maxFollowX * 0.25f, maxFollowX * 0.25f)
+                                rawDragOffsetY = (dy * 0.25f).coerceIn(-maxFollowY * 0.25f, maxFollowY * 0.25f)
+                            }
+                        }
+                    }
 
                     try {
+                        // Phase 1: Pure distance-first window — MediaRecorder is NOT started on touch down.
+                        // Moving past ~12dp left or ~16dp up/right immediately locks into intent mode
+                        // so sliding left for camera NEVER triggers recording.
+                        val preStartResult = withTimeoutOrNull(260L) {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    return@withTimeoutOrNull "released"
+                                }
+                                change.consume()
+                                val delta = change.position - change.previousPosition
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                val nextMode = classifyMode(totalDx, totalDy, MicGestureMode.IDLE)
+                                if (nextMode != MicGestureMode.IDLE) {
+                                    activeMode = nextMode
+                                    gestureMode = nextMode
+                                    updateThumbFollow(nextMode, totalDx, totalDy)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    return@withTimeoutOrNull "intent"
+                                }
+                                updateThumbFollow(MicGestureMode.IDLE, totalDx, totalDy)
+                            }
+                        }
+
+                        if (preStartResult == "released") {
+                            currentOnShowHint(currentStrings.voiceHoldReleaseHint)
+                            return@awaitEachGesture
+                        }
+
+                        // Phase 2: User moved decisively before hold threshold — stay in intent loop (no recording yet!)
+                        if (preStartResult == "intent") {
+                            // Check if threshold was already crossed inside the first pointer jump
+                            if (activeMode == MicGestureMode.CAMERA && totalDx <= -cameraTriggerPx) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                currentOnOpenQuickCamera()
+                                return@awaitEachGesture
+                            }
+                            if (activeMode == MicGestureMode.LOCK && (totalDy <= -lockUpTriggerPx || totalDx >= lockRightTriggerPx)) {
+                                locked = true
+                                finishedCleanly = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                VoiceRecordingService.start(context, DateKey.today().toIsoString(), startLocked = true)
+                                return@awaitEachGesture
+                            }
+
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    break
+                                }
+                                change.consume()
+                                val delta = change.position - change.previousPosition
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                val nextMode = classifyMode(totalDx, totalDy, MicGestureMode.IDLE)
+                                if (nextMode != activeMode) {
+                                    activeMode = nextMode
+                                    gestureMode = nextMode
+                                    if (nextMode != MicGestureMode.IDLE) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                                updateThumbFollow(activeMode, totalDx, totalDy)
+
+                                if (activeMode == MicGestureMode.CAMERA && totalDx <= -cameraTriggerPx) {
+                                    cancelled = true
+                                    finishedCleanly = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnOpenQuickCamera()
+                                    return@awaitEachGesture
+                                }
+
+                                if (activeMode == MicGestureMode.LOCK && (totalDy <= -lockUpTriggerPx || totalDx >= lockRightTriggerPx)) {
+                                    locked = true
+                                    finishedCleanly = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    VoiceRecordingService.start(context, DateKey.today().toIsoString(), startLocked = true)
+                                    return@awaitEachGesture
+                                }
+                            }
+
+                            // Finger lifted before crossing full trigger distance
+                            when (activeMode) {
+                                MicGestureMode.CAMERA -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnOpenQuickCamera()
+                                }
+                                MicGestureMode.LOCK -> {
+                                    currentOnShowHint(currentStrings.voiceSlideToLock)
+                                }
+                                else -> {
+                                    currentOnShowHint(currentStrings.voiceHoldReleaseHint)
+                                }
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        // Phase 3: Finger remained stationary inside <12dp deadzone for 260ms -> normal hold-to-record
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        recordingStarted = true
+                        activeMode = MicGestureMode.RECORDING
+                        gestureMode = MicGestureMode.RECORDING
+                        VoiceRecordingService.start(context, DateKey.today().toIsoString(), startLocked = false)
+                        currentOnDragProgress(totalDx, totalDy)
+
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
@@ -203,20 +465,39 @@ fun TelegramMicButton(
                             totalDy += delta.y
                             currentOnDragProgress(totalDx, totalDy)
 
-                            if (!cancelled && abs(totalDx) > cancelThresholdPx) {
+                            val nextMode = classifyMode(totalDx, totalDy, MicGestureMode.RECORDING)
+                            if (nextMode != activeMode) {
+                                activeMode = nextMode
+                                gestureMode = nextMode
+                                if (nextMode == MicGestureMode.CAMERA || nextMode == MicGestureMode.LOCK) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                            updateThumbFollow(activeMode, totalDx, totalDy)
+
+                            // Drag UP or RIGHT -> lock recording hands-free (WhatsApp style)
+                            if (!locked && (totalDy <= -lockUpTriggerPx || totalDx >= lockRightTriggerPx)) {
+                                locked = true
+                                finishedCleanly = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                VoiceRecordingService.lock(context)
+                                break
+                            }
+
+                            // Drag LEFT -> discard temp recording & open Quick 1:1 Camera directly
+                            if (!cancelled && totalDx <= -cameraTriggerPx) {
                                 cancelled = true
+                                finishedCleanly = true
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 VoiceRecordingService.cancel(context)
-                                currentOnDragProgress(0f, 0f)
-                                currentOnShowHint(currentStrings.voiceCancelledMessage)
-                                finishedCleanly = true
+                                currentOnOpenQuickCamera()
                                 break
                             }
                         }
 
-                        if (!cancelled) {
+                        if (!cancelled && !locked) {
                             val heldMs = System.currentTimeMillis() - downTime
-                            if (heldMs < 250L) {
+                            if (heldMs < 600L) {
                                 VoiceRecordingService.cancel(context)
                                 currentOnShowHint(currentStrings.voiceHoldReleaseHint)
                             } else {
@@ -226,11 +507,17 @@ fun TelegramMicButton(
                             finishedCleanly = true
                         }
                     } finally {
-                        currentOnDragProgress(0f, 0f)
-                        // Guarantee recording stops cleanly even if pointer gesture gets interrupted by OS
-                        if (!finishedCleanly && VoiceRecordingService.state.value.isRecording) {
+                        resetVisuals()
+                        // Guarantee recording stops cleanly only if NOT intentionally locked
+                        if (
+                            recordingStarted &&
+                            !finishedCleanly &&
+                            !locked &&
+                            VoiceRecordingService.state.value.isRecording &&
+                            !VoiceRecordingService.state.value.isLocked
+                        ) {
                             val heldMs = System.currentTimeMillis() - downTime
-                            if (heldMs >= 450L && !cancelled) {
+                            if (heldMs >= 650L && !cancelled) {
                                 VoiceRecordingService.stopAndSave(context)
                                 currentOnShowHint(currentStrings.voiceSavedMessage)
                             } else {
@@ -246,38 +533,66 @@ fun TelegramMicButton(
         Box(
             modifier = Modifier
                 .width(48.dp)
-                .height(32.dp),
+                .height(32.dp)
+                .graphicsLayer {
+                    translationX = animatedOffsetX
+                    translationY = animatedOffsetY
+                },
             contentAlignment = Alignment.Center
         ) {
-            if (isActive) {
+            if (isActive && displayMode != MicGestureMode.CAMERA) {
                 Box(
                     modifier = Modifier
                         .width(48.dp)
                         .height(32.dp)
                         .scale(pulseScale)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
+                        .clip(VoiceShape16)
+                        .background(bgColor.copy(alpha = 0.25f))
                 )
             }
             Box(
                 modifier = Modifier
                     .width(46.dp)
                     .height(30.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(VoiceShape15)
                     .background(bgColor),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Mic,
-                    contentDescription = strings.voiceHoldReleaseHint,
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
-                )
+                Crossfade(
+                    targetState = displayMode,
+                    animationSpec = tween(110),
+                    label = "mic_mode_icon"
+                ) { mode ->
+                    when (mode) {
+                        MicGestureMode.CAMERA -> Icon(
+                            imageVector = Icons.Filled.CameraAlt,
+                            contentDescription = strings.quickCameraShort,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        MicGestureMode.LOCK -> Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = strings.voiceLockShort,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        MicGestureMode.RECORDING, MicGestureMode.IDLE -> Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = strings.voiceHoldReleaseHint,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
             }
         }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
-            text = strings.soundRecording,
+            text = when (displayMode) {
+                MicGestureMode.CAMERA -> strings.quickCameraShort
+                MicGestureMode.LOCK -> strings.voiceLockShort
+                MicGestureMode.RECORDING, MicGestureMode.IDLE -> strings.soundRecording
+            },
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = bgColor,
@@ -311,7 +626,7 @@ fun VoiceRecordingOverlayBar(
         modifier = modifier
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = VoiceShape20,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
             shadowElevation = 0.dp,
@@ -364,13 +679,13 @@ fun VoiceRecordingOverlayBar(
                                 modifier = Modifier
                                     .width(3.dp)
                                     .height((6f + amp * 20f).dp)
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(VoiceShapePill)
                                     .background(adatyColors.emeraldAccent)
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledIconButton(
                             onClick = onCancel,
                             colors = IconButtonDefaults.filledIconButtonColors(
@@ -378,10 +693,14 @@ fun VoiceRecordingOverlayBar(
                                 contentColor = MaterialTheme.colorScheme.error
                             ),
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(48.dp)
                                 .testTag("voice_locked_cancel_btn")
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = strings.voiceCancelRecording, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = strings.voiceCancelRecording,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         FilledIconButton(
                             onClick = onStopAndSave,
@@ -390,31 +709,84 @@ fun VoiceRecordingOverlayBar(
                                 contentColor = Color.White
                             ),
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(48.dp)
                                 .testTag("voice_locked_save_btn")
                         ) {
-                            Icon(Icons.Filled.Check, contentDescription = strings.voiceStopAndSave, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = strings.voiceStopAndSave,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.voiceRecordingReleaseNow,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = adatyColors.emeraldAccent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "← ${strings.voiceSlideToCancel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (abs(dragX) > 35f) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (recordingState.isLocked) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = adatyColors.emeraldAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = strings.voiceLockedStatus,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = adatyColors.emeraldAccent,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    val pullingLock = dragY < -20f || dragX > 20f
+                    val pullingCamera = dragX < -25f
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CameraAlt,
+                                contentDescription = null,
+                                tint = if (pullingCamera) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "← ${strings.voiceSlideForCamera}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (pullingCamera) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (pullingCamera) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = if (pullingLock) adatyColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "↑ / →",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (pullingLock) adatyColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -471,7 +843,7 @@ fun DayVoiceNotesSection(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = VoiceShape20,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 0.dp,
         modifier = modifier
@@ -502,7 +874,7 @@ fun DayVoiceNotesSection(
             voiceNotes.forEach { note ->
                 val isPlayingThis = playingId == note.id
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = VoiceShape14,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -602,7 +974,7 @@ fun DayVoiceNotesSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(4.dp)
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(VoiceShapePill)
                             )
                         }
                     }

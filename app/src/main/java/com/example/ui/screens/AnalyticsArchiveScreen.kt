@@ -1683,18 +1683,19 @@ private fun decodeSampledBitmap(filePath: String, reqMaxDimension: Int): android
     return runCatching {
         val file = File(filePath)
         if (!file.exists()) return null
-        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, options)
         var inSampleSize = 1
-        val maxDim = maxOf(boundsOptions.outWidth, boundsOptions.outHeight)
+        val maxDim = maxOf(options.outWidth, options.outHeight)
         if (maxDim > reqMaxDimension) {
             val halfDim = maxDim / 2
             while ((halfDim / inSampleSize) >= reqMaxDimension) {
                 inSampleSize *= 2
             }
         }
-        val decodeOptions = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-        BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
+        options.inJustDecodeBounds = false
+        options.inSampleSize = inSampleSize
+        BitmapFactory.decodeFile(file.absolutePath, options)
     }.getOrNull()
 }
 

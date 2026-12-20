@@ -312,8 +312,11 @@ data class ReminderEntity(
     val backgroundImageUri: String? = null,
     val snoozeMinutes: Int = 10
 ) {
-    fun soundTypeEnum(): AlarmSoundType =
-        runCatching { AlarmSoundType.valueOf(soundType) }.getOrDefault(AlarmSoundType.SYSTEM)
+    fun soundTypeEnum(): AlarmSoundType = when (soundType) {
+        "FILE" -> AlarmSoundType.FILE
+        "RECORDING" -> AlarmSoundType.RECORDING
+        else -> AlarmSoundType.SYSTEM
+    }
 
     fun isDayEnabled(isoDay1To7: Int): Boolean {
         val bit = 1 shl ((isoDay1To7 - 1).coerceIn(0, 6))

@@ -56,6 +56,7 @@ class VoiceRecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var currentFile: File? = null
     private var startedAtMs: Long = 0L
+    private var isRecorderStarted: Boolean = false
     private var targetDateIso: String = DateKey.today().toIsoString()
     private var tickerJob: Job? = null
 
@@ -65,7 +66,8 @@ class VoiceRecordingService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val dateIso = intent.getStringExtra(EXTRA_DATE_ISO) ?: DateKey.today().toIsoString()
-                startRecordingInternal(dateIso)
+                val startLocked = intent.getBooleanExtra(EXTRA_START_LOCKED, false)
+                startRecordingInternal(dateIso, startLocked)
             }
             ACTION_LOCK -> {
                 if (_state.value.isRecording) {
@@ -82,7 +84,7 @@ class VoiceRecordingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startRecordingInternal(dateIso: String) {
+    private fun startRecordingInternal(dateIso: String, startLocked: Boolean = false) {
         if (_state.value.isRecording) return
         targetDateIso = dateIso
         createChannelIfNeeded()
@@ -124,9 +126,10 @@ class VoiceRecordingService : Service() {
             }
             recorder = rec
             startedAtMs = System.currentTimeMillis()
+            isRecorderStarted = true
             _state.value = VoiceRecordingState(
                 isRecording = true,
-                isLocked = false,
+                isLocked = startLocked,
                 elapsedMs = 0L,
                 amplitudes = listOf(0.15f),
                 targetDateIso = dateIso
@@ -156,23 +159,47 @@ class VoiceRecordingService : Service() {
     private fun stopRecordingAndSave() {
         tickerJob?.cancel()
         val file = currentFile
-        val duration = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+        val rec = recorder
+        val wasStarted = isRecorderStarted
+        val duration = if (startedAtMs > 0L) {
+            (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
         val dateIso = targetDateIso
 
-        val stoppedCleanly = try {
-            recorder?.stop()
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            runCatching { recorder?.release() }
-            recorder = null
+        recorder = null
+        currentFile = null
+        startedAtMs = 0L
+        isRecorderStarted = false
+        _state.value = VoiceRecordingState(isRecording = false)
+
+        if (!wasStarted || rec == null) {
+            runCatching { file?.delete() }
+            stopForegroundAndSelf()
+            return
         }
 
-        _state.value = VoiceRecordingState(isRecording = false)
-        currentFile = null
+        // Calling MediaRecorder.stop() too soon after start() triggers native error -1007.
+        if (duration < MIN_VALID_RECORD_MS) {
+            runCatching { rec.reset() }
+            runCatching { rec.release() }
+            runCatching { file?.delete() }
+            stopForegroundAndSelf()
+            return
+        }
 
-        if (stoppedCleanly && file != null && file.exists() && file.length() > 500L && duration >= 400L) {
+        val stoppedCleanly = try {
+            rec.stop()
+            true
+        } catch (_: Exception) {
+            runCatching { rec.reset() }
+            false
+        } finally {
+            runCatching { rec.release() }
+        }
+
+        if (stoppedCleanly && file != null && file.exists() && file.length() > 500L) {
             serviceScope.launch {
                 runCatching {
                     val lang = withTimeoutOrNull(600L) {
@@ -210,9 +237,15 @@ class VoiceRecordingService : Service() {
     }
 
     private fun cleanupRecorder(deleteFile: Boolean) {
-        runCatching { recorder?.stop() }
-        runCatching { recorder?.release() }
+        val rec = recorder
         recorder = null
+        isRecorderStarted = false
+        startedAtMs = 0L
+        if (rec != null) {
+            // Reset/release directly without calling stop() to avoid native MediaRecorder error -1007
+            runCatching { rec.reset() }
+            runCatching { rec.release() }
+        }
         if (deleteFile) {
             runCatching { currentFile?.delete() }
         }
@@ -293,19 +326,22 @@ class VoiceRecordingService : Service() {
     companion object {
         private const val CHANNEL_ID = "adaty_voice_recording_channel"
         private const val NOTIFICATION_ID = 7002
+        private const val MIN_VALID_RECORD_MS = 450L
         const val ACTION_START = "com.example.voice.START"
         const val ACTION_LOCK = "com.example.voice.LOCK"
         const val ACTION_STOP_AND_SAVE = "com.example.voice.STOP_SAVE"
         const val ACTION_CANCEL = "com.example.voice.CANCEL"
         const val EXTRA_DATE_ISO = "extra_date_iso"
+        const val EXTRA_START_LOCKED = "extra_start_locked"
 
         private val _state = MutableStateFlow(VoiceRecordingState())
         val state: StateFlow<VoiceRecordingState> = _state.asStateFlow()
 
-        fun start(context: Context, dateIso: String) {
+        fun start(context: Context, dateIso: String, startLocked: Boolean = false) {
             val intent = Intent(context, VoiceRecordingService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_DATE_ISO, dateIso)
+                putExtra(EXTRA_START_LOCKED, startLocked)
             }
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -313,6 +349,17 @@ class VoiceRecordingService : Service() {
                 } else {
                     context.startService(intent)
                 }
+            }
+        }
+
+        fun lock(context: Context) {
+            if (_state.value.isRecording && !_state.value.isLocked) {
+                _state.value = _state.value.copy(isLocked = true)
+            }
+            runCatching {
+                context.startService(Intent(context, VoiceRecordingService::class.java).apply {
+                    action = ACTION_LOCK
+                })
             }
         }
 

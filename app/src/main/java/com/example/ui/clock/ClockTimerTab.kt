@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -92,8 +94,14 @@ import com.example.localization.LocalAppStrings
 import com.example.ui.ClockUiState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.util.MediaStorageHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val TimerShape28 = RoundedCornerShape(28.dp)
+private val TimerShape24 = RoundedCornerShape(24.dp)
+private val TimerShape16 = RoundedCornerShape(16.dp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,7 +131,11 @@ fun ClockTimerTab(
 
     var soundTypeName by rememberSaveable { mutableStateOf(AlarmSoundType.SYSTEM.name) }
     val soundType = remember(soundTypeName) {
-        runCatching { AlarmSoundType.valueOf(soundTypeName) }.getOrDefault(AlarmSoundType.SYSTEM)
+        when (soundTypeName) {
+            "FILE" -> AlarmSoundType.FILE
+            "RECORDING" -> AlarmSoundType.RECORDING
+            else -> AlarmSoundType.SYSTEM
+        }
     }
     var soundUri by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -174,16 +186,21 @@ fun ClockTimerTab(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val copied = MediaStorageHelper.copyUriToInternalFile(
-                context = context,
-                sourceUri = uri,
-                subDir = "alarm_audio",
-                prefix = "timer_audio",
-                defaultExtension = "m4a"
-            )
-            if (copied != null) {
-                soundTypeName = AlarmSoundType.FILE.name
-                soundUri = copied
+            val appContext = context.applicationContext
+            coroutineScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.copyUriToInternalFile(
+                        context = appContext,
+                        sourceUri = uri,
+                        subDir = "alarm_audio",
+                        prefix = "timer_audio",
+                        defaultExtension = "m4a"
+                    )
+                }
+                if (copied != null) {
+                    soundTypeName = AlarmSoundType.FILE.name
+                    soundUri = copied
+                }
             }
         }
     }
@@ -210,14 +227,16 @@ fun ClockTimerTab(
         seconds = (safe % 60L).toInt()
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("clock_timer_list"),
-        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("clock_timer_list"),
+            contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         // 1. ACTIVE / PAUSED TIMERS WITH SAMSUNG-STYLE CIRCULAR COUNTDOWN RING
         if (hasActiveTimers) {
             item(key = "active_timers_header") {
@@ -286,7 +305,7 @@ fun ClockTimerTab(
             item(key = "samsung_wheel_setup_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = TimerShape28,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
@@ -354,16 +373,16 @@ fun ClockTimerTab(
                             }
                         }
 
-                        // Subtle quick increment / reset pill chips
+                        // Clean centered quick increment pill chips (Reset sits beside Start below)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             listOf(1, 5, 10).forEach { addMins ->
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         applyDurationSecondsToPicker(totalSelectedSeconds + addMins * 60L)
@@ -374,33 +393,14 @@ fun ClockTimerTab(
                                 ) {
                                     Text(
                                         text = "+$addMins ${strings.minutesShort}",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                     )
                                 }
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    hours = 0
-                                    minutes = 0
-                                    seconds = 0
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("timer_wheel_reset_btn")
-                            ) {
-                                Text(
-                                    text = strings.clockTimerReset,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                )
                             }
                         }
                     }
@@ -539,7 +539,7 @@ fun ClockTimerTab(
             item(key = "timer_sound_and_start_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = TimerShape24,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surface
                     ),
@@ -790,78 +790,119 @@ fun ClockTimerTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("clock_timer_label_input"),
-                            shape = RoundedCornerShape(16.dp)
+                            shape = TimerShape16
                         )
                     }
                 }
             }
+        }
+        }
 
-            // 5. BIG SAMSUNG-STYLE PILL START BUTTON
-            item(key = "timer_start_button_row") {
-                Button(
-                    onClick = {
-                        if (totalSelectedMs > 0L) {
-                            if (isRecording) {
-                                val savedPath = recorderHelper.stopRecording()
-                                isRecording = false
-                                if (savedPath != null) soundUri = savedPath
-                            }
-                            recorderHelper.stopPlaying()
-                            isPlayingPreview = false
-                            val effectiveSoundType = if (
-                                (soundType == AlarmSoundType.RECORDING || soundType == AlarmSoundType.FILE) &&
-                                soundUri.isNullOrBlank()
-                            ) {
-                                AlarmSoundType.SYSTEM.name
-                            } else {
-                                soundType.name
-                            }
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showSetupWhenTimersActive = false
-                            onStartTimer(
-                                totalSelectedMs,
-                                label.trim(),
-                                effectiveSoundType,
-                                soundUri
+        // Fixed bottom action bar: circular Reset icon + full-width Start pill button
+        if (isSetupVisible) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                hours = 0
+                                minutes = 0
+                                seconds = 0
+                            },
+                            enabled = totalSelectedMs > 0L,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .testTag("timer_wheel_reset_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = strings.clockTimerReset,
+                                modifier = Modifier.size(22.dp)
                             )
-                            label = ""
-
-                            coroutineScope.launch {
-                                listState.animateScrollToItem(0)
-                            }
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                val hasNotifPerm = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (!hasNotifPerm) {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            }
                         }
-                    },
-                    enabled = totalSelectedMs > 0L,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .testTag("clock_timer_start_btn")
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${strings.clockTimerStart}  •  ${ClockMath.formatPresetDuration(totalSelectedSeconds)}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = DisplayFontFamily,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        fontWeight = FontWeight.ExtraBold
-                    )
+
+                        Button(
+                            onClick = {
+                                if (totalSelectedMs > 0L) {
+                                    if (isRecording) {
+                                        val savedPath = recorderHelper.stopRecording()
+                                        isRecording = false
+                                        if (savedPath != null) soundUri = savedPath
+                                    }
+                                    recorderHelper.stopPlaying()
+                                    isPlayingPreview = false
+                                    val effectiveSoundType = if (
+                                        (soundType == AlarmSoundType.RECORDING || soundType == AlarmSoundType.FILE) &&
+                                        soundUri.isNullOrBlank()
+                                    ) {
+                                        AlarmSoundType.SYSTEM.name
+                                    } else {
+                                        soundType.name
+                                    }
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showSetupWhenTimersActive = false
+                                    onStartTimer(
+                                        totalSelectedMs,
+                                        label.trim(),
+                                        effectiveSoundType,
+                                        soundUri
+                                    )
+                                    label = ""
+
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(0)
+                                    }
+
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val hasNotifPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!hasNotifPerm) {
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = totalSelectedMs > 0L,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .testTag("clock_timer_start_btn")
+                        ) {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${strings.clockTimerStart}  •  ${ClockMath.formatPresetDuration(totalSelectedSeconds)}",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = DisplayFontFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

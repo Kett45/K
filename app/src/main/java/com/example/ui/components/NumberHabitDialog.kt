@@ -34,6 +34,9 @@ import com.example.data.HabitEntity
 import com.example.localization.LocalAppStrings
 import com.example.util.formatNumberClean
 
+private val DecimalInputRegex = Regex("^\\d*\\.?\\d*$")
+private val NumberChipShape12 = RoundedCornerShape(12.dp)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NumberHabitDialog(
@@ -115,7 +118,7 @@ fun NumberHabitDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = NumberChipShape12,
                                 modifier = Modifier.testTag("number_preset_${formatNumberClean(preset)}")
                             )
                         }
@@ -124,7 +127,7 @@ fun NumberHabitDialog(
                     OutlinedTextField(
                         value = customInput,
                         onValueChange = { text ->
-                            if (text.isEmpty() || text.matches(Regex("^\\d*\\.?\\d*$"))) {
+                            if (text.isEmpty() || text.matches(DecimalInputRegex)) {
                                 customInput = text
                             }
                         },

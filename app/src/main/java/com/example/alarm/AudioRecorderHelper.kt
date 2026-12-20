@@ -10,6 +10,7 @@ class AudioRecorderHelper(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var player: MediaPlayer? = null
     private var outputFile: File? = null
+    private var startedAtMs: Long = 0L
 
     fun startRecording(): String? {
         stopRecording()
@@ -36,21 +37,38 @@ class AudioRecorderHelper(private val context: Context) {
                 start()
             }
             recorder = rec
+            startedAtMs = System.currentTimeMillis()
             file.absolutePath
         } catch (_: Exception) {
             releaseRecorder()
+            runCatching { outputFile?.delete() }
+            outputFile = null
             null
         }
     }
 
     fun stopRecording(): String? {
-        val path = outputFile?.absolutePath
+        val rec = recorder ?: return null
+        val file = outputFile
+        val elapsed = if (startedAtMs > 0L) System.currentTimeMillis() - startedAtMs else 0L
+        recorder = null
+        startedAtMs = 0L
+        if (elapsed < 450L) {
+            runCatching { rec.reset() }
+            runCatching { rec.release() }
+            runCatching { file?.delete() }
+            outputFile = null
+            return null
+        }
         return try {
-            recorder?.stop()
-            releaseRecorder()
-            path
+            rec.stop()
+            runCatching { rec.release() }
+            if (file != null && file.exists() && file.length() > 500L) file.absolutePath else null
         } catch (_: Exception) {
-            releaseRecorder()
+            runCatching { rec.reset() }
+            runCatching { rec.release() }
+            runCatching { file?.delete() }
+            outputFile = null
             null
         }
     }
@@ -86,8 +104,13 @@ class AudioRecorderHelper(private val context: Context) {
     }
 
     private fun releaseRecorder() {
-        runCatching { recorder?.release() }
+        val rec = recorder
         recorder = null
+        startedAtMs = 0L
+        if (rec != null) {
+            runCatching { rec.reset() }
+            runCatching { rec.release() }
+        }
     }
 
     fun releaseAll() {

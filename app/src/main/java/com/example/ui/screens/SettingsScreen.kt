@@ -85,6 +85,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val BackupStampFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
+}
+
 private data class PermissionsSnapshot(
     val notificationsGranted: Boolean = true,
     val exactAlarmGranted: Boolean = true,
@@ -521,7 +525,7 @@ fun SettingsScreen(
             SettingsCard(title = strings.backupSectionTitle, icon = Icons.Filled.Backup) {
                 Button(
                     onClick = {
-                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                        val stamp = (BackupStampFormatter.get() ?: SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)).format(Date())
                         createBackupLauncher.launch("adaty_backup_$stamp.zip")
                     },
                     shape = RoundedCornerShape(12.dp),

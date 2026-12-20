@@ -129,12 +129,16 @@ object StreakEngine {
         sleepMinutes: Int = 23 * 60
     ): Map<Long, HabitStreakInfo> {
         if (habits.isEmpty()) return emptyMap()
+        val realToday = DateKey.today()
+        val isRealToday = referenceDate == realToday
         val epochByIso = HashMap<String, Int>(entriesByDate.size * 2 + 8)
         for (dateIso in entriesByDate.keys) {
             epochByIso[dateIso] = DateKey.parse(dateIso).epochDay
         }
-        val freezesByHabit = freezes.groupBy { it.habitId }
-            .mapValues { (_, list) -> list.map { it.date }.toHashSet() }
+        val freezesByHabit = HashMap<Long, HashSet<String>>(habits.size * 2 + 4)
+        for (freeze in freezes) {
+            freezesByHabit.getOrPut(freeze.habitId) { HashSet() }.add(freeze.date)
+        }
 
         val result = HashMap<Long, HabitStreakInfo>(habits.size * 2)
         for (habit in habits) {
@@ -143,6 +147,7 @@ object StreakEngine {
                 entriesByDate = entriesByDate,
                 freezeDates = freezesByHabit[habit.id].orEmpty(),
                 referenceDate = referenceDate,
+                isRealToday = isRealToday,
                 nowMinutesOfDay = nowMinutesOfDay,
                 sleepMinutes = sleepMinutes,
                 epochByIso = epochByIso
@@ -159,20 +164,48 @@ object StreakEngine {
         nowMinutesOfDay: Int = currentMinutesOfDay(),
         sleepMinutes: Int = 23 * 60
     ): HabitStreakInfo {
-        val freezeDates = freezes
-            .asSequence()
-            .filter { it.habitId == habit.id }
-            .map { it.date }
-            .toHashSet()
+        val freezeDates = HashSet<String>()
+        for (freeze in freezes) {
+            if (freeze.habitId == habit.id) {
+                freezeDates.add(freeze.date)
+            }
+        }
         return computeHabitStreakInfoInternal(
             habit = habit,
             entriesByDate = entriesByDate,
             freezeDates = freezeDates,
             referenceDate = referenceDate,
+            isRealToday = referenceDate == DateKey.today(),
             nowMinutesOfDay = nowMinutesOfDay,
             sleepMinutes = sleepMinutes,
             epochByIso = null
         )
+    }
+
+    private fun computeCurrentStreakCount(
+        habit: HabitEntity,
+        entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
+        freezeDates: Set<String>,
+        referenceDate: DateKey
+    ): Int {
+        val todayIso = referenceDate.toIsoString()
+        val doneToday = AdatyRepository.isEntryCompleted(habit, entriesByDate[todayIso]?.get(habit.id))
+        val frozenToday = freezeDates.isNotEmpty() && todayIso in freezeDates
+        var streak = 0
+        var cursor = if (!doneToday && !frozenToday) referenceDate.plusDays(-1) else referenceDate
+        for (i in 0 until 400) {
+            val iso = cursor.toIsoString()
+            val done = AdatyRepository.isEntryCompleted(habit, entriesByDate[iso]?.get(habit.id))
+            if (done) {
+                streak++
+                cursor = cursor.plusDays(-1)
+            } else if (freezeDates.isNotEmpty() && iso in freezeDates) {
+                cursor = cursor.plusDays(-1)
+            } else {
+                break
+            }
+        }
+        return streak
     }
 
     private fun computeHabitStreakInfoInternal(
@@ -180,6 +213,7 @@ object StreakEngine {
         entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
         freezeDates: Set<String>,
         referenceDate: DateKey,
+        isRealToday: Boolean,
         nowMinutesOfDay: Int,
         sleepMinutes: Int,
         epochByIso: MutableMap<String, Int>?
@@ -190,9 +224,9 @@ object StreakEngine {
         val twoDaysAgoIso = referenceDate.plusDays(-2).toIsoString()
 
         val doneToday = AdatyRepository.isEntryCompleted(habit, entriesByDate[todayIso]?.get(habit.id))
-        val frozenToday = todayIso in freezeDates
+        val frozenToday = freezeDates.isNotEmpty() && todayIso in freezeDates
         val doneYesterday = AdatyRepository.isEntryCompleted(habit, entriesByDate[yesterdayIso]?.get(habit.id))
-        val frozenYesterday = yesterdayIso in freezeDates
+        val frozenYesterday = freezeDates.isNotEmpty() && yesterdayIso in freezeDates
 
         // Walk backward to compute current streak
         var streak = 0
@@ -203,11 +237,10 @@ object StreakEngine {
         for (i in 0 until 400) {
             val iso = cursor.toIsoString()
             val done = AdatyRepository.isEntryCompleted(habit, entriesByDate[iso]?.get(habit.id))
-            val frozen = iso in freezeDates
             if (done) {
                 streak++
                 cursor = cursor.plusDays(-1)
-            } else if (frozen) {
+            } else if (freezeDates.isNotEmpty() && iso in freezeDates) {
                 // Freeze bridges the gap without adding a fake completed day
                 cursor = cursor.plusDays(-1)
             } else {
@@ -218,17 +251,18 @@ object StreakEngine {
         // Longest streak across all recorded history
         val longest = computeLongestStreak(habit, entriesByDate, freezeDates, epochByIso).coerceAtLeast(streak)
 
-        // Detect ember restart (user had a past streak/completion, missed yesterday, and restarted today)
-        val isEmberRestart = if (doneToday && !doneYesterday && !frozenYesterday && streak == 1) {
-            entriesByDate.any { (date, map) ->
-                date <= twoDaysAgoIso && AdatyRepository.isEntryCompleted(habit, map[habit.id])
+        // Detect ember restart with early-exit direct scan (zero lambda allocation)
+        var isEmberRestart = false
+        if (doneToday && !doneYesterday && !frozenYesterday && streak == 1) {
+            for ((date, map) in entriesByDate) {
+                if (date <= twoDaysAgoIso && AdatyRepository.isEntryCompleted(habit, map[habit.id])) {
+                    isEmberRestart = true
+                    break
+                }
             }
-        } else {
-            false
         }
 
-        // Detect at-risk (today is real today, habit applies, not done yet, streak >= 2, within 4 hours of bedtime or after 18:00)
-        val isRealToday = referenceDate == DateKey.today()
+        // Detect at-risk (today is real today, habit applies, not done yet, streak >= 2, within 4 hours of bedtime or after 17:00)
         val riskStart = (sleepMinutes - 240).coerceAtLeast(17 * 60)
         val isLateInDay = isRealToday && nowMinutesOfDay >= riskStart
 
@@ -343,11 +377,16 @@ object StreakEngine {
         val budget = computeFreezeBudget(monthKey, habits, entriesByDate, freezes, settings.freezeMode)
         if (budget.remaining <= 0) return emptyList()
 
-        val existingForYesterday = freezes
-            .filter { it.date == yesterdayIso }
-            .map { it.habitId }
-            .toHashSet()
+        val existingForYesterday = HashSet<Long>()
+        val freezesByHabit = HashMap<Long, HashSet<String>>(habits.size * 2 + 4)
+        for (freeze in freezes) {
+            if (freeze.date == yesterdayIso) {
+                existingForYesterday.add(freeze.habitId)
+            }
+            freezesByHabit.getOrPut(freeze.habitId) { HashSet() }.add(freeze.date)
+        }
 
+        val twoDaysAgo = yesterday.plusDays(-1)
         // Sort by highest prior streak so the most valuable streak gets protected first
         val candidates = mutableListOf<Pair<HabitEntity, Int>>()
         for (habit in habits) {
@@ -359,15 +398,15 @@ object StreakEngine {
             )
             if (doneYesterday) continue
 
-            // Check streak ending two days ago
-            val priorInfo = computeHabitStreakInfo(
+            // Fast path: check current streak ending two days ago without computing full longest-streak history
+            val priorStreak = computeCurrentStreakCount(
                 habit = habit,
                 entriesByDate = entriesByDate,
-                freezes = freezes,
-                referenceDate = yesterday.plusDays(-1)
+                freezeDates = freezesByHabit[habit.id].orEmpty(),
+                referenceDate = twoDaysAgo
             )
-            if (priorInfo.currentStreak >= 2) {
-                candidates.add(habit to priorInfo.currentStreak)
+            if (priorStreak >= 2) {
+                candidates.add(habit to priorStreak)
             }
         }
 
@@ -402,11 +441,22 @@ object StreakEngine {
         }
 
         val isToday = dateKey == DateKey.today()
-        val topStreak = streakInfos.values.maxOfOrNull { it.currentStreak } ?: 0
-        val milestoneHit = streakInfos.values.mapNotNull { it.milestoneToday }.maxOrNull()
-        val anyFrozen = streakInfos.values.any { it.status == FlameStatus.FROZEN }
-        val anyMelting = streakInfos.values.any { it.status == FlameStatus.MELTING }
-        val anyAtRisk = streakInfos.values.any { it.status == FlameStatus.AT_RISK }
+        var topStreak = 0
+        var milestoneHit: Int? = null
+        var anyFrozen = false
+        var anyMelting = false
+        var anyAtRisk = false
+        for (info in streakInfos.values) {
+            if (info.currentStreak > topStreak) topStreak = info.currentStreak
+            val ms = info.milestoneToday
+            if (ms != null && (milestoneHit == null || ms > milestoneHit)) milestoneHit = ms
+            when (info.status) {
+                FlameStatus.FROZEN -> anyFrozen = true
+                FlameStatus.MELTING -> anyMelting = true
+                FlameStatus.AT_RISK -> anyAtRisk = true
+                else -> Unit
+            }
+        }
         val score = dayCompletedHabits.toFloat() / dayTotalHabits.toFloat()
 
         // Sleep time check (within 90 mins before bedtime)
@@ -464,8 +514,13 @@ object StreakEngine {
         }
     }
 
+    private val localCalendar = object : ThreadLocal<java.util.Calendar>() {
+        override fun initialValue(): java.util.Calendar = java.util.Calendar.getInstance()
+    }
+
     private fun currentMinutesOfDay(): Int {
-        val cal = java.util.Calendar.getInstance()
+        val cal = localCalendar.get() ?: java.util.Calendar.getInstance()
+        cal.timeInMillis = System.currentTimeMillis()
         return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
     }
 }

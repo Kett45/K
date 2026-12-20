@@ -69,6 +69,14 @@ import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
 import com.example.util.formatTimeMinutes
 
+private val HabitsShape22 = RoundedCornerShape(22.dp)
+private val HabitsShape18 = RoundedCornerShape(18.dp)
+private val HabitsShape16 = RoundedCornerShape(16.dp)
+private val HabitsShape12 = RoundedCornerShape(12.dp)
+private val HabitsShape11 = RoundedCornerShape(11.dp)
+private val HabitsShape8 = RoundedCornerShape(8.dp)
+private val HabitsShapePill = RoundedCornerShape(999.dp)
+
 @Composable
 fun HabitsScreen(
     uiState: HabitsUiState,
@@ -122,7 +130,7 @@ fun HabitsScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = onAddHabit,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = HabitsShape12,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .height(36.dp)
@@ -161,7 +169,7 @@ fun HabitsScreen(
         if (filteredHabits.isEmpty()) {
             item(key = "habits_empty") {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = HabitsShape22,
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
@@ -179,7 +187,7 @@ fun HabitsScreen(
                             contentDescription = null,
                             modifier = Modifier
                                 .size(72.dp)
-                                .clip(RoundedCornerShape(18.dp)),
+                                .clip(HabitsShape18),
                             contentScale = ContentScale.Crop
                         )
                         Text(
@@ -198,7 +206,7 @@ fun HabitsScreen(
         } else {
             items(items = habitsBySlot, key = { (slot, _) -> "habits_slot_${slot.id}" }) { (slot, slotHabits) ->
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = HabitsShape22,
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
@@ -215,7 +223,7 @@ fun HabitsScreen(
                                 modifier = Modifier
                                     .width(3.5.dp)
                                     .height(18.dp)
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(HabitsShapePill)
                                     .background(MaterialTheme.colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -233,7 +241,7 @@ fun HabitsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = HabitsShape8,
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
                                 border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                             ) {
@@ -320,7 +328,7 @@ private fun HabitManagerCard(
     val typeLabel = if (habit.habitTypeEnum() == HabitType.NUMBER) strings.habitTypeNumber else strings.habitTypeCheck
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = HabitsShape16,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
         modifier = Modifier
@@ -341,12 +349,12 @@ private fun HabitManagerCard(
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(HabitsShape11)
                         .background(accent.copy(alpha = 0.16f))
                         .border(
                             width = 0.85.dp,
                             color = accent.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(11.dp)
+                            shape = HabitsShape11
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -379,7 +387,7 @@ private fun HabitManagerCard(
 
                 if (reminder != null && reminder.enabled) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = HabitsShapePill,
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Row(

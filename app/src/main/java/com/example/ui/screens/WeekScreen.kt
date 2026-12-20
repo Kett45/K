@@ -51,6 +51,10 @@ import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateGridHelper
 import com.example.util.DateKey
 
+private val WeekShape16 = RoundedCornerShape(16.dp)
+private val WeekShape10 = RoundedCornerShape(10.dp)
+private val WeekShapePill = RoundedCornerShape(999.dp)
+
 @Composable
 fun WeekScreen(
     uiState: WeekUiState,
@@ -227,7 +231,7 @@ fun WeekScreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = WeekShape16,
                 color = cardColor,
                 border = BorderStroke(
                     width = if (isToday) 2.dp else 1.dp,
@@ -253,7 +257,7 @@ fun WeekScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = WeekShape10,
                                 color = if (isToday) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.surfaceVariant
                             ) {
@@ -306,7 +310,7 @@ fun WeekScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp)),
+                                .clip(WeekShapePill),
                             color = barColor,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )

@@ -100,6 +100,14 @@ private val MonthShape9 = RoundedCornerShape(9.dp)
 private val MonthShape8 = RoundedCornerShape(8.dp)
 private val MonthShapePill = RoundedCornerShape(999.dp)
 
+private class MonthGoalIndex(
+    val monthGoals: List<GoalEntity>,
+    val prevMonthUnfinished: Int,
+    val weekGoalsByKey: Map<String, List<GoalEntity>>,
+    val weekStatsByKey: Map<String, Pair<Int, Int>>,
+    val unfinishedWeekCountByKey: Map<String, Int>
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MonthScreen(
@@ -144,19 +152,12 @@ fun MonthScreen(
         DateGridHelper.orderedIsoDays(startIsoDay)
     }
 
-    val monthGoals = remember(uiState.goals, monthIso) {
-        uiState.goals.filter { it.scope == GoalScope.MONTH.name && it.periodKey == monthIso }
-    }
-    val prevMonthUnfinished = remember(uiState.goals, prevMonthIso) {
-        uiState.goals.count { it.scope == GoalScope.MONTH.name && it.periodKey == prevMonthIso && !it.done }
-    }
-
     val defaultWeekKeyInMonth = remember(weekRows, today) {
         weekRows.firstOrNull { row -> row.days.contains(today) }?.weekKey
             ?: weekRows.firstOrNull()?.weekKey
             ?: today.toIsoWeekKey()
     }
-    var selectedWeekKeyInMonth by remember(monthKey, weekRows) {
+    var selectedWeekKeyInMonth by remember(monthKey, defaultWeekKeyInMonth) {
         mutableStateOf(defaultWeekKeyInMonth)
     }
     val selectedWeekRow = remember(weekRows, selectedWeekKeyInMonth) {
@@ -165,12 +166,49 @@ fun MonthScreen(
     val activeWeekKey = selectedWeekRow?.weekKey ?: defaultWeekKeyInMonth
     val activeWeekNumber = selectedWeekRow?.weekNumber ?: DateGridHelper.weekNumberFromKey(activeWeekKey)
     val prevActiveWeekKey = remember(activeWeekKey) { DateGridHelper.shiftWeekKey(activeWeekKey, -1) }
-    val selectedWeekGoals = remember(uiState.goals, activeWeekKey) {
-        uiState.goals.filter { it.scope == GoalScope.WEEK.name && it.periodKey == activeWeekKey }
+
+    val monthGoalIndex = remember(uiState.goals, monthIso, prevMonthIso) {
+        val monthGoalsList = ArrayList<GoalEntity>()
+        val weekGoalsByKey = HashMap<String, ArrayList<GoalEntity>>()
+        val weekStatsByKey = HashMap<String, Pair<Int, Int>>()
+        val unfinishedWeeks = HashMap<String, Int>()
+        var prevMonthUnfinishedCount = 0
+        val monthScope = GoalScope.MONTH.name
+        val weekScope = GoalScope.WEEK.name
+
+        for (goal in uiState.goals) {
+            when (goal.scope) {
+                monthScope -> when (goal.periodKey) {
+                    monthIso -> monthGoalsList.add(goal)
+                    prevMonthIso -> if (!goal.done) prevMonthUnfinishedCount++
+                }
+                weekScope -> {
+                    val key = goal.periodKey
+                    weekGoalsByKey.getOrPut(key) { ArrayList() }.add(goal)
+                    val cur = weekStatsByKey[key]
+                    val newTotal = (cur?.first ?: 0) + 1
+                    val newDone = (cur?.second ?: 0) + if (goal.done) 1 else 0
+                    weekStatsByKey[key] = newTotal to newDone
+                    if (!goal.done) {
+                        unfinishedWeeks[key] = (unfinishedWeeks[key] ?: 0) + 1
+                    }
+                }
+            }
+        }
+        MonthGoalIndex(
+            monthGoals = monthGoalsList,
+            prevMonthUnfinished = prevMonthUnfinishedCount,
+            weekGoalsByKey = weekGoalsByKey,
+            weekStatsByKey = weekStatsByKey,
+            unfinishedWeekCountByKey = unfinishedWeeks
+        )
     }
-    val prevSelectedWeekUnfinished = remember(uiState.goals, prevActiveWeekKey) {
-        uiState.goals.count { it.scope == GoalScope.WEEK.name && it.periodKey == prevActiveWeekKey && !it.done }
-    }
+
+    val monthGoals = monthGoalIndex.monthGoals
+    val prevMonthUnfinished = monthGoalIndex.prevMonthUnfinished
+    val selectedWeekGoals = monthGoalIndex.weekGoalsByKey[activeWeekKey].orEmpty()
+    val prevSelectedWeekUnfinished = monthGoalIndex.unfinishedWeekCountByKey[prevActiveWeekKey] ?: 0
+    val weekGoalStats = monthGoalIndex.weekStatsByKey
 
     // Precomputed off the UI thread by AdatyViewModel!
     val summariesByDate = uiState.monthGridSummaries
@@ -565,22 +603,7 @@ fun MonthScreen(
                     }
                 }
 
-                // Precompute week goal counts once per goals/weekRows change
-                val weekGoalStats = remember(uiState.goals, weekRows) {
-                    weekRows.associate { row ->
-                        var total = 0
-                        var done = 0
-                        for (g in uiState.goals) {
-                            if (g.scope == GoalScope.WEEK.name && g.periodKey == row.weekKey) {
-                                total++
-                                if (g.done) done++
-                            }
-                        }
-                        row.weekKey to (total to done)
-                    }
-                }
-
-                // Horizontal week pills for every week in this month
+                // Horizontal week pills for every week in this month (using precomputed single-pass weekGoalStats)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -43,9 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.example.data.AppSettings
 import com.example.data.SlotEntity
 import com.example.localization.LocalAppStrings
+import com.example.ui.TimelineConfig
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
@@ -61,8 +61,9 @@ private val PillShape = RoundedCornerShape(999.dp)
  */
 @Composable
 fun rememberCurrentMinuteOfDay(): Int {
+    val cal = remember { Calendar.getInstance() }
     fun readNow(): Int {
-        val cal = Calendar.getInstance()
+        cal.timeInMillis = System.currentTimeMillis()
         return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
 
@@ -75,7 +76,7 @@ fun rememberCurrentMinuteOfDay(): Int {
 
     LaunchedEffect(Unit) {
         while (true) {
-            val cal = Calendar.getInstance()
+            cal.timeInMillis = System.currentTimeMillis()
             nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
             val secRemaining = (60 - cal.get(Calendar.SECOND)).coerceIn(1, 60)
             delay(secRemaining * 1000L + 100L)
@@ -106,14 +107,14 @@ private fun isMinuteInSleep(minute: Int, wakeMin: Int, sleepMin: Int): Boolean {
 private fun computeTimelineMetrics(
     nowMinutes: Int,
     dateKey: DateKey,
-    settings: AppSettings
+    config: TimelineConfig
 ): DayTimelineMetrics {
     val isoDay = dateKey.isoDayOfWeek()
-    val sched = if (settings.differentSleepPerDay) {
-        settings.perDaySleep[isoDay]
+    val sched = if (config.differentSleepPerDay) {
+        config.perDaySleep[isoDay]
     } else null
-    val wakeMin = sched?.wakeMinutes ?: settings.defaultWakeMinutes
-    val sleepMin = sched?.sleepMinutes ?: settings.defaultSleepMinutes
+    val wakeMin = sched?.wakeMinutes ?: config.defaultWakeMinutes
+    val sleepMin = sched?.sleepMinutes ?: config.defaultSleepMinutes
 
     val totalAwake = if (sleepMin > wakeMin) {
         sleepMin - wakeMin
@@ -162,8 +163,7 @@ private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): Stri
  */
 @Composable
 fun PinnedDayTimelineBar(
-    settings: AppSettings,
-    slots: List<SlotEntity>,
+    config: TimelineConfig,
     onOpenClock: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -171,8 +171,8 @@ fun PinnedDayTimelineBar(
     val adatyColors = LocalAdatyColors.current
     val today = remember { DateKey.today() }
     val nowMinutes = rememberCurrentMinuteOfDay()
-    val metrics = remember(nowMinutes, today, settings) {
-        computeTimelineMetrics(nowMinutes, today, settings)
+    val metrics = remember(nowMinutes, today, config) {
+        computeTimelineMetrics(nowMinutes, today, config)
     }
     var compactPill by remember { mutableStateOf(false) }
 
@@ -272,7 +272,7 @@ fun PinnedDayTimelineBar(
                     nowMinutes = nowMinutes,
                     wakeMinutes = metrics.wakeMinutes,
                     sleepMinutes = metrics.sleepMinutes,
-                    slots = slots,
+                    slots = config.slots,
                     darkHeaderStyle = adatyColors.isDark,
                     barHeightDp = 7f
                 )

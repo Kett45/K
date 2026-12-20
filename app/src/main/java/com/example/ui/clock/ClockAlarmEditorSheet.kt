@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +77,10 @@ import com.example.localization.LocalAppStrings
 import com.example.ui.theme.DisplayFontFamily
 import com.example.util.MediaStorageHelper
 import com.example.util.formatTimeMinutes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -88,6 +92,7 @@ fun ClockAlarmEditorSheet(
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var timeMinutes by remember(existingAlarm) {
@@ -150,16 +155,21 @@ fun ClockAlarmEditorSheet(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val copied = MediaStorageHelper.copyUriToInternalFile(
-                context = context,
-                sourceUri = uri,
-                subDir = "alarm_audio",
-                prefix = "clock_audio",
-                defaultExtension = "m4a"
-            )
-            if (copied != null) {
-                soundType = AlarmSoundType.FILE
-                soundUri = copied
+            val appContext = context.applicationContext
+            coroutineScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.copyUriToInternalFile(
+                        context = appContext,
+                        sourceUri = uri,
+                        subDir = "alarm_audio",
+                        prefix = "clock_audio",
+                        defaultExtension = "m4a"
+                    )
+                }
+                if (copied != null) {
+                    soundType = AlarmSoundType.FILE
+                    soundUri = copied
+                }
             }
         }
     }
@@ -168,15 +178,20 @@ fun ClockAlarmEditorSheet(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val copied = MediaStorageHelper.copyUriToInternalFile(
-                context = context,
-                sourceUri = uri,
-                subDir = "alarm_images",
-                prefix = "clock_bg",
-                defaultExtension = "jpg"
-            )
-            if (copied != null) {
-                bgImageUri = copied
+            val appContext = context.applicationContext
+            coroutineScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.copyUriToInternalFile(
+                        context = appContext,
+                        sourceUri = uri,
+                        subDir = "alarm_images",
+                        prefix = "clock_bg",
+                        defaultExtension = "jpg"
+                    )
+                }
+                if (copied != null) {
+                    bgImageUri = copied
+                }
             }
         }
     }

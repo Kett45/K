@@ -37,11 +37,11 @@ class AdatyApplication : Application() {
             repository.ensureDefaultTimerPresets()
             // Let first UI frame draw cleanly before scanning full history & scheduling alarms
             delay(850L)
-            repository.applyAutoFreezesIfNeeded()
-            AlarmScheduler.rescheduleAllEnabled(this@AdatyApplication)
             val settings = runCatching {
                 settingsStore.settingsFlow.first()
             }.getOrNull()
+            repository.applyAutoFreezesIfNeeded(prefetchedSettings = settings)
+            AlarmScheduler.rescheduleAllEnabled(this@AdatyApplication)
             if (settings != null) {
                 AlarmScheduler.scheduleNightlySummary(
                     this@AdatyApplication,
