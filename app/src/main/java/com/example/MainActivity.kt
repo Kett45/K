@@ -779,9 +779,6 @@ private fun AdatyNavHostContent(
                         }
                     }
                 },
-                onTestAlarm = remember(viewModel, strings) {
-                    { viewModel.scheduleTestAlarm(strings.testAlarmHabitName) }
-                },
                 onSetNightlySummary = remember(viewModel) { { enabled, mins -> viewModel.setNightlySummary(enabled, mins) } },
                 onCreateFullBackup = remember(viewModel, strings) {
                     { uri ->

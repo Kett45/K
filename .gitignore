@@ -24,4 +24,5 @@ releases/*.idsig
 /Adaty.apk
 *.hprof
 *.log
+*-debug.log
 public/assets/aistudio/

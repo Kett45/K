@@ -187,6 +187,19 @@ interface AppStrings {
     val grantButton: String
     val openSettingsButton: String
 
+    // Cloud Account & Free-Plan Sync
+    val cloudAccountSection: String
+    val cloudStatusConnected: String
+    val cloudStatusLocalOnly: String
+    val cloudSignInDesc: String
+    val cloudSignInGoogleButton: String
+    val cloudSigningIn: String
+    val cloudSignOutButton: String
+    val cloudSignOutConfirmTitle: String
+    val cloudSignOutConfirmBody: String
+    val cloudSignInErrorPrefix: String
+    val cloudFreePlanNote: String
+
     // Part 2: Voice notes
     val voiceHoldReleaseHint: String
     val voiceRecordingReleaseNow: String
@@ -521,6 +534,17 @@ object ArabicStrings : AppStrings {
     override val statusActionNeeded = "يحتاج تفعيل"
     override val grantButton = "تفعيل"
     override val openSettingsButton = "فتح الإعداد"
+    override val cloudAccountSection = "حساب Google والمزامنة"
+    override val cloudStatusConnected = "متصل"
+    override val cloudStatusLocalOnly = "محلي فقط"
+    override val cloudSignInDesc = "سجّل دخولك بحساب Google لمزامنة عاداتك وأهدافك ومنبهاتك بين أجهزتك. التطبيق يظل يعمل محليًا بدون تسجيل دخول."
+    override val cloudSignInGoogleButton = "تسجيل الدخول بحساب Google"
+    override val cloudSigningIn = "جاري تسجيل الدخول…"
+    override val cloudSignOutButton = "تسجيل الخروج"
+    override val cloudSignOutConfirmTitle = "تسجيل الخروج؟"
+    override val cloudSignOutConfirmBody = "ستتوقف المزامنة السحابية على هذا الجهاز، وتبقى بياناتك المحلية محفوظة عليه."
+    override val cloudSignInErrorPrefix = "تعذّر تسجيل الدخول"
+    override val cloudFreePlanNote = "يعمل ضمن الخطة المجانية: مزامنة البيانات والمنبهات عبر Firestore (التايمر يبقى محليًا والوسائط محفوظة على جهازك)."
     override val voiceHoldReleaseHint = "اضغط باستمرار للتسجيل — ارفع إيدك للحفظ"
     override val voiceRecordingReleaseNow = "جاري التسجيل... ارفع إيدك للحفظ"
     override val voiceSlideToCancel = "اسحب للجنب للإلغاء"
@@ -622,7 +646,7 @@ object ArabicStrings : AppStrings {
     override val guideStep3Title = "3. الشعلات والتجميد والتحليل"
     override val guideStep3Body = "الاستمرار يولّع شعلتك، والتجميد يحميك لو تعثرت، وفي صفحة التحليل تقدر تصدّر كل شيء أو تنسخ ملخص جاهز لـ ChatGPT."
     override val guideStep4Title = "4. نصيحة مهمة للمنبهات"
-    override val guideStep4Body = "لأفضل موثوقية للمنبهات، راجع قسم أذونات المنبه في الإعدادات وفعّل المنبهات الدقيقة وإزالة قيد البطارية."
+    override val guideStep4Body = "عند تشغيل المنبه أو الميكروفون أو الكاميرا لأول مرة، يطلب التطبيق الصلاحيات مباشرة من النظام."
     override val guideStartButton = "يلا نبدأ!"
     override val clockHubTitle = "الساعة"
     override val clockTabAlarms = "المنبهات"
@@ -830,6 +854,17 @@ object GermanStrings : AppStrings {
     override val statusActionNeeded = "Einrichten"
     override val grantButton = "Erlauben"
     override val openSettingsButton = "Öffnen"
+    override val cloudAccountSection = "Google-Konto & Sync"
+    override val cloudStatusConnected = "Verbunden"
+    override val cloudStatusLocalOnly = "Nur lokal"
+    override val cloudSignInDesc = "Melde dich mit Google an, um Gewohnheiten, Ziele und Wecker zwischen deinen Geräten zu synchronisieren. Ohne Anmeldung bleibt alles lokal."
+    override val cloudSignInGoogleButton = "Mit Google anmelden"
+    override val cloudSigningIn = "Anmeldung läuft…"
+    override val cloudSignOutButton = "Abmelden"
+    override val cloudSignOutConfirmTitle = "Abmelden?"
+    override val cloudSignOutConfirmBody = "Die Cloud-Synchronisation wird auf diesem Gerät gestoppt. Deine lokalen Daten bleiben erhalten."
+    override val cloudSignInErrorPrefix = "Anmeldung fehlgeschlagen"
+    override val cloudFreePlanNote = "Läuft im kostenlosen Tarif: Sync für Daten & Wecker über Firestore (Timer bleiben lokal, Medien auf dem Gerät)."
     override val voiceHoldReleaseHint = "Gedrückt halten — loslassen zum Speichern"
     override val voiceRecordingReleaseNow = "Aufnahme läuft… loslassen zum Speichern"
     override val voiceSlideToCancel = "Zum Abbrechen wischen"
@@ -931,7 +966,7 @@ object GermanStrings : AppStrings {
     override val guideStep3Title = "3. Flammen, Eis-Schutz & Analyse"
     override val guideStep3Body = "Serien lassen deine Flamme wachsen, Eis schützt bei Pausen, und in der Statistik kannst du alles als ZIP oder für KI exportieren."
     override val guideStep4Title = "4. Tipp für zuverlässige Wecker"
-    override val guideStep4Body = "Prüfe in den Einstellungen die Wecker-Berechtigungen (Exakte Wecker & Akku-Optimierung aus)."
+    override val guideStep4Body = "Berechtigungen für Wecker, Mikrofon oder Kamera werden erst direkt bei Bedarf vom System angefragt."
     override val guideStartButton = "Los geht's!"
     override val clockHubTitle = "Uhr"
     override val clockTabAlarms = "Wecker"

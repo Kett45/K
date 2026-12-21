@@ -1,15 +1,7 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.app.NotificationManager
 import android.app.TimePickerDialog
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -27,20 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PhoneLocked
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,60 +56,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.BuildConfig
-import com.example.alarm.AlarmScheduler
 import com.example.data.SlotEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.SettingsUiState
+import com.example.ui.components.AccountSyncCard
 import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
 import com.example.util.formatTimeMinutes
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private val BackupStampFormatter = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
-}
-
-private data class PermissionsSnapshot(
-    val notificationsGranted: Boolean = true,
-    val exactAlarmGranted: Boolean = true,
-    val fullScreenGranted: Boolean = true,
-    val micGranted: Boolean = false,
-    val batteryUnrestricted: Boolean = false
-)
-
-private fun readPermissionsSnapshot(context: Context): PermissionsSnapshot {
-    val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    } else true
-
-    val exactGranted = AlarmScheduler.canScheduleExact(context)
-
-    val fullScreenGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.canUseFullScreenIntent()
-    } else true
-
-    val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-        PackageManager.PERMISSION_GRANTED
-
-    val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    val batteryOk = pm.isIgnoringBatteryOptimizations(context.packageName)
-
-    return PermissionsSnapshot(
-        notificationsGranted = notifGranted,
-        exactAlarmGranted = exactGranted,
-        fullScreenGranted = fullScreenGranted,
-        micGranted = micGranted,
-        batteryUnrestricted = batteryOk
-    )
 }
 
 @Composable
@@ -135,7 +83,6 @@ fun SettingsScreen(
     onUpdateSlot: (SlotEntity) -> Unit,
     onMoveSlot: (List<SlotEntity>, Int, Int) -> Unit,
     onDeleteSlot: (SlotEntity) -> Unit,
-    onTestAlarm: () -> Unit,
     onSetNightlySummary: (Boolean, Int) -> Unit = { _, _ -> },
     onCreateFullBackup: (Uri) -> Unit = {},
     onRestoreFullBackup: (Uri) -> Unit = {},
@@ -144,31 +91,6 @@ fun SettingsScreen(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val settings = uiState.settings
-
-    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
-    var perms by remember { mutableStateOf(PermissionsSnapshot()) }
-    val refreshPermissionsAsync = remember(context) {
-        {
-            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val snapshot = readPermissionsSnapshot(context)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    perms = snapshot
-                }
-            }
-        }
-    }
-    LifecycleResumeEffect(Unit) {
-        refreshPermissionsAsync()
-        onPauseOrDispose { }
-    }
-
-    val notifLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { refreshPermissionsAsync() }
-
-    val micLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { refreshPermissionsAsync() }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -186,7 +108,6 @@ fun SettingsScreen(
     var editingSlot by remember { mutableStateOf<SlotEntity?>(null) }
     var addingSlot by remember { mutableStateOf(false) }
     var slotToDelete by remember { mutableStateOf<SlotEntity?>(null) }
-    var testAlarmNotice by remember { mutableStateOf(false) }
 
     if (!uiState.isLoaded) {
         ScreenContentSkeleton(cardHeights = listOf(42, 160, 148, 180))
@@ -209,6 +130,11 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+        }
+
+        // --- Google Account & Cloud Sync (Free Plan) ---
+        item(key = "settings_account_card") {
+            AccountSyncCard()
         }
 
         // --- Sleep & Wake Schedule ---
@@ -362,114 +288,6 @@ fun SettingsScreen(
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(strings.addSlot)
-                }
-            }
-        }
-
-        // --- Permissions & Alarm Reliability ---
-        item(key = "settings_permissions_card") {
-            SettingsCard(title = strings.permissionsSection, icon = Icons.Filled.Alarm) {
-                PermissionStatusRow(
-                    icon = Icons.Filled.Notifications,
-                    title = strings.permNotificationsTitle,
-                    description = strings.permNotificationsDesc,
-                    granted = perms.notificationsGranted,
-                    actionLabel = strings.grantButton,
-                    onAction = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            openAppDetailsSettings(context)
-                        }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                PermissionStatusRow(
-                    icon = Icons.Filled.Alarm,
-                    title = strings.permExactAlarmTitle,
-                    description = strings.permExactAlarmDesc,
-                    granted = perms.exactAlarmGranted,
-                    actionLabel = strings.openSettingsButton,
-                    onAction = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            runCatching { context.startActivity(intent) }
-                                .onFailure { openAppDetailsSettings(context) }
-                        }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                PermissionStatusRow(
-                    icon = Icons.Filled.PhoneLocked,
-                    title = strings.permFullScreenTitle,
-                    description = strings.permFullScreenDesc,
-                    granted = perms.fullScreenGranted,
-                    actionLabel = strings.openSettingsButton,
-                    onAction = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            runCatching { context.startActivity(intent) }
-                                .onFailure { openAppDetailsSettings(context) }
-                        } else {
-                            openAppDetailsSettings(context)
-                        }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                PermissionStatusRow(
-                    icon = Icons.Filled.Mic,
-                    title = strings.permMicTitle,
-                    description = strings.permMicDesc,
-                    granted = perms.micGranted,
-                    actionLabel = strings.grantButton,
-                    onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                PermissionStatusRow(
-                    icon = Icons.Filled.BatteryChargingFull,
-                    title = strings.permBatteryTitle,
-                    description = strings.permBatteryDesc,
-                    granted = perms.batteryUnrestricted,
-                    actionLabel = strings.openSettingsButton,
-                    onAction = {
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        runCatching { context.startActivity(intent) }
-                            .onFailure { openAppDetailsSettings(context) }
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        onTestAlarm()
-                        testAlarmNotice = true
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_test_alarm_btn")
-                ) {
-                    Icon(Icons.Filled.Alarm, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.testAlarmButton, fontWeight = FontWeight.Bold)
-                }
-
-                if (testAlarmNotice) {
-                    Text(
-                        text = strings.testAlarmScheduled,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
             }
         }
@@ -776,59 +594,6 @@ private fun SleepWakeTimeChip(
 }
 
 @Composable
-private fun PermissionStatusRow(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    granted: Boolean,
-    actionLabel: String,
-    onAction: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (granted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                    contentDescription = if (granted) strings.statusGranted else strings.statusActionNeeded,
-                    tint = if (granted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (!granted) {
-            FilledTonalButton(
-                onClick = onAction,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(actionLabel, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
 private fun SlotEditorDialog(
     initialName: String,
     initialMinutes: Int,
@@ -881,11 +646,4 @@ private fun SlotEditorDialog(
             TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
-}
-
-private fun openAppDetailsSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
-    }
-    runCatching { context.startActivity(intent) }
 }

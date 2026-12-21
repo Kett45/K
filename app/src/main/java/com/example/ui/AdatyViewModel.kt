@@ -1067,8 +1067,4 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             WidgetUpdater.refreshAll(getApplication())
         }
     }
-
-    fun scheduleTestAlarm(habitName: String) {
-        AlarmScheduler.scheduleTestAlarm(getApplication(), habitName, delaySeconds = 5)
-    }
 }
