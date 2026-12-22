@@ -84,8 +84,35 @@ class AlarmRingingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DISMISS -> {
+                val kind = ClockAlertKind.fromName(
+                    intent.getStringExtra(AlarmScheduler.EXTRA_ALERT_KIND) ?: currentAlertKind.name
+                )
+                val tId = intent.getLongExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+                stopPlaybackOnly()
                 sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
-                stopAlarmAndSelf()
+                if (kind == ClockAlertKind.TIMER && tId > 0L) {
+                    serviceScope.launch {
+                        runCatching {
+                            val db = AdatyDatabase.getInstance(applicationContext)
+                            val timer = db.timerDao().getById(tId)
+                            if (timer != null) {
+                                db.timerDao().update(
+                                    timer.copy(
+                                        isRunning = false,
+                                        remainingMs = timer.totalDurationMs,
+                                        endAtEpochMs = null
+                                    )
+                                )
+                            }
+                            com.example.alarm.TimerNotificationHelper.cancel(applicationContext, tId)
+                        }
+                        withContext(Dispatchers.Main) {
+                            stopAlarmAndSelf()
+                        }
+                    }
+                } else {
+                    stopAlarmAndSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_DONE -> {
@@ -304,7 +331,11 @@ class AlarmRingingService : Service() {
         val dismissPi = PendingIntent.getService(
             this,
             104,
-            Intent(this, AlarmRingingService::class.java).apply { action = ACTION_DISMISS },
+            Intent(this, AlarmRingingService::class.java).apply {
+                action = ACTION_DISMISS
+                putExtra(AlarmScheduler.EXTRA_ALERT_KIND, currentAlertKind.name)
+                putExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 

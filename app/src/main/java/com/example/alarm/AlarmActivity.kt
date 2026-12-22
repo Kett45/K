@@ -143,9 +143,12 @@ class AlarmActivity : ComponentActivity() {
     }
 
     private fun dismissAlarmAndClose() {
+        val payload = payloadState
         runCatching {
             startService(Intent(this, AlarmRingingService::class.java).apply {
                 action = AlarmRingingService.ACTION_DISMISS
+                putExtra(AlarmScheduler.EXTRA_ALERT_KIND, payload.alertKind.name)
+                putExtra(AlarmScheduler.EXTRA_TIMER_ID, payload.timerId)
             })
         }
         finish()

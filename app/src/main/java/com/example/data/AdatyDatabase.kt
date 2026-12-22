@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimerPresetEntity::class,
         WorldCityEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -197,6 +197,12 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `day_entries` ADD COLUMN `missed` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -212,7 +218,8 @@ abstract class AdatyDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .build()
                     .also { INSTANCE = it }

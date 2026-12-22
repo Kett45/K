@@ -27,11 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,15 +41,19 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -366,12 +372,14 @@ fun SamsungActiveTimerRingCard(
     onResume: () -> Unit,
     onAddOneMin: () -> Unit,
     onReset: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onRename: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val isArabic = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isRunning = timer.isRunning
+    var showRenameDialog by remember { mutableStateOf(false) }
 
     var nowMillis by remember(timer.id, timer.isRunning, timer.endAtEpochMs) {
         mutableLongStateOf(System.currentTimeMillis())
@@ -435,8 +443,38 @@ fun SamsungActiveTimerRingCard(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Tappable timer name / rename pill (always available while running or paused)
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                onClick = { showRenameDialog = true },
+                modifier = Modifier.testTag("timer_rename_btn_${timer.id}")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = timer.label.ifBlank { strings.clockTimerLabelHint.substringBefore("(").trim() },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = strings.edit,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
             // Circular Progress Ring with centered readout
             Box(
                 modifier = Modifier.size(236.dp),
@@ -639,6 +677,7 @@ fun SamsungActiveTimerRingCard(
                         )
                     }
                 } else if (!isFinished) {
+                    val isRefilledReady = remainingMs >= timer.totalDurationMs
                     Button(
                         onClick = onResume,
                         shape = CircleShape,
@@ -649,12 +688,12 @@ fun SamsungActiveTimerRingCard(
                     ) {
                         Icon(
                             Icons.Filled.PlayArrow,
-                            contentDescription = strings.clockTimerResume,
+                            contentDescription = if (isRefilledReady) strings.clockTimerStart else strings.clockTimerResume,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            strings.clockTimerResume,
+                            if (isRefilledReady) strings.clockTimerStart else strings.clockTimerResume,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -691,5 +730,46 @@ fun SamsungActiveTimerRingCard(
                 }
             }
         }
+    }
+
+    if (showRenameDialog) {
+        var draftLabel by remember(timer.id, timer.label) { mutableStateOf(timer.label) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = {
+                Text(
+                    text = strings.clockTimerLabelHint.substringBefore("(").trim(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = draftLabel,
+                    onValueChange = { draftLabel = it },
+                    singleLine = true,
+                    placeholder = { Text(strings.clockTimerLabelHint) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("timer_rename_input_${timer.id}")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRename(draftLabel)
+                        showRenameDialog = false
+                    },
+                    modifier = Modifier.testTag("timer_rename_save_${timer.id}")
+                ) {
+                    Text(strings.save)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
     }
 }

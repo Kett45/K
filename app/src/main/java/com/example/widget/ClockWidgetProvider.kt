@@ -192,13 +192,34 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.tv_clock_date, dateStr)
                 views.setTextColor(R.id.tv_clock_date, dateColor)
 
-                // Dynamically scale clock digits to eliminate empty vertical/horizontal gaps on resize
+                // Dynamically adapt clock layout & font sizes across 2x1 compact, medium, and large sizes
                 val opts = appWidgetManager.getAppWidgetOptions(widgetId)
-                val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140).coerceAtLeast(90)
-                val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90).coerceAtLeast(60)
-                val timeSp = min(minW * 0.30f, minH * 0.44f).coerceIn(30f, 76f)
-                val amPmSp = (timeSp * 0.25f).coerceIn(10f, 16f)
-                val dateSp = min(minW * 0.085f, 13.5f).coerceIn(10f, 13.5f)
+                val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140).coerceAtLeast(80)
+                val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90).coerceAtLeast(40)
+                val isCompactHeight = minH < 88
+                val isVeryCompact = minH < 64
+                val isNarrow = minW < 155
+                val density = context.resources.displayMetrics.density
+                val padH = ((if (isCompactHeight) 6 else if (minH < 130) 8 else 10) * density).toInt()
+                val padV = ((if (isCompactHeight) 3 else if (minH < 130) 5 else 8) * density).toInt()
+                views.setViewPadding(R.id.widget_clock_root, padH, padV, padH, padV)
+
+                views.setViewVisibility(
+                    R.id.clock_header_row,
+                    if (isCompactHeight) View.GONE else View.VISIBLE
+                )
+                views.setViewVisibility(
+                    R.id.tv_clock_date,
+                    if (isVeryCompact || (isCompactHeight && isNarrow)) View.GONE else View.VISIBLE
+                )
+
+                val timeSp = if (isCompactHeight) {
+                    min(minW * 0.25f, minH * 0.56f).coerceIn(22f, 38f)
+                } else {
+                    min(minW * 0.29f, minH * 0.42f).coerceIn(26f, 72f)
+                }
+                val amPmSp = (timeSp * 0.26f).coerceIn(9f, 15f)
+                val dateSp = min(minW * 0.08f, 13f).coerceIn(9.5f, 13f)
                 views.setTextViewTextSize(R.id.tv_clock_time, TypedValue.COMPLEX_UNIT_SP, timeSp)
                 views.setTextViewTextSize(R.id.tv_clock_ampm, TypedValue.COMPLEX_UNIT_SP, amPmSp)
                 views.setTextViewTextSize(R.id.tv_clock_date, TypedValue.COMPLEX_UNIT_SP, dateSp)

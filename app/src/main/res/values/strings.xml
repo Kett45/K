@@ -10,4 +10,5 @@
     <string name="widget_week_goals_desc">قائمة مدمجة بأهداف الأسبوع برقم الأسبوع</string>
     <string name="widget_clock_name">عاداتي — الساعة والمنبه</string>
     <string name="widget_clock_desc">ساعة بأشكال متعددة مع المنبه القادم وفتح سريع للمنبهات</string>
+    <string name="habit_missed_desc">تعيين العادة كغير منفذة</string>
 </resources>

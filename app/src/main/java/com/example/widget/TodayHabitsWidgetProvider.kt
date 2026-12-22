@@ -55,9 +55,41 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
             val habitId = intent.getLongExtra(EXTRA_HABIT_ID, -1L)
             val habitType = intent.getStringExtra(EXTRA_HABIT_TYPE) ?: HabitType.CHECK.name
             val dateIso = intent.getStringExtra(EXTRA_DATE_ISO) ?: DateKey.today().toIsoString()
+            val rowAction = intent.getStringExtra(EXTRA_ROW_ACTION) ?: ROW_ACTION_DONE
             if (habitId <= 0L) return
 
-            if (habitType == HabitType.NUMBER.name) {
+            if (rowAction == ROW_ACTION_DISMISS) {
+                val pendingResult = goAsync()
+                val appContext = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val app = appContext as? AdatyApplication
+                        val db = app?.database ?: AdatyDatabase.getInstance(appContext)
+                        val settingsStore = app?.settingsStore ?: SettingsStore(appContext)
+                        val repo = app?.repository ?: AdatyRepository(appContext, db, settingsStore)
+
+                        justCheckedDates.remove(habitId)
+                        repo.markHabitMissed(dateIso, habitId, missed = true, refreshWidgets = false)
+
+                        val mgr = AppWidgetManager.getInstance(appContext)
+                        val widgetIds = mgr.getAppWidgetIds(
+                            android.content.ComponentName(appContext, TodayHabitsWidgetProvider::class.java)
+                        )
+                        if (widgetIds.isNotEmpty()) {
+                            updateWidgetsSync(appContext, mgr, widgetIds)
+                            mgr.notifyAppWidgetViewDataChanged(widgetIds, R.id.list_today_habits)
+                        }
+                        val monthIds = mgr.getAppWidgetIds(
+                            android.content.ComponentName(appContext, MonthCalendarWidgetProvider::class.java)
+                        )
+                        if (monthIds.isNotEmpty()) {
+                            MonthCalendarWidgetProvider.updateWidgets(appContext, mgr, monthIds)
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            } else if (habitType == HabitType.NUMBER.name) {
                 val pickerIntent = Intent(context, WidgetNumberPickerActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                     putExtra(EXTRA_HABIT_ID, habitId)
@@ -119,6 +151,9 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
         const val EXTRA_HABIT_ID = "extra_widget_habit_id"
         const val EXTRA_HABIT_TYPE = "extra_widget_habit_type"
         const val EXTRA_DATE_ISO = "extra_widget_date_iso"
+        const val EXTRA_ROW_ACTION = "extra_widget_row_action"
+        const val ROW_ACTION_DONE = "DONE"
+        const val ROW_ACTION_DISMISS = "DISMISS"
 
         private val justCheckedDates = ConcurrentHashMap<Long, String>()
 
@@ -157,11 +192,18 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
             val habits = db.habitDao().observeAll().first()
             val entriesForToday = db.dayEntryDao().observeForDate(todayIso).first()
                 .associateBy { it.habitId }
+            val applicableToday = habits.filter { it.appliesToDate(todayIso) }
+            val allHandled = applicableToday.isNotEmpty() && applicableToday.all { h ->
+                val e = entriesForToday[h.id]
+                AdatyRepository.isEntryCompleted(h, e) || e?.missed == true
+            }
             val summary = AdatyRepository.computeDaySummary(todayIso, habits, entriesForToday)
-            val emptyMessage = if (summary.totalHabits > 0 && summary.completedHabits >= summary.totalHabits) {
-                "✓ ${summary.completedHabits}/${summary.totalHabits} • ${strings.mascotMsgPerfectDay}"
-            } else {
-                strings.widgetNoHabitsToday
+            val emptyMessage = when {
+                summary.totalHabits > 0 && summary.completedHabits >= summary.totalHabits ->
+                    "✓ ${summary.completedHabits}/${summary.totalHabits} • ${strings.widgetDayFinishedMsg}"
+                allHandled ->
+                    "${summary.completedHabits}/${summary.totalHabits} • ${strings.widgetDayWrapUpMsg}"
+                else -> strings.widgetNoHabitsToday
             }
 
             for (widgetId in appWidgetIds) {
@@ -175,8 +217,9 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                     "${summary.completedHabits}/${summary.totalHabits}"
                 )
                 views.setTextViewText(R.id.txt_habits_empty, emptyMessage)
+                views.setTextViewText(R.id.btn_habits_open_app, strings.widgetOpenApp)
 
-                // Tap header -> open Day screen
+                // Tap header or empty-state button -> open Day screen
                 val openDayPi = PendingIntent.getActivity(
                     context,
                     widgetId * 50 + 1,
@@ -188,6 +231,8 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.txt_habits_title, openDayPi)
+                views.setOnClickPendingIntent(R.id.layout_habits_empty, openDayPi)
+                views.setOnClickPendingIntent(R.id.btn_habits_open_app, openDayPi)
 
                 // Tap + -> open Add Habit
                 val addPi = PendingIntent.getActivity(
@@ -209,7 +254,7 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                     data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
                 }
                 views.setRemoteAdapter(R.id.list_today_habits, serviceIntent)
-                views.setEmptyView(R.id.list_today_habits, R.id.txt_habits_empty)
+                views.setEmptyView(R.id.list_today_habits, R.id.layout_habits_empty)
 
                 // PendingIntent template for clicking any habit row
                 val clickTemplateIntent = Intent(context, TodayHabitsWidgetProvider::class.java).apply {
@@ -286,8 +331,9 @@ private class TodayHabitsRemoteViewsFactory(
                 for (h in slotHabits) {
                     val entry = todayEntries[h.id]
                     val completed = AdatyRepository.isEntryCompleted(h, entry)
+                    val isMissed = entry?.missed == true
                     val showBriefCheck = TodayHabitsWidgetProvider.isJustChecked(h.id, todayIso)
-                    if (completed && !showBriefCheck) {
+                    if ((completed || isMissed) && !showBriefCheck) {
                         continue
                     }
                     val numDisp = if (h.habitTypeEnum() == HabitType.NUMBER) {
@@ -383,12 +429,27 @@ private class TodayHabitsRemoteViewsFactory(
                         setViewVisibility(R.id.txt_habit_value, View.GONE)
                     }
 
-                    val fillIn = Intent().apply {
+                    setViewVisibility(
+                        R.id.btn_habit_dismiss,
+                        if (row.completed) View.GONE else View.VISIBLE
+                    )
+
+                    val fillInDone = Intent().apply {
                         putExtra(TodayHabitsWidgetProvider.EXTRA_HABIT_ID, row.habit.id)
                         putExtra(TodayHabitsWidgetProvider.EXTRA_HABIT_TYPE, row.habit.type)
                         putExtra(TodayHabitsWidgetProvider.EXTRA_DATE_ISO, row.dateIso)
+                        putExtra(TodayHabitsWidgetProvider.EXTRA_ROW_ACTION, TodayHabitsWidgetProvider.ROW_ACTION_DONE)
                     }
-                    setOnClickFillInIntent(R.id.widget_habit_row_root, fillIn)
+                    setOnClickFillInIntent(R.id.widget_habit_row_root, fillInDone)
+                    setOnClickFillInIntent(R.id.layout_habit_main, fillInDone)
+
+                    val fillInDismiss = Intent().apply {
+                        putExtra(TodayHabitsWidgetProvider.EXTRA_HABIT_ID, row.habit.id)
+                        putExtra(TodayHabitsWidgetProvider.EXTRA_HABIT_TYPE, row.habit.type)
+                        putExtra(TodayHabitsWidgetProvider.EXTRA_DATE_ISO, row.dateIso)
+                        putExtra(TodayHabitsWidgetProvider.EXTRA_ROW_ACTION, TodayHabitsWidgetProvider.ROW_ACTION_DISMISS)
+                    }
+                    setOnClickFillInIntent(R.id.btn_habit_dismiss, fillInDismiss)
                 }
             }
         }

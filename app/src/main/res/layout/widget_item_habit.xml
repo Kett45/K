@@ -3,72 +3,102 @@
     android:id="@+id/widget_habit_row_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="40dp"
+    android:minHeight="44dp"
     android:background="@drawable/widget_habit_unchecked"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="7dp">
+    android:paddingStart="10dp"
+    android:paddingTop="5dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="5dp">
 
-    <TextView
-        android:id="@+id/txt_habit_check_mark"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:gravity="center"
-        android:text="○"
-        android:textColor="@color/widget_text_secondary"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/txt_habit_name"
+    <!-- Main clickable area (tap anywhere here to complete the habit) -->
+    <LinearLayout
+        android:id="@+id/layout_habit_main"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="8dp"
         android:layout_weight="1"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="قراءة"
-        android:textColor="@color/widget_text_primary"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-    <!-- Static streak flame badge (visible when streak >= 3) -->
-    <LinearLayout
-        android:id="@+id/layout_streak_badge"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp"
+        android:minHeight="34dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/img_habit_flame"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:contentDescription="Streak"
-            android:src="@drawable/ic_flame_widget" />
+        android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/txt_habit_streak"
+            android:id="@+id/txt_habit_check_mark"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:gravity="center"
+            android:text="○"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txt_habit_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="قراءة"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- Static streak flame badge -->
+        <LinearLayout
+            android:id="@+id/layout_streak_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="2dp"
-            android:text="3"
+            android:layout_marginEnd="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/img_habit_flame"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:contentDescription="Streak"
+                android:src="@drawable/ic_flame_widget" />
+
+            <TextView
+                android:id="@+id/txt_habit_streak"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:text="3"
+                android:textColor="@color/widget_accent"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/txt_habit_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:text=""
             android:textColor="@color/widget_accent"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
+    <!-- Separate dismiss (X) button to mark habit missed & hide from widget -->
     <TextView
-        android:id="@+id/txt_habit_value"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text=""
-        android:textColor="@color/widget_accent"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:id="@+id/btn_habit_dismiss"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_habit_dismiss_btn"
+        android:contentDescription="@string/habit_missed_desc"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:text="✕"
+        android:textColor="@color/widget_bad_text"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
 </LinearLayout>

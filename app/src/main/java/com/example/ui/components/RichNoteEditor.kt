@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,7 +9,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,7 +43,7 @@ import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Title
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,18 +52,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -71,10 +78,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +99,24 @@ private val NoteCardShape = RoundedCornerShape(20.dp)
 private val NoteBlockFocusShape = RoundedCornerShape(10.dp)
 private val NoteToolShape = RoundedCornerShape(10.dp)
 private val NoteCheckShape = RoundedCornerShape(6.dp)
+
+private const val RECENT_ECHO_TTL_MS = 2_500L
+private const val RECENT_ECHO_MAX_SIZE = 24
+
+private fun detectLineLayoutDirection(text: String, fallbackRtl: Boolean): LayoutDirection {
+    for (i in text.indices) {
+        when (Character.getDirectionality(text[i])) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> return LayoutDirection.Rtl
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE -> return LayoutDirection.Ltr
+        }
+    }
+    return if (fallbackRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+}
 
 /**
  * Full Word/Notion-like rich note editor card supporting:
@@ -111,16 +140,26 @@ fun RichNoteCard(
 
     var blocks by remember { mutableStateOf(RichNoteCodec.parse(rawNote)) }
     var lastEmitted by remember { mutableStateOf(rawNote) }
+    val recentEmitted = remember { ArrayDeque<Pair<String, Long>>() }
     var selectedBlockIndex by remember { mutableIntStateOf(0) }
     var showFullScreen by remember { mutableStateOf(false) }
 
-    // Sync only when external note changes (e.g., date switched or DB loaded)
+    // Sync only when external note changes (e.g., date switched or DB loaded), ignoring stale local echoes
     LaunchedEffect(rawNote) {
-        if (rawNote != lastEmitted) {
-            blocks = RichNoteCodec.parse(rawNote)
-            lastEmitted = rawNote
-            selectedBlockIndex = selectedBlockIndex.coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
+        if (rawNote == lastEmitted) return@LaunchedEffect
+        val now = SystemClock.elapsedRealtime()
+        while (recentEmitted.isNotEmpty() && now - recentEmitted.first().second > RECENT_ECHO_TTL_MS) {
+            recentEmitted.removeFirst()
         }
+        val matchedEchoIndex = recentEmitted.indexOfFirst { it.first == rawNote }
+        if (matchedEchoIndex >= 0) {
+            repeat(matchedEchoIndex + 1) { recentEmitted.removeFirst() }
+            return@LaunchedEffect
+        }
+        recentEmitted.clear()
+        blocks = RichNoteCodec.parse(rawNote)
+        lastEmitted = rawNote
+        selectedBlockIndex = selectedBlockIndex.coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
     }
 
     fun commit(updated: List<NoteBlock>) {
@@ -128,6 +167,11 @@ fun RichNoteCard(
         blocks = safe
         val serialized = RichNoteCodec.serialize(safe)
         lastEmitted = serialized
+        val now = SystemClock.elapsedRealtime()
+        while (recentEmitted.size >= RECENT_ECHO_MAX_SIZE) {
+            recentEmitted.removeFirst()
+        }
+        recentEmitted.addLast(serialized to now)
         onNoteChange(serialized)
     }
 
@@ -302,27 +346,74 @@ private fun RichNoteEditorBody(
     val adatyColors = LocalAdatyColors.current
     val safeSelectedIdx = selectedIndex.coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
     val activeBlock = blocks.getOrNull(safeSelectedIdx) ?: NoteBlock()
+    val latestBlocks by rememberUpdatedState(blocks)
+    val focusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    var pendingFocusBlockId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingFocusBlockId, blocks) {
+        val targetId = pendingFocusBlockId ?: return@LaunchedEffect
+        if (blocks.none { it.id == targetId }) return@LaunchedEffect
+        withFrameNanos { }
+        val requester = focusRequesters[targetId]
+        if (requester != null) {
+            runCatching { requester.requestFocus() }
+            pendingFocusBlockId = null
+        }
+    }
 
     fun updateBlock(idx: Int, transform: (NoteBlock) -> NoteBlock) {
-        if (idx !in blocks.indices) return
-        val mutable = blocks.toMutableList()
+        val current = latestBlocks
+        if (idx !in current.indices) return
+        val mutable = current.toMutableList()
         mutable[idx] = transform(mutable[idx])
         onCommit(mutable)
     }
 
-    fun insertBlockAfter(idx: Int, newBlock: NoteBlock) {
-        val mutable = blocks.toMutableList()
+    fun insertBlockAfter(idx: Int, newBlock: NoteBlock, focusNew: Boolean = true) {
+        val mutable = latestBlocks.toMutableList()
         val insertPos = (idx + 1).coerceIn(0, mutable.size)
         mutable.add(insertPos, newBlock)
+        if (focusNew) pendingFocusBlockId = newBlock.id
         onCommit(mutable)
         onSelectIndex(insertPos)
     }
 
+    fun splitOrInsertBlocks(
+        idx: Int,
+        firstBlockText: String,
+        newBlockTexts: List<String>,
+        baseType: NoteBlockType,
+        baseIndent: Int
+    ) {
+        val mutable = latestBlocks.toMutableList()
+        if (idx !in mutable.indices) return
+        mutable[idx] = mutable[idx].copy(text = firstBlockText)
+        val nextType = when (baseType) {
+            NoteBlockType.H1, NoteBlockType.H2, NoteBlockType.H3 -> NoteBlockType.BODY
+            else -> baseType
+        }
+        val nextIndent = if (nextType == NoteBlockType.BODY) 0 else baseIndent
+        var insertAt = (idx + 1).coerceIn(0, mutable.size)
+        var lastInsertedId: String? = null
+        for (part in newBlockTexts) {
+            val nb = NoteBlock(type = nextType, text = part, indent = nextIndent)
+            mutable.add(insertAt, nb)
+            lastInsertedId = nb.id
+            insertAt++
+        }
+        if (lastInsertedId != null) {
+            pendingFocusBlockId = lastInsertedId
+        }
+        onCommit(mutable)
+        onSelectIndex((insertAt - 1).coerceIn(0, mutable.lastIndex))
+    }
+
     fun moveBlock(idx: Int, delta: Int) {
+        val current = latestBlocks
         val target = idx + delta
-        if (idx !in blocks.indices || target !in blocks.indices) return
+        if (idx !in current.indices || target !in current.indices) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        val mutable = blocks.toMutableList()
+        val mutable = current.toMutableList()
         val item = mutable.removeAt(idx)
         mutable.add(target, item)
         onCommit(mutable)
@@ -330,16 +421,21 @@ private fun RichNoteEditorBody(
     }
 
     fun deleteBlock(idx: Int) {
-        if (blocks.size <= 1) {
-            onCommit(listOf(NoteBlock()))
+        val current = latestBlocks
+        if (current.size <= 1) {
+            val fresh = NoteBlock()
+            pendingFocusBlockId = fresh.id
+            onCommit(listOf(fresh))
             onSelectIndex(0)
             return
         }
-        if (idx !in blocks.indices) return
-        val mutable = blocks.toMutableList()
+        if (idx !in current.indices) return
+        val mutable = current.toMutableList()
         mutable.removeAt(idx)
+        val nextIdx = (idx - 1).coerceAtLeast(0)
+        pendingFocusBlockId = mutable[nextIdx].id
         onCommit(mutable)
-        onSelectIndex((idx - 1).coerceAtLeast(0))
+        onSelectIndex(nextIdx)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -530,211 +626,276 @@ private fun RichNoteEditorBody(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 var numberedIndex = 0
+                var previousLineRtl = isArabic
                 blocks.forEachIndexed { idx, block ->
                     if (block.type == NoteBlockType.NUMBERED) numberedIndex++ else numberedIndex = 0
                     val currentNum = numberedIndex
-                    val isSelected = idx == safeSelectedIdx
-                    val effectiveSp = RichNoteCodec.fontSizeSp(block).sp
-
-                    val baseWeight = when {
-                        block.bold -> FontWeight.ExtraBold
-                        block.type == NoteBlockType.H1 -> FontWeight.ExtraBold
-                        block.type == NoteBlockType.H2 -> FontWeight.Bold
-                        block.type == NoteBlockType.H3 -> FontWeight.SemiBold
-                        else -> FontWeight.Normal
-                    }
-                    val textDecor = when {
-                        block.type == NoteBlockType.TASK && block.checked && block.underline ->
-                            TextDecoration.combine(listOf(TextDecoration.LineThrough, TextDecoration.Underline))
-                        block.type == NoteBlockType.TASK && block.checked -> TextDecoration.LineThrough
-                        block.underline -> TextDecoration.Underline
-                        else -> TextDecoration.None
-                    }
-                    val textColor = when {
-                        block.type == NoteBlockType.TASK && block.checked ->
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
-                        block.type == NoteBlockType.H1 -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.onSurface
+                    val inheritedRtl = previousLineRtl
+                    val blockDirHint = detectLineLayoutDirection(block.text, inheritedRtl)
+                    if (block.text.isNotBlank()) {
+                        previousLineRtl = blockDirHint == LayoutDirection.Rtl
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(NoteBlockFocusShape)
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
-                                else Color.Transparent
-                            )
-                            .clickable { onSelectIndex(idx) }
-                            .padding(
-                                start = (block.indent * 20).dp + 6.dp,
-                                end = 6.dp,
-                                top = if (block.type in listOf(NoteBlockType.H1, NoteBlockType.H2)) 6.dp else 2.dp,
-                                bottom = 2.dp
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Subtle nested connector bar for sub-tasks / indented lines
-                        if (block.indent > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .height(22.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                    key(block.id) {
+                        val isSelected = idx == safeSelectedIdx
+                        val effectiveSp = RichNoteCodec.fontSizeSp(block).sp
+                        val lineHeightSp = (effectiveSp.value * 1.6f)
+                            .coerceAtLeast(effectiveSp.value + 10f)
+                            .sp
+
+                        val requester = remember(block.id) { FocusRequester() }
+                        DisposableEffect(block.id) {
+                            focusRequesters[block.id] = requester
+                            onDispose { focusRequesters.remove(block.id) }
                         }
 
-                        // Prefix visual: Checkbox / Bullet / Number / Heading accent
-                        when (block.type) {
-                            NoteBlockType.TASK -> {
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            updateBlock(idx) { it.copy(checked = !it.checked) }
-                                        }
-                                        .testTag("note_task_check_$idx"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(21.dp)
-                                            .clip(NoteCheckShape)
-                                            .background(if (block.checked) adatyColors.emeraldAccent else Color.Transparent)
-                                            .border(
-                                                width = 1.6.dp,
-                                                color = if (block.checked) adatyColors.emeraldAccent
-                                                else MaterialTheme.colorScheme.outline,
-                                                shape = NoteCheckShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (block.checked) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(2.dp))
-                            }
-                            NoteBlockType.BULLET -> {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
+                        var tfv by remember(block.id) {
+                            val startAtZero = block.id == pendingFocusBlockId
+                            mutableStateOf(
+                                TextFieldValue(
+                                    text = block.text,
+                                    selection = TextRange(if (startAtZero) 0 else block.text.length)
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                            }
-                            NoteBlockType.NUMBERED -> {
-                                Text(
-                                    text = "$currentNum.",
-                                    fontFamily = DisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = effectiveSp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(end = 8.dp)
-                                )
-                            }
-                            NoteBlockType.H1 -> {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(22.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            else -> Unit
+                            )
                         }
 
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (block.text.isEmpty()) {
-                                val hint = when (block.type) {
-                                    NoteBlockType.H1 -> if (isArabic) "عنوان رئيسي..." else "Hauptüberschrift..."
-                                    NoteBlockType.H2 -> if (isArabic) "عنوان فرعي..." else "Unterüberschrift..."
-                                    NoteBlockType.H3 -> if (isArabic) "عنوان صغير..." else "Abschnitt..."
-                                    NoteBlockType.TASK -> if (isArabic) "مهمة جديدة..." else "Aufgabe..."
-                                    NoteBlockType.BULLET -> if (isArabic) "نقطة..." else "Punkt..."
-                                    NoteBlockType.NUMBERED -> if (isArabic) "خطوة..." else "Schritt..."
-                                    NoteBlockType.BODY -> if (isArabic) "اكتب أفكارك هنا..." else "Schreib deine Gedanken hier..."
-                                }
-                                Text(
-                                    text = hint,
-                                    fontSize = effectiveSp,
-                                    fontWeight = baseWeight,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        LaunchedEffect(block.text) {
+                            if (block.text != tfv.text) {
+                                val clampedCursor = tfv.selection.end.coerceIn(0, block.text.length)
+                                tfv = TextFieldValue(
+                                    text = block.text,
+                                    selection = TextRange(clampedCursor)
                                 )
                             }
+                        }
 
-                            BasicTextField(
-                                value = block.text,
-                                onValueChange = { newText ->
-                                    if (newText.contains('\n')) {
-                                        val parts = newText.split('\n')
-                                        val mutable = blocks.toMutableList()
-                                        mutable[idx] = mutable[idx].copy(text = parts[0])
-                                        val nextType = when (block.type) {
-                                            NoteBlockType.H1, NoteBlockType.H2, NoteBlockType.H3 -> NoteBlockType.BODY
-                                            else -> block.type
-                                        }
-                                        val nextIndent = if (nextType == NoteBlockType.BODY) 0 else block.indent
-                                        var insertAt = idx + 1
-                                        for (p in 1 until parts.size) {
-                                            mutable.add(
-                                                insertAt,
-                                                NoteBlock(type = nextType, text = parts[p], indent = nextIndent)
-                                            )
-                                            insertAt++
-                                        }
-                                        onCommit(mutable)
-                                        onSelectIndex(insertAt - 1)
-                                    } else {
-                                        updateBlock(idx) { it.copy(text = newText) }
-                                    }
-                                },
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = effectiveSp,
-                                    fontWeight = baseWeight,
-                                    fontStyle = if (block.italic) FontStyle.Italic else FontStyle.Normal,
-                                    textDecoration = textDecor,
-                                    color = textColor,
-                                    lineHeight = (effectiveSp.value + 6f).sp
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(
-                                    onNext = {
-                                        val nextType = when (block.type) {
-                                            NoteBlockType.H1, NoteBlockType.H2, NoteBlockType.H3 -> NoteBlockType.BODY
-                                            else -> block.type
-                                        }
-                                        val nextIndent = if (nextType == NoteBlockType.BODY) 0 else block.indent
-                                        insertBlockAfter(
-                                            idx,
-                                            NoteBlock(type = nextType, indent = nextIndent)
-                                        )
-                                    }
-                                ),
+                        val rowDir = detectLineLayoutDirection(tfv.text, inheritedRtl)
+
+                        val baseWeight = when {
+                            block.bold -> FontWeight.ExtraBold
+                            block.type == NoteBlockType.H1 -> FontWeight.ExtraBold
+                            block.type == NoteBlockType.H2 -> FontWeight.Bold
+                            block.type == NoteBlockType.H3 -> FontWeight.SemiBold
+                            else -> FontWeight.Normal
+                        }
+                        val textDecor = when {
+                            block.type == NoteBlockType.TASK && block.checked && block.underline ->
+                                TextDecoration.combine(listOf(TextDecoration.LineThrough, TextDecoration.Underline))
+                            block.type == NoteBlockType.TASK && block.checked -> TextDecoration.LineThrough
+                            block.underline -> TextDecoration.Underline
+                            else -> TextDecoration.None
+                        }
+                        val textColor = when {
+                            block.type == NoteBlockType.TASK && block.checked ->
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                            block.type == NoteBlockType.H1 -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+
+                        CompositionLocalProvider(LocalLayoutDirection provides rowDir) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .onFocusChanged { if (it.isFocused) onSelectIndex(idx) }
-                                    .testTag(if (idx == 0) "day_note_input" else "note_block_input_$idx")
-                            )
+                                    .clip(NoteBlockFocusShape)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        onSelectIndex(idx)
+                                        runCatching { requester.requestFocus() }
+                                    }
+                                    .padding(
+                                        start = (block.indent * 20).dp + 6.dp,
+                                        end = 6.dp,
+                                        top = if (block.type in listOf(NoteBlockType.H1, NoteBlockType.H2)) 10.dp else 6.dp,
+                                        bottom = 6.dp
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Subtle nested connector bar for sub-tasks / indented lines
+                                if (block.indent > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .height(24.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+
+                                // Prefix visual: Checkbox / Bullet / Number / Heading accent
+                                when (block.type) {
+                                    NoteBlockType.TASK -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    updateBlock(idx) { it.copy(checked = !it.checked) }
+                                                }
+                                                .testTag("note_task_check_$idx"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(21.dp)
+                                                    .clip(NoteCheckShape)
+                                                    .background(if (block.checked) adatyColors.emeraldAccent else Color.Transparent)
+                                                    .border(
+                                                        width = 1.6.dp,
+                                                        color = if (block.checked) adatyColors.emeraldAccent
+                                                        else MaterialTheme.colorScheme.outline,
+                                                        shape = NoteCheckShape
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (block.checked) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                    }
+                                    NoteBlockType.BULLET -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                    }
+                                    NoteBlockType.NUMBERED -> {
+                                        Text(
+                                            text = "$currentNum.",
+                                            fontFamily = DisplayFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = effectiveSp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(end = 8.dp)
+                                        )
+                                    }
+                                    NoteBlockType.H1 -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(24.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    else -> Unit
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 32.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (tfv.text.isEmpty()) {
+                                        val hint = when (block.type) {
+                                            NoteBlockType.H1 -> if (isArabic) "عنوان رئيسي..." else "Hauptüberschrift..."
+                                            NoteBlockType.H2 -> if (isArabic) "عنوان فرعي..." else "Unterüberschrift..."
+                                            NoteBlockType.H3 -> if (isArabic) "عنوان صغير..." else "Abschnitt..."
+                                            NoteBlockType.TASK -> if (isArabic) "مهمة جديدة..." else "Aufgabe..."
+                                            NoteBlockType.BULLET -> if (isArabic) "نقطة..." else "Punkt..."
+                                            NoteBlockType.NUMBERED -> if (isArabic) "خطوة..." else "Schritt..."
+                                            NoteBlockType.BODY -> if (isArabic) "اكتب أفكارك هنا..." else "Schreib deine Gedanken hier..."
+                                        }
+                                        Text(
+                                            text = hint,
+                                            fontSize = effectiveSp,
+                                            lineHeight = lineHeightSp,
+                                            fontWeight = baseWeight,
+                                            textAlign = TextAlign.Start,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    BasicTextField(
+                                        value = tfv,
+                                        onValueChange = { newValue ->
+                                            if (newValue.text.contains('\n')) {
+                                                val parts = newValue.text.split('\n')
+                                                val firstPart = parts.firstOrNull().orEmpty()
+                                                val restParts = if (parts.size > 1) parts.drop(1) else listOf("")
+                                                tfv = TextFieldValue(
+                                                    text = firstPart,
+                                                    selection = TextRange(firstPart.length)
+                                                )
+                                                splitOrInsertBlocks(
+                                                    idx = idx,
+                                                    firstBlockText = firstPart,
+                                                    newBlockTexts = restParts,
+                                                    baseType = block.type,
+                                                    baseIndent = block.indent
+                                                )
+                                            } else {
+                                                tfv = newValue
+                                                if (newValue.text != block.text) {
+                                                    updateBlock(idx) { it.copy(text = newValue.text) }
+                                                }
+                                            }
+                                        },
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = effectiveSp,
+                                            fontWeight = baseWeight,
+                                            fontStyle = if (block.italic) FontStyle.Italic else FontStyle.Normal,
+                                            textDecoration = textDecor,
+                                            color = textColor,
+                                            lineHeight = lineHeightSp,
+                                            textDirection = if (rowDir == LayoutDirection.Rtl) {
+                                                TextDirection.Rtl
+                                            } else {
+                                                TextDirection.Ltr
+                                            },
+                                            textAlign = TextAlign.Start
+                                        ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                        keyboardActions = KeyboardActions(
+                                            onNext = {
+                                                val selStart = tfv.selection.min.coerceIn(0, tfv.text.length)
+                                                val selEnd = tfv.selection.max.coerceIn(0, tfv.text.length)
+                                                val prefix = tfv.text.substring(0, selStart)
+                                                val suffix = tfv.text.substring(selEnd)
+                                                tfv = TextFieldValue(
+                                                    text = prefix,
+                                                    selection = TextRange(prefix.length)
+                                                )
+                                                splitOrInsertBlocks(
+                                                    idx = idx,
+                                                    firstBlockText = prefix,
+                                                    newBlockTexts = listOf(suffix),
+                                                    baseType = block.type,
+                                                    baseIndent = block.indent
+                                                )
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(requester)
+                                            .onFocusChanged { if (it.isFocused) onSelectIndex(idx) }
+                                            .testTag(if (idx == 0) "day_note_input" else "note_block_input_$idx")
+                                    )
+                                }
+                            }
                         }
                     }
                 }

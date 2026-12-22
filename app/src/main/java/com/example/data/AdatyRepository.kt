@@ -355,6 +355,31 @@ class AdatyRepository(
         WidgetUpdater.refreshHabitWidgets(context)
     }
 
+    suspend fun markHabitMissed(
+        dateIso: String,
+        habitId: Long,
+        missed: Boolean = true,
+        refreshWidgets: Boolean = true
+    ) {
+        if (missed) {
+            db.dayEntryDao().upsert(
+                DayEntryEntity(
+                    date = dateIso,
+                    habitId = habitId,
+                    done = false,
+                    numberValue = null,
+                    missed = true,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        } else {
+            db.dayEntryDao().delete(dateIso, habitId)
+        }
+        if (refreshWidgets) {
+            WidgetUpdater.refreshHabitWidgets(context)
+        }
+    }
+
     suspend fun markHabitDoneFromAlarm(habitId: Long) {
         val habit = db.habitDao().getById(habitId) ?: return
         val todayIso = DateKey.today().toIsoString()
@@ -691,7 +716,7 @@ class AdatyRepository(
         }
 
         fun isEntryCompleted(habit: HabitEntity, entry: DayEntryEntity?): Boolean {
-            if (entry == null) return false
+            if (entry == null || entry.missed) return false
             return when (habit.habitTypeEnum()) {
                 HabitType.CHECK -> entry.done
                 HabitType.NUMBER -> isNumberValueCompleted(habit, entry.numberValue)

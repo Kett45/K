@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Insights
@@ -916,15 +917,16 @@ fun DayScreen(
                             val reminder = uiState.remindersByHabitId[habit.id]
                             val streakInfo = if (vis.showStreaksAndFreezes) streakInfos[habit.id] else null
 
+                            val isMissed = !row.completed && (row.entry?.missed == true)
                             val rowBg = if (row.completed) {
                                 adatyColors.checkedCellBg.copy(alpha = 0.65f)
                             } else {
                                 MaterialTheme.colorScheme.surface
                             }
-                            val rowBorder = if (row.completed) {
-                                adatyColors.emeraldAccent.copy(alpha = 0.42f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
+                            val rowBorder = when {
+                                row.completed -> adatyColors.emeraldAccent.copy(alpha = 0.42f)
+                                isMissed -> MaterialTheme.colorScheme.error.copy(alpha = 0.38f)
+                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
                             }
 
                             Surface(
@@ -1324,8 +1326,10 @@ private fun DayHabitItemRow(
     onTap: () -> Unit,
     onLongPress: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
     val accent = Color(habit.colorHex)
+    val isMissed = !completed && (entry?.missed == true)
     val contentColor = if (completed) adatyColors.checkedCellFg else MaterialTheme.colorScheme.onSurface
 
     Row(
@@ -1377,6 +1381,25 @@ private fun DayHabitItemRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (isMissed) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = strings.habitMissedLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
             if (reminder != null && reminder.enabled) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -1448,13 +1471,19 @@ private fun DayHabitItemRow(
                     .size(28.dp)
                     .clip(Shape10)
                     .background(
-                        if (completed) adatyColors.emeraldAccent
-                        else MaterialTheme.colorScheme.surface
+                        when {
+                            completed -> adatyColors.emeraldAccent
+                            isMissed -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                            else -> MaterialTheme.colorScheme.surface
+                        }
                     )
                     .border(
                         width = if (completed) 1.dp else 1.5.dp,
-                        color = if (completed) Color.White.copy(alpha = 0.35f)
-                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                        color = when {
+                            completed -> Color.White.copy(alpha = 0.35f)
+                            isMissed -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
+                        },
                         shape = Shape10
                     ),
                 contentAlignment = Alignment.Center
@@ -1465,6 +1494,13 @@ private fun DayHabitItemRow(
                         contentDescription = null,
                         tint = Color(0xFF042617),
                         modifier = Modifier.size(16.dp)
+                    )
+                } else if (isMissed) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = strings.habitMissedLabel,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }

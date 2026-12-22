@@ -68,31 +68,42 @@ object RichNoteCodec {
         var content = trimmed
 
         when {
-            TASK_REGEX.matches(trimmed) -> {
-                val m = TASK_REGEX.matchEntire(trimmed)!!
-                type = NoteBlockType.TASK
-                checked = m.groupValues[1].equals("x", ignoreCase = true)
-                content = m.groupValues[2]
+            TASK_REGEX.matchEntire(trimmed) != null -> {
+                TASK_REGEX.matchEntire(trimmed)?.let { m ->
+                    type = NoteBlockType.TASK
+                    checked = m.groupValues[1].equals("x", ignoreCase = true)
+                    content = m.groupValues[2]
+                }
             }
-            H3_REGEX.matches(trimmed) -> {
-                type = NoteBlockType.H3
-                content = H3_REGEX.matchEntire(trimmed)!!.groupValues[1]
+            H3_REGEX.matchEntire(trimmed) != null -> {
+                H3_REGEX.matchEntire(trimmed)?.let { m ->
+                    type = NoteBlockType.H3
+                    content = m.groupValues[1]
+                }
             }
-            H2_REGEX.matches(trimmed) -> {
-                type = NoteBlockType.H2
-                content = H2_REGEX.matchEntire(trimmed)!!.groupValues[1]
+            H2_REGEX.matchEntire(trimmed) != null -> {
+                H2_REGEX.matchEntire(trimmed)?.let { m ->
+                    type = NoteBlockType.H2
+                    content = m.groupValues[1]
+                }
             }
-            H1_REGEX.matches(trimmed) -> {
-                type = NoteBlockType.H1
-                content = H1_REGEX.matchEntire(trimmed)!!.groupValues[1]
+            H1_REGEX.matchEntire(trimmed) != null -> {
+                H1_REGEX.matchEntire(trimmed)?.let { m ->
+                    type = NoteBlockType.H1
+                    content = m.groupValues[1]
+                }
             }
-            NUMBERED_REGEX.matches(trimmed) -> {
-                type = NoteBlockType.NUMBERED
-                content = NUMBERED_REGEX.matchEntire(trimmed)!!.groupValues[1]
+            NUMBERED_REGEX.matchEntire(trimmed) != null -> {
+                NUMBERED_REGEX.matchEntire(trimmed)?.let { m ->
+                    type = NoteBlockType.NUMBERED
+                    content = m.groupValues[1]
+                }
             }
-            BULLET_REGEX.matches(trimmed) -> {
-                type = NoteBlockType.BULLET
-                content = BULLET_REGEX.matchEntire(trimmed)!!.groupValues[1]
+            BULLET_REGEX.matchEntire(trimmed) != null -> {
+                BULLET_REGEX.matchEntire(trimmed)?.let { m ->
+                    type = NoteBlockType.BULLET
+                    content = m.groupValues[1]
+                }
             }
         }
 

@@ -254,6 +254,7 @@ data class DayEntryEntity(
     val habitId: Long,
     val done: Boolean = false,
     val numberValue: Double? = null,
+    val missed: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

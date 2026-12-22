@@ -168,6 +168,7 @@ fun ClockHubScreen(
                             onAddOneMin = { clockViewModel.addOneMinuteToTimer(it) },
                             onResetTimer = { clockViewModel.resetTimer(it) },
                             onDeleteTimer = { clockViewModel.deleteTimer(it) },
+                            onRenameTimer = { timer, newLabel -> clockViewModel.renameTimer(timer, newLabel) },
                             onSavePreset = { label, secs -> clockViewModel.addTimerPreset(label, secs) },
                             onUpdatePreset = { preset, newLabel, newSecs ->
                                 clockViewModel.updateTimerPreset(preset, newLabel, newSecs)

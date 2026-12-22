@@ -132,6 +132,10 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { clockRepo.resetTimer(timer) }
     }
 
+    fun renameTimer(timer: TimerEntity, newLabel: String) {
+        viewModelScope.launch { clockRepo.renameTimer(timer, newLabel) }
+    }
+
     fun deleteTimer(timer: TimerEntity) {
         viewModelScope.launch { clockRepo.deleteTimer(timer) }
     }

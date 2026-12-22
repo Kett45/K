@@ -295,6 +295,10 @@ interface AppStrings {
     // Part 2: Widgets
     val widgetNoHabitsToday: String
     val widgetNoGoals: String
+    val habitMissedLabel: String
+    val widgetDayFinishedMsg: String
+    val widgetDayWrapUpMsg: String
+    val widgetOpenApp: String
 
     // Part 3: Streaks, Freezes & Mascot
     val streakDaysUnit: String
@@ -700,6 +704,10 @@ object ArabicStrings : AppStrings {
     override val timelineDoneForToday = "وقت النوم"
     override val widgetNoHabitsToday = "لا توجد عادات اليوم — اضغط +"
     override val widgetNoGoals = "لا توجد أهداف بعد"
+    override val habitMissedLabel = "غير منفذة"
+    override val widgetDayFinishedMsg = "انتهت عادات اليوم — أحسنت!"
+    override val widgetDayWrapUpMsg = "انتهت قائمة اليوم"
+    override val widgetOpenApp = "فتح التطبيق"
     override val streakDaysUnit = "يوم"
     override val streakFreezesLeft = "تجميدات متاحة هذا الشهر"
     override val streakManualFreezeBtn = "احمِ شعلتي بالتجميد"
@@ -1079,6 +1087,10 @@ object GermanStrings : AppStrings {
     override val timelineDoneForToday = "Schlafenszeit"
     override val widgetNoHabitsToday = "Keine Gewohnheiten heute — tippe +"
     override val widgetNoGoals = "Noch keine Ziele"
+    override val habitMissedLabel = "Nicht erledigt"
+    override val widgetDayFinishedMsg = "Alle Aufgaben für heute erledigt!"
+    override val widgetDayWrapUpMsg = "Heutige Liste beendet"
+    override val widgetOpenApp = "App öffnen"
     override val streakDaysUnit = "Tage"
     override val streakFreezesLeft = "Eis-Schutz diesen Monat"
     override val streakManualFreezeBtn = "Serie einfrieren"

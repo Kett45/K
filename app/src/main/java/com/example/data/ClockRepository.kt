@@ -177,6 +177,17 @@ class ClockRepository(
         )
     }
 
+    suspend fun renameTimer(timer: TimerEntity, newLabel: String) {
+        val updated = timer.copy(label = newLabel.trim())
+        db.timerDao().update(updated)
+        if (updated.isRunning) {
+            AlarmScheduler.scheduleTimer(context, updated)
+            com.example.alarm.TimerNotificationHelper.showOrUpdate(context, updated)
+        } else if (updated.remainingMs > 0L && updated.remainingMs < updated.totalDurationMs) {
+            com.example.alarm.TimerNotificationHelper.showOrUpdate(context, updated)
+        }
+    }
+
     suspend fun deleteTimer(timer: TimerEntity) {
         AlarmScheduler.cancelTimer(context, timer.id)
         com.example.alarm.TimerNotificationHelper.cancel(context, timer.id)

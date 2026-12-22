@@ -113,6 +113,7 @@ fun ClockTimerTab(
     onAddOneMin: (TimerEntity) -> Unit,
     onResetTimer: (TimerEntity) -> Unit,
     onDeleteTimer: (TimerEntity) -> Unit,
+    onRenameTimer: (TimerEntity, String) -> Unit = { _, _ -> },
     onSavePreset: (String, Long) -> Unit,
     onUpdatePreset: (TimerPresetEntity, String, Long) -> Unit,
     onReplaceQuickPresets: (List<Int>) -> Unit,
@@ -295,7 +296,8 @@ fun ClockTimerTab(
                     onResume = { onResumeTimer(timer) },
                     onAddOneMin = { onAddOneMin(timer) },
                     onReset = { onResetTimer(timer) },
-                    onDelete = { onDeleteTimer(timer) }
+                    onDelete = { onDeleteTimer(timer) },
+                    onRename = { newName -> onRenameTimer(timer, newName) }
                 )
             }
         }
