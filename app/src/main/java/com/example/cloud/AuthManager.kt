@@ -8,7 +8,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
@@ -22,8 +21,9 @@ private const val AUTH_TAG = "AdatyAuth"
 
 /**
  * Initiates real Google Sign-In via Jetpack Credential Manager and authenticates
- * with Firebase Auth. Reads the OAuth web client ID from generated google-services
- * resources (`R.string.default_web_client_id`).
+ * with Firebase Auth. Reads the OAuth web client ID dynamically from generated
+ * google-services resources (`default_web_client_id`) so builds without
+ * `google-services.json` still compile cleanly.
  */
 fun onGoogleSignInClicked(
     context: Context,
@@ -35,7 +35,16 @@ fun onGoogleSignInClicked(
 ) {
     scope.launch {
         try {
-            val webClientId = context.getString(R.string.default_web_client_id)
+            val resId = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName
+            )
+            if (resId == 0) {
+                onAuthError("Google Sign-In is not configured in this build")
+                return@launch
+            }
+            val webClientId = context.getString(resId)
             val option = GetSignInWithGoogleOption.Builder(webClientId).build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(option)
