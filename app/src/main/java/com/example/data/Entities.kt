@@ -171,9 +171,19 @@ data class HabitEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val targetValue: Double? = null,
     val numberPresetsCsv: String = "5,10,15,20,30",
-    val scope: String = HabitScope.FROM_DATE.name, // DAY_ONLY | FROM_DATE | ALL_MONTH
+    val scope: String = HabitScope.FROM_DATE.name, // DAY_ONLY | FROM_DATE | ALL_MONTH (legacy fallback)
     val startDate: String, // YYYY-MM-DD
-    val endDate: String? = null // YYYY-MM-DD (used for DAY_ONLY or ALL_MONTH)
+    val endDate: String? = null, // YYYY-MM-DD (used for DAY_ONLY, ALL_MONTH, or ON_DATE)
+    val allDay: Boolean = true,
+    val startMinutes: Int? = null, // 0..1439 when !allDay
+    val endMinutes: Int? = null, // 0..1439 when !allDay
+    val repeatType: String? = null, // null = legacy scope | NONE | DAILY | WEEKLY | MONTHLY | YEARLY
+    val repeatInterval: Int = 1,
+    val repeatDaysMask: Int = 0, // bit (isoDay - 1): bit0=Mon .. bit6=Sun
+    val repeatMonthlyMode: String = "DAY_OF_MONTH", // DAY_OF_MONTH | NTH_WEEKDAY
+    val repeatEndType: String = "NEVER", // NEVER | ON_DATE | AFTER_COUNT
+    val repeatEndCount: Int? = null,
+    val excludedDatesCsv: String = "" // comma-separated YYYY-MM-DD excluded occurrences
 ) {
     @delegate:Transient
     private val cachedHabitType: HabitType by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -193,11 +203,6 @@ data class HabitEntity(
     }
 
     @delegate:Transient
-    private val cachedMonthPrefix: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        startDate.take(7)
-    }
-
-    @delegate:Transient
     private val cachedPresets: List<Double> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         numberPresetsCsv.split(",")
             .mapNotNull { it.trim().toDoubleOrNull() }
@@ -212,17 +217,22 @@ data class HabitEntity(
 
     fun parsedPresets(): List<Double> = cachedPresets
 
-    fun appliesToDate(dateIso: String): Boolean {
-        if (!active) return false
-        return when (cachedHabitScope) {
-            HabitScope.DAY_ONLY -> dateIso == startDate
-            HabitScope.FROM_DATE -> dateIso >= startDate && (endDate == null || dateIso <= endDate)
-            HabitScope.ALL_MONTH -> {
-                dateIso.startsWith(cachedMonthPrefix) &&
-                    (endDate == null || dateIso <= endDate)
-            }
-        }
+    @delegate:Transient
+    private val cachedExcludedDates: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (excludedDatesCsv.isBlank()) emptySet()
+        else excludedDatesCsv.split(",").mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet()
     }
+
+    fun hasTimedRange(): Boolean = !allDay && startMinutes != null && endMinutes != null && endMinutes > startMinutes
+
+    fun isDateExcluded(dateIso: String): Boolean = cachedExcludedDates.contains(dateIso)
+
+    fun withExcludedDate(dateIso: String): HabitEntity {
+        val next = (cachedExcludedDates + dateIso).sorted().joinToString(",")
+        return copy(excludedDatesCsv = next)
+    }
+
+    fun appliesToDate(dateIso: String): Boolean = RecurrenceEngine.appliesToDate(this, dateIso)
 }
 
 @Immutable

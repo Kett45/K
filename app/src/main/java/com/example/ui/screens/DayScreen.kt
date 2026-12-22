@@ -377,7 +377,11 @@ fun DayScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -385,7 +389,7 @@ fun DayScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 12.dp,
-                bottom = 20.dp
+                bottom = 88.dp
             )
         ) {
             // --- Single-Layer Flat Hero Summary Card ---

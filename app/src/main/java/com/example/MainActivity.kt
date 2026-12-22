@@ -119,9 +119,10 @@ import com.example.ui.components.QuickCameraDialog
 import com.example.ui.components.TelegramMicButton
 import com.example.ui.components.VoiceRecordingOverlayBar
 import com.example.ui.screens.AnalyticsArchiveScreen
+import com.example.ui.screens.CalendarHubScreen
+import com.example.ui.screens.CalendarViewMode
 import com.example.ui.screens.DayScreen
 import com.example.ui.screens.HabitsScreen
-import com.example.ui.screens.MonthScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.WeekScreen
@@ -235,10 +236,14 @@ private class AdatyModalState {
     var showHabitEditor by mutableStateOf(false)
     var editingHabit by mutableStateOf<HabitEntity?>(null)
     var preselectedSlotId by mutableStateOf<Long?>(null)
+    var preselectedHabitDate by mutableStateOf<DateKey?>(null)
+    var preselectedStartMinutes by mutableStateOf<Int?>(null)
     var showGuideManually by mutableStateOf(false)
     var onboardingDismissedThisSession by mutableStateOf(false)
     var openAddAlarmFromWidget by mutableStateOf(false)
     var showQuickCamera by mutableStateOf(false)
+    var calendarViewMode by mutableStateOf(CalendarViewMode.WEEK)
+    var calendarAnchorDate by mutableStateOf(DateKey.today())
 }
 
 @Composable
@@ -264,8 +269,8 @@ fun AdatyAppRoot(
     // Handle deep links from Home-Screen Widgets
     LaunchedEffect(pendingDeepLink?.id) {
         val link = pendingDeepLink ?: return@LaunchedEffect
-        link.monthIso?.let { viewModel.selectMonth(MonthKey.parse(it)) }
-        link.dateIso?.let { viewModel.selectDate(DateKey.parse(it)) }
+        link.monthIso?.let { raw -> MonthKey.parseOrNull(raw)?.let(viewModel::selectMonth) }
+        link.dateIso?.let { raw -> DateKey.parseOrNull(raw)?.let(viewModel::selectDate) }
         link.weekKey?.let { viewModel.selectWeek(it) }
 
         val route = when (link.target) {
@@ -283,6 +288,8 @@ fun AdatyAppRoot(
         if (link.openAddHabit) {
             modalState.editingHabit = null
             modalState.preselectedSlotId = viewModel.chromeConfigFlow.value.slots.firstOrNull()?.id
+            modalState.preselectedHabitDate = null
+            modalState.preselectedStartMinutes = null
             modalState.showHabitEditor = true
         }
         onDeepLinkConsumed()
@@ -529,16 +536,38 @@ private fun AdatyNavHostContent(
         { slotId ->
             modalState.editingHabit = null
             modalState.preselectedSlotId = slotId ?: viewModel.chromeConfigFlow.value.slots.firstOrNull()?.id
+            modalState.preselectedHabitDate = null
+            modalState.preselectedStartMinutes = null
             modalState.showHabitEditor = true
         }
     }
     val onOpenAddHabitDefault: () -> Unit = remember(onOpenAddHabitForSlot) {
         { onOpenAddHabitForSlot(null) }
     }
+    val onOpenAddHabitAtHour: (DateKey, Int) -> Unit = remember(viewModel, modalState) {
+        { date, startMinutes ->
+            modalState.editingHabit = null
+            modalState.preselectedSlotId = viewModel.chromeConfigFlow.value.slots.firstOrNull()?.id
+            modalState.preselectedHabitDate = date
+            modalState.preselectedStartMinutes = startMinutes
+            modalState.showHabitEditor = true
+        }
+    }
     val onEditHabit: (HabitEntity) -> Unit = remember(modalState) {
         { habit ->
             modalState.editingHabit = habit
             modalState.preselectedSlotId = habit.slotId
+            modalState.preselectedHabitDate = null
+            modalState.preselectedStartMinutes = null
+            modalState.showHabitEditor = true
+        }
+    }
+    val onEditHabitOnDate: (HabitEntity, DateKey) -> Unit = remember(modalState) {
+        { habit, date ->
+            modalState.editingHabit = habit
+            modalState.preselectedSlotId = habit.slotId
+            modalState.preselectedHabitDate = date
+            modalState.preselectedStartMinutes = null
             modalState.showHabitEditor = true
         }
     }
@@ -546,7 +575,9 @@ private fun AdatyNavHostContent(
     NavHost(
         navController = navController,
         startDestination = AdatyRoutes.DAY,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         enterTransition = { EnterTransition.None },
         exitTransition = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
@@ -554,7 +585,7 @@ private fun AdatyNavHostContent(
     ) {
         composable(AdatyRoutes.MONTH) {
             val uiState by viewModel.monthUiStateFlow.collectAsStateWithLifecycle()
-            MonthScreen(
+            CalendarHubScreen(
                 uiState = uiState,
                 onShiftMonth = remember(viewModel) { { viewModel.shiftMonth(it) } },
                 onSelectMonth = remember(viewModel) { { viewModel.selectMonth(it) } },
@@ -562,6 +593,8 @@ private fun AdatyNavHostContent(
                 onOpenDay = onOpenDay,
                 onOpenWeek = onOpenWeek,
                 onOpenAddHabit = onOpenAddHabitDefault,
+                onOpenAddHabitAtHour = onOpenAddHabitAtHour,
+                onEditHabit = onEditHabitOnDate,
                 onAddMonthGoal = remember(viewModel) {
                     { text ->
                         viewModel.addGoal(
@@ -604,7 +637,11 @@ private fun AdatyNavHostContent(
                             nothingMsg = strings.copyLastMonthNothing
                         )
                     }
-                }
+                },
+                externalViewMode = modalState.calendarViewMode,
+                onExternalViewModeChange = { modalState.calendarViewMode = it },
+                externalAnchorDate = modalState.calendarAnchorDate,
+                onExternalAnchorDateChange = { modalState.calendarAnchorDate = it }
             )
         }
 
@@ -747,6 +784,15 @@ private fun AdatyNavHostContent(
                 onEditHabit = onEditHabit,
                 onArchiveHabit = remember(viewModel) { { habit, archive -> viewModel.archiveHabit(habit, archive) } },
                 onDeleteHabit = remember(viewModel) { { viewModel.deleteHabit(it) } },
+                onDeleteHabitWithScope = remember(viewModel) {
+                    { habit, scope ->
+                        viewModel.deleteHabitWithScope(
+                            habit = habit,
+                            occurrenceDateIso = DateKey.today().toIsoString(),
+                            scope = scope
+                        )
+                    }
+                },
                 onMoveHabitInSlot = remember(viewModel) {
                     { list, from, to -> viewModel.moveHabitInSlot(list, from, to) }
                 }
@@ -832,6 +878,8 @@ private fun AdatyAddHabitFab(
         onClick = {
             modalState.editingHabit = null
             modalState.preselectedSlotId = firstSlotId
+            modalState.preselectedHabitDate = null
+            modalState.preselectedStartMinutes = null
             modalState.showHabitEditor = true
         },
         shape = RoundedCornerShape(16.dp),
@@ -1020,7 +1068,8 @@ private fun AdatyBottomBarContainer(
                 tabs.forEach { tab ->
                     val selected = currentRoute == tab.route ||
                         (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                        (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+                        (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY) ||
+                        (currentRoute == AdatyRoutes.ANALYTICS && tab.route == AdatyRoutes.SETTINGS)
 
                     val pillBg = if (selected) {
                         MaterialTheme.colorScheme.primaryContainer
@@ -1207,17 +1256,46 @@ private fun HabitEditorModalHost(
             chromeConfig.slots
         }
     }
+    val occIso = (modalState.preselectedHabitDate ?: editorSeed.selectedDate).toIsoString()
     HabitEditorSheet(
         existingHabit = habitForEdit,
         existingReminder = habitForEdit?.let { editorSeed.remindersByHabitId[it.id] },
         slots = slotsOrdered,
-        referenceDate = editorSeed.selectedDate,
+        referenceDate = modalState.preselectedHabitDate ?: editorSeed.selectedDate,
+        settings = chromeConfig.settings,
+        initialStartMinutes = modalState.preselectedStartMinutes,
+        initialAllDay = if (modalState.preselectedStartMinutes != null) false else null,
         onDismiss = {
             modalState.showHabitEditor = false
             modalState.editingHabit = null
+            modalState.preselectedHabitDate = null
+            modalState.preselectedStartMinutes = null
         },
         onSave = { habit, reminderDraft ->
             viewModel.saveHabit(habit, reminderDraft)
+        },
+        onSaveWithScope = habitForEdit?.let { original ->
+            { edited, reminderDraft, scope ->
+                viewModel.saveHabitWithScope(
+                    originalHabit = original,
+                    editedHabit = edited,
+                    reminderDraft = reminderDraft,
+                    occurrenceDateIso = occIso,
+                    scope = scope
+                )
+            }
+        },
+        onDelete = habitForEdit?.let { original ->
+            { viewModel.deleteHabit(original) }
+        },
+        onDeleteWithScope = habitForEdit?.let { original ->
+            { scope ->
+                viewModel.deleteHabitWithScope(
+                    habit = original,
+                    occurrenceDateIso = occIso,
+                    scope = scope
+                )
+            }
         }
     )
 }

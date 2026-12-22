@@ -18,4 +18,7 @@
     <color name="widget_bad_text">#FB7185</color>
     <color name="widget_checked_bg">#050608</color>
     <color name="widget_checked_fg">#FFFFFF</color>
+    <color name="widget_plus_bg">#151C28</color>
+    <color name="widget_plus_border">#475569</color>
+    <color name="widget_plus_fg">#F8FAFC</color>
 </resources>

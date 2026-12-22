@@ -1188,7 +1188,7 @@ private fun FlexibleGoalRow(
 
     val deadlineBadge: Pair<String, Boolean>? = remember(goal.targetDate, today, strings) {
         val td = goal.targetDate?.takeIf { it.length == 10 } ?: return@remember null
-        val target = DateKey.parse(td)
+        val target = DateKey.parseOrNull(td) ?: return@remember null
         val diff = today.daysUntil(target)
         val label = when {
             diff < 0 -> "${strings.goalOverdueLabel} (${-diff} ${strings.streakDaysUnit})"
@@ -1588,8 +1588,10 @@ fun GoalEditorSheet(
                     }
                 }
 
-                if (targetDate != null) {
-                    val parsed = DateKey.parse(targetDate!!)
+                val currentTarget = targetDate
+                val parsedTarget = currentTarget?.let { DateKey.parseOrNull(it) }
+                if (parsedTarget != null) {
+                    val parsed = parsedTarget
                     Text(
                         text = "${parsed.day} ${strings.monthName(parsed.month)} ${parsed.year}",
                         fontFamily = DisplayFontFamily,

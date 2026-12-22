@@ -203,6 +203,98 @@ class AdatyRepository(
         WidgetUpdater.refreshAll(context)
     }
 
+    suspend fun deleteHabitWithScope(
+        habit: HabitEntity,
+        occurrenceDateIso: String,
+        scope: RecurrenceScope
+    ) {
+        when (scope) {
+            RecurrenceScope.THIS_ONLY -> {
+                if (!RecurrenceEngine.isRecurring(habit)) {
+                    deleteHabit(habit)
+                } else {
+                    db.habitDao().update(habit.withExcludedDate(occurrenceDateIso))
+                    WidgetUpdater.refreshAll(context)
+                }
+            }
+            RecurrenceScope.THIS_AND_FOLLOWING -> {
+                if (occurrenceDateIso <= habit.startDate) {
+                    deleteHabit(habit)
+                } else {
+                    val prevDayIso = (DateKey.parseOrNull(occurrenceDateIso) ?: DateKey.today()).plusDays(-1).toIsoString()
+                    db.habitDao().update(
+                        habit.copy(
+                            endDate = prevDayIso,
+                            repeatEndType = RepeatEndType.ON_DATE.name,
+                            repeatEndCount = null
+                        )
+                    )
+                    WidgetUpdater.refreshAll(context)
+                }
+            }
+            RecurrenceScope.ALL -> deleteHabit(habit)
+        }
+    }
+
+    suspend fun saveHabitWithScope(
+        originalHabit: HabitEntity,
+        editedHabit: HabitEntity,
+        reminderDraft: ReminderDraft?,
+        occurrenceDateIso: String,
+        scope: RecurrenceScope
+    ): Long {
+        return when (scope) {
+            RecurrenceScope.THIS_ONLY -> {
+                // Exclude just this date on the original series and insert a standalone one-time habit
+                db.habitDao().update(originalHabit.withExcludedDate(occurrenceDateIso))
+                val singleCopy = editedHabit.copy(
+                    id = 0L,
+                    scope = HabitScope.DAY_ONLY.name,
+                    startDate = occurrenceDateIso,
+                    endDate = occurrenceDateIso,
+                    repeatType = HabitRepeatType.NONE.name,
+                    repeatInterval = 1,
+                    repeatDaysMask = 0,
+                    repeatEndType = RepeatEndType.NEVER.name,
+                    repeatEndCount = null,
+                    excludedDatesCsv = "",
+                    createdAt = System.currentTimeMillis()
+                )
+                saveHabitWithReminder(singleCopy, reminderDraft)
+            }
+            RecurrenceScope.THIS_AND_FOLLOWING -> {
+                if (occurrenceDateIso <= originalHabit.startDate) {
+                    saveHabitWithReminder(
+                        editedHabit.copy(excludedDatesCsv = originalHabit.excludedDatesCsv),
+                        reminderDraft
+                    )
+                } else {
+                    val prevDayIso = (DateKey.parseOrNull(occurrenceDateIso) ?: DateKey.today()).plusDays(-1).toIsoString()
+                    db.habitDao().update(
+                        originalHabit.copy(
+                            endDate = prevDayIso,
+                            repeatEndType = RepeatEndType.ON_DATE.name,
+                            repeatEndCount = null
+                        )
+                    )
+                    val newSeries = editedHabit.copy(
+                        id = 0L,
+                        startDate = occurrenceDateIso,
+                        excludedDatesCsv = "",
+                        createdAt = System.currentTimeMillis()
+                    )
+                    saveHabitWithReminder(newSeries, reminderDraft)
+                }
+            }
+            RecurrenceScope.ALL -> {
+                saveHabitWithReminder(
+                    editedHabit.copy(excludedDatesCsv = originalHabit.excludedDatesCsv),
+                    reminderDraft
+                )
+            }
+        }
+    }
+
     suspend fun reorderHabitsInSlot(orderedHabits: List<HabitEntity>) {
         db.habitDao().updateAll(orderedHabits.mapIndexed { idx, h -> h.copy(sortOrder = idx) })
         WidgetUpdater.refreshAll(context)
@@ -468,7 +560,7 @@ class AdatyRepository(
         val habits = db.habitDao().getAll()
         val entriesByDate = buildEntriesMap(db.dayEntryDao().getAll())
         val freezes = db.streakFreezeDao().getAll()
-        val dateKey = DateKey.parse(dateIso)
+        val dateKey = DateKey.parseOrNull(dateIso) ?: return false
         val budget = StreakEngine.computeFreezeBudget(
             monthKey = MonthKey(dateKey.year, dateKey.month),
             habits = habits,

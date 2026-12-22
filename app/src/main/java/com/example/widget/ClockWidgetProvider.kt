@@ -11,17 +11,16 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Bundle
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.example.AdatyApplication
 import com.example.R
-import com.example.alarm.AlarmScheduler
-import com.example.clock.ClockMath
 import com.example.data.AppLanguage
 import com.example.data.ClockFaceStyle
-import com.example.util.formatTimeMinutesForSystem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -42,6 +41,16 @@ class ClockWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         updateWidgets(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateWidgets(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -126,36 +135,6 @@ class ClockWidgetProvider : AppWidgetProvider() {
             val now = System.currentTimeMillis()
             val is24h = DateFormat.is24HourFormat(context)
 
-            // Compute earliest upcoming alarm across standalone clock alarms & habit alarms
-            val standaloneAlarms = repo.clock.clockAlarmsFlow.first()
-            val habitReminders = repo.remindersFlow.first()
-
-            val nextStandalone: List<Pair<String, Long>> = standaloneAlarms
-                .filter { it.enabled }
-                .mapNotNull { alarm ->
-                    val trigger = ClockMath.computeNextClockAlarmTriggerMillis(alarm, now)
-                        ?: return@mapNotNull null
-                    Pair(formatTimeMinutesForSystem(context, alarm.timeMinutes, isArabic), trigger)
-                }
-
-            val nextHabit: List<Pair<String, Long>> = habitReminders
-                .filter { it.enabled }
-                .mapNotNull { rem ->
-                    val trigger = AlarmScheduler.computeNextTriggerMillis(
-                        timeMinutes = rem.timeMinutes,
-                        daysMask = rem.daysOfWeekMask,
-                        nowMillis = now
-                    ) ?: return@mapNotNull null
-                    Pair(formatTimeMinutesForSystem(context, rem.timeMinutes, isArabic), trigger)
-                }
-
-            val earliest = (nextStandalone + nextHabit).minByOrNull { it.second }
-            val nextAlarmText = if (earliest != null) {
-                "⏰ ${earliest.first}"
-            } else {
-                if (isArabic) "لا يوجد منبه" else "Kein Wecker"
-            }
-
             val styleLabel = when (style) {
                 ClockFaceStyle.DIGITAL_MODERN -> if (isArabic) "رقمي" else "Digital"
                 ClockFaceStyle.ANALOG_CLASSIC -> if (isArabic) "عقارب" else "Analog"
@@ -212,7 +191,17 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.btn_clock_style, styleLabel)
                 views.setTextViewText(R.id.tv_clock_date, dateStr)
                 views.setTextColor(R.id.tv_clock_date, dateColor)
-                views.setTextViewText(R.id.tv_clock_next_alarm, nextAlarmText)
+
+                // Dynamically scale clock digits to eliminate empty vertical/horizontal gaps on resize
+                val opts = appWidgetManager.getAppWidgetOptions(widgetId)
+                val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140).coerceAtLeast(90)
+                val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90).coerceAtLeast(60)
+                val timeSp = min(minW * 0.30f, minH * 0.44f).coerceIn(30f, 76f)
+                val amPmSp = (timeSp * 0.25f).coerceIn(10f, 16f)
+                val dateSp = min(minW * 0.085f, 13.5f).coerceIn(10f, 13.5f)
+                views.setTextViewTextSize(R.id.tv_clock_time, TypedValue.COMPLEX_UNIT_SP, timeSp)
+                views.setTextViewTextSize(R.id.tv_clock_ampm, TypedValue.COMPLEX_UNIT_SP, amPmSp)
+                views.setTextViewTextSize(R.id.tv_clock_date, TypedValue.COMPLEX_UNIT_SP, dateSp)
 
                 if (style == ClockFaceStyle.ANALOG_CLASSIC && analogBitmap != null) {
                     views.setViewVisibility(R.id.clock_digital_container, View.GONE)
@@ -247,7 +236,6 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_clock_root, openClockPi)
                 views.setOnClickPendingIntent(R.id.clock_center_slot, openClockPi)
                 views.setOnClickPendingIntent(R.id.tv_clock_date, openClockPi)
-                views.setOnClickPendingIntent(R.id.tv_clock_next_alarm, openClockPi)
 
                 // 2. Tap '+' -> open Clock Hub with New Alarm editor sheet immediately
                 val addAlarmIntent = WidgetDeepLink.buildOpenMainIntent(

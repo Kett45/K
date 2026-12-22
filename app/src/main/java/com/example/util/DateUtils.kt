@@ -77,23 +77,55 @@ data class DateKey(val year: Int, val month: Int, val day: Int) : Comparable<Dat
             day = cal.get(Calendar.DAY_OF_MONTH)
         )
 
-        fun parse(iso: String): DateKey {
-            if (iso.length == 10 && iso[4] == '-' && iso[7] == '-') {
+        private val parseCache = object : LinkedHashMap<String, DateKey>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DateKey>?): Boolean =
+                size > 512
+        }
+
+        private fun daysInMonth(year: Int, month: Int): Int = when (month) {
+            1, 3, 5, 7, 8, 10, 12 -> 31
+            4, 6, 9, 11 -> 30
+            2 -> if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) 29 else 28
+            else -> 30
+        }
+
+        fun parseOrNull(iso: String): DateKey? {
+            if (iso.isBlank()) return null
+            synchronized(parseCache) {
+                parseCache[iso]?.let { return it }
+            }
+            val parsed = if (iso.length == 10 && iso[4] == '-' && iso[7] == '-') {
                 val y = parseFourDigits(iso, 0)
                 val m = parseTwoDigits(iso, 5)
                 val d = parseTwoDigits(iso, 8)
-                if (y > 0 && m in 1..12 && d in 1..31) {
-                    return DateKey(y, m, d)
+                if (y in 1..9999 && m in 1..12 && d in 1..31) {
+                    val safeDay = d.coerceAtMost(daysInMonth(y, m))
+                    DateKey(y, m, safeDay)
+                } else {
+                    null
                 }
+            } else {
+                val parts = iso.split("-")
+                if (parts.size != 3) {
+                    null
+                } else {
+                    val y = parts[0].toIntOrNull()?.takeIf { it in 1..9999 }
+                    val m = parts[1].toIntOrNull()?.coerceIn(1, 12)
+                    val d = parts[2].toIntOrNull()?.coerceIn(1, 31)
+                    if (y != null && m != null && d != null) {
+                        DateKey(y, m, d.coerceAtMost(daysInMonth(y, m)))
+                    } else {
+                        null
+                    }
+                }
+            } ?: return null
+            synchronized(parseCache) {
+                parseCache[iso] = parsed
             }
-            val parts = iso.split("-")
-            if (parts.size != 3) return today()
-            return DateKey(
-                year = parts[0].toIntOrNull() ?: 2026,
-                month = (parts[1].toIntOrNull() ?: 1).coerceIn(1, 12),
-                day = (parts[2].toIntOrNull() ?: 1).coerceIn(1, 31)
-            )
+            return parsed
         }
+
+        fun parse(iso: String): DateKey = parseOrNull(iso) ?: today()
 
         internal fun parseFourDigits(s: String, offset: Int): Int {
             val d0 = s[offset] - '0'
@@ -228,21 +260,23 @@ data class MonthKey(val year: Int, val month: Int) : Comparable<MonthKey> {
             return MonthKey(t.year, t.month)
         }
 
-        fun parse(iso: String): MonthKey {
+        fun parseOrNull(iso: String): MonthKey? {
+            if (iso.isBlank()) return null
             if (iso.length == 7 && iso[4] == '-') {
                 val y = DateKey.parseFourDigits(iso, 0)
                 val m = DateKey.parseTwoDigits(iso, 5)
-                if (y > 0 && m in 1..12) {
+                if (y in 1..9999 && m in 1..12) {
                     return MonthKey(y, m)
                 }
             }
             val parts = iso.split("-")
-            if (parts.size != 2) return current()
-            return MonthKey(
-                year = parts[0].toIntOrNull() ?: 2026,
-                month = (parts[1].toIntOrNull() ?: 12).coerceIn(1, 12)
-            )
+            if (parts.size != 2) return null
+            val y = parts[0].toIntOrNull()?.takeIf { it in 1..9999 } ?: return null
+            val m = parts[1].toIntOrNull()?.takeIf { it in 1..12 } ?: return null
+            return MonthKey(year = y, month = m)
         }
+
+        fun parse(iso: String): MonthKey = parseOrNull(iso) ?: current()
     }
 }
 

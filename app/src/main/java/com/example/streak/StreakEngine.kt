@@ -133,7 +133,8 @@ object StreakEngine {
         val isRealToday = referenceDate == realToday
         val epochByIso = HashMap<String, Int>(entriesByDate.size * 2 + 8)
         for (dateIso in entriesByDate.keys) {
-            epochByIso[dateIso] = DateKey.parse(dateIso).epochDay
+            val dk = DateKey.parseOrNull(dateIso) ?: continue
+            epochByIso[dateIso] = dk.epochDay
         }
         val freezesByHabit = HashMap<Long, HashSet<String>>(habits.size * 2 + 4)
         for (freeze in freezes) {
@@ -302,8 +303,9 @@ object StreakEngine {
         var completedCount = 0
         for ((dateIso, map) in entriesByDate) {
             if (AdatyRepository.isEntryCompleted(habit, map[habit.id])) {
-                val epoch = epochByIso?.getOrPut(dateIso) { DateKey.parse(dateIso).epochDay }
-                    ?: DateKey.parse(dateIso).epochDay
+                val epoch = epochByIso?.get(dateIso)
+                    ?: DateKey.parseOrNull(dateIso)?.epochDay?.also { e -> epochByIso?.put(dateIso, e) }
+                    ?: continue
                 completedEpochs[completedCount++] = epoch
             }
         }
@@ -315,8 +317,9 @@ object StreakEngine {
         } else {
             HashSet<Int>(freezeDates.size * 2).apply {
                 for (fIso in freezeDates) {
-                    val epoch = epochByIso?.getOrPut(fIso) { DateKey.parse(fIso).epochDay }
-                        ?: DateKey.parse(fIso).epochDay
+                    val epoch = epochByIso?.get(fIso)
+                        ?: DateKey.parseOrNull(fIso)?.epochDay?.also { e -> epochByIso?.put(fIso, e) }
+                        ?: continue
                     add(epoch)
                 }
             }

@@ -200,6 +200,64 @@ interface AppStrings {
     val cloudSignInErrorPrefix: String
     val cloudFreePlanNote: String
 
+    // Google Calendar Recurrence, Duration & Hourly Views
+    val calViewAgenda: String
+    val calViewDay: String
+    val calViewThreeDay: String
+    val calViewWeek: String
+    val calViewMonth: String
+    val calAllDayLabel: String
+    val calSleepHiddenLabel: String
+    val calNoEventsUpcoming: String
+    val calMenuTitle: String
+    val calAddAtHourHint: String
+    val habitAllDayLabel: String
+    val habitStartTimeLabel: String
+    val habitEndTimeLabel: String
+    val habitDurationLabel: String
+    val habitSleepConflictWarning: String
+    val habitEndAfterStartWarning: String
+    val habitAppearanceLabel: String
+    val habitTimeDurationLabel: String
+    val habitAlarmMediaLabel: String
+    val habitAutoSlotPrefix: String
+    val habitAlarmOffLabel: String
+    val habitAlarmOnLabel: String
+    val repeatSectionLabel: String
+    val repeatOnce: String
+    val repeatDaily: String
+    val repeatWeekly: String
+    val repeatMonthly: String
+    val repeatYearly: String
+    val repeatCustom: String
+    val repeatCustomTitle: String
+    val repeatEveryLabel: String
+    val repeatUnitDays: String
+    val repeatUnitWeeks: String
+    val repeatUnitMonths: String
+    val repeatUnitYears: String
+    val repeatOnWeekdays: String
+    val repeatEndsLabel: String
+    val repeatEndsNever: String
+    val repeatEndsOnDate: String
+    val repeatEndsAfter: String
+    val repeatPickEndDate: String
+    val repeatOccurrencesUnit: String
+    val repeatDone: String
+    val repeatUntilPrefix: String
+    val recurringDeleteTitle: String
+    val recurringEditTitle: String
+    val recurringScopeThisOnly: String
+    val recurringScopeThisAndFollowing: String
+    val recurringScopeAll: String
+    fun repeatEveryNDays(n: Int): String
+    fun repeatEveryNWeeks(n: Int): String
+    fun repeatEveryNMonths(n: Int): String
+    fun repeatEveryNYears(n: Int): String
+    fun repeatMonthlyDayLabel(day: Int): String
+    fun repeatMonthlyOrdinalLabel(ordinal: Int, weekdayName: String): String
+    fun repeatCountSuffix(count: Int): String
+
     // Part 2: Voice notes
     val voiceHoldReleaseHint: String
     val voiceRecordingReleaseNow: String
@@ -545,6 +603,71 @@ object ArabicStrings : AppStrings {
     override val cloudSignOutConfirmBody = "ستتوقف المزامنة السحابية على هذا الجهاز، وتبقى بياناتك المحلية محفوظة عليه."
     override val cloudSignInErrorPrefix = "تعذّر تسجيل الدخول"
     override val cloudFreePlanNote = "يعمل ضمن الخطة المجانية: مزامنة البيانات والمنبهات عبر Firestore (التايمر يبقى محليًا والوسائط محفوظة على جهازك)."
+    override val calViewAgenda = "جدول المواعيد"
+    override val calViewDay = "يوم"
+    override val calViewThreeDay = "3 أيام"
+    override val calViewWeek = "أسبوع"
+    override val calViewMonth = "شهر"
+    override val calAllDayLabel = "طوال اليوم"
+    override val calSleepHiddenLabel = "وقت النوم مخفي ومقفل"
+    override val calNoEventsUpcoming = "لا توجد عادات مجدولة في الأيام القادمة."
+    override val calMenuTitle = "طريقة عرض التقويم"
+    override val calAddAtHourHint = "اضغط على أي ساعة متاحة لإضافة عادة"
+    override val habitAllDayLabel = "طوال اليوم"
+    override val habitStartTimeLabel = "وقت البداية"
+    override val habitEndTimeLabel = "وقت النهاية"
+    override val habitDurationLabel = "المدة"
+    override val habitSleepConflictWarning = "هذا الوقت يقع داخل ساعات النوم المقفلة. غيّر وقت النوم من الإعدادات أولًا."
+    override val habitEndAfterStartWarning = "يجب أن يكون وقت النهاية بعد وقت البداية."
+    override val habitAppearanceLabel = "اللون والأيقونة"
+    override val habitTimeDurationLabel = "الوقت والمدة"
+    override val habitAlarmMediaLabel = "المنبه والصوت والصورة"
+    override val habitAutoSlotPrefix = "فترة تلقائية"
+    override val habitAlarmOffLabel = "مغلق"
+    override val habitAlarmOnLabel = "مفعّل"
+    override val repeatSectionLabel = "التكرار"
+    override val repeatOnce = "مرة واحدة"
+    override val repeatDaily = "يوميًا"
+    override val repeatWeekly = "أسبوعيًا"
+    override val repeatMonthly = "شهريًا"
+    override val repeatYearly = "سنويًا"
+    override val repeatCustom = "مخصص..."
+    override val repeatCustomTitle = "تكرار مخصص"
+    override val repeatEveryLabel = "يتكرر كل"
+    override val repeatUnitDays = "يوم"
+    override val repeatUnitWeeks = "أسبوع"
+    override val repeatUnitMonths = "شهر"
+    override val repeatUnitYears = "سنة"
+    override val repeatOnWeekdays = "في أيام"
+    override val repeatEndsLabel = "ينتهي"
+    override val repeatEndsNever = "أبدًا"
+    override val repeatEndsOnDate = "في تاريخ"
+    override val repeatEndsAfter = "بعد عدد"
+    override val repeatPickEndDate = "اختر التاريخ"
+    override val repeatOccurrencesUnit = "مرة"
+    override val repeatDone = "تم"
+    override val repeatUntilPrefix = "حتى"
+    override val recurringDeleteTitle = "حذف العادة المتكررة"
+    override val recurringEditTitle = "تعديل العادة المتكررة"
+    override val recurringScopeThisOnly = "هذا اليوم فقط"
+    override val recurringScopeThisAndFollowing = "هذا اليوم وكل ما بعده"
+    override val recurringScopeAll = "كل التكرارات"
+    override fun repeatEveryNDays(n: Int) = "كل $n أيام"
+    override fun repeatEveryNWeeks(n: Int) = "كل $n أسابيع"
+    override fun repeatEveryNMonths(n: Int) = "كل $n أشهر"
+    override fun repeatEveryNYears(n: Int) = "كل $n سنوات"
+    override fun repeatMonthlyDayLabel(day: Int) = "يوم $day من الشهر"
+    override fun repeatMonthlyOrdinalLabel(ordinal: Int, weekdayName: String): String {
+        val ord = when (ordinal) {
+            1 -> "أول"
+            2 -> "ثاني"
+            3 -> "ثالث"
+            4 -> "رابع"
+            else -> "آخر"
+        }
+        return "$ord $weekdayName"
+    }
+    override fun repeatCountSuffix(count: Int) = "$count مرات"
     override val voiceHoldReleaseHint = "اضغط باستمرار للتسجيل — ارفع إيدك للحفظ"
     override val voiceRecordingReleaseNow = "جاري التسجيل... ارفع إيدك للحفظ"
     override val voiceSlideToCancel = "اسحب للجنب للإلغاء"
@@ -865,6 +988,65 @@ object GermanStrings : AppStrings {
     override val cloudSignOutConfirmBody = "Die Cloud-Synchronisation wird auf diesem Gerät gestoppt. Deine lokalen Daten bleiben erhalten."
     override val cloudSignInErrorPrefix = "Anmeldung fehlgeschlagen"
     override val cloudFreePlanNote = "Läuft im kostenlosen Tarif: Sync für Daten & Wecker über Firestore (Timer bleiben lokal, Medien auf dem Gerät)."
+    override val calViewAgenda = "Terminübersicht"
+    override val calViewDay = "Tag"
+    override val calViewThreeDay = "3 Tage"
+    override val calViewWeek = "Woche"
+    override val calViewMonth = "Monat"
+    override val calAllDayLabel = "Ganztägig"
+    override val calSleepHiddenLabel = "Schlafzeit ausgeblendet & gesperrt"
+    override val calNoEventsUpcoming = "Keine Gewohnheiten in den nächsten Tagen geplant."
+    override val calMenuTitle = "Kalenderansicht"
+    override val calAddAtHourHint = "Tippe auf eine freie Stunde für eine neue Gewohnheit"
+    override val habitAllDayLabel = "Ganztägig"
+    override val habitStartTimeLabel = "Startzeit"
+    override val habitEndTimeLabel = "Endzeit"
+    override val habitDurationLabel = "Dauer"
+    override val habitSleepConflictWarning = "Diese Zeit liegt in der gesperrten Schlafzeit. Ändere zuerst die Schlafenszeit in den Einstellungen."
+    override val habitEndAfterStartWarning = "Die Endzeit muss nach der Startzeit liegen."
+    override val habitAppearanceLabel = "Farbe & Symbol"
+    override val habitTimeDurationLabel = "Zeit & Dauer"
+    override val habitAlarmMediaLabel = "Wecker & Medien"
+    override val habitAutoSlotPrefix = "Automatisch"
+    override val habitAlarmOffLabel = "Aus"
+    override val habitAlarmOnLabel = "Aktiv"
+    override val repeatSectionLabel = "Wiederholung"
+    override val repeatOnce = "Einmalig"
+    override val repeatDaily = "Täglich"
+    override val repeatWeekly = "Wöchentlich"
+    override val repeatMonthly = "Monatlich"
+    override val repeatYearly = "Jährlich"
+    override val repeatCustom = "Benutzerdefiniert…"
+    override val repeatCustomTitle = "Benutzerdefinierte Wiederholung"
+    override val repeatEveryLabel = "Wiederholen alle"
+    override val repeatUnitDays = "Tag(e)"
+    override val repeatUnitWeeks = "Woche(n)"
+    override val repeatUnitMonths = "Monat(e)"
+    override val repeatUnitYears = "Jahr(e)"
+    override val repeatOnWeekdays = "Wiederholung an"
+    override val repeatEndsLabel = "Endet"
+    override val repeatEndsNever = "Nie"
+    override val repeatEndsOnDate = "Am"
+    override val repeatEndsAfter = "Nach"
+    override val repeatPickEndDate = "Datum wählen"
+    override val repeatOccurrencesUnit = "Mal"
+    override val repeatDone = "Fertig"
+    override val repeatUntilPrefix = "bis"
+    override val recurringDeleteTitle = "Wiederkehrende Gewohnheit löschen"
+    override val recurringEditTitle = "Wiederkehrende Gewohnheit ändern"
+    override val recurringScopeThisOnly = "Diesen Termin"
+    override val recurringScopeThisAndFollowing = "Diesen Termin und alle folgenden"
+    override val recurringScopeAll = "Alle Termine"
+    override fun repeatEveryNDays(n: Int) = "Alle $n Tage"
+    override fun repeatEveryNWeeks(n: Int) = "Alle $n Wochen"
+    override fun repeatEveryNMonths(n: Int) = "Alle $n Monate"
+    override fun repeatEveryNYears(n: Int) = "Alle $n Jahre"
+    override fun repeatMonthlyDayLabel(day: Int) = "Am $day."
+    override fun repeatMonthlyOrdinalLabel(ordinal: Int, weekdayName: String): String {
+        val ord = if (ordinal >= 5) "Letzten" else "$ordinal."
+        return "$ord $weekdayName"
+    }
+    override fun repeatCountSuffix(count: Int) = "$count Mal"
     override val voiceHoldReleaseHint = "Gedrückt halten — loslassen zum Speichern"
     override val voiceRecordingReleaseNow = "Aufnahme läuft… loslassen zum Speichern"
     override val voiceSlideToCancel = "Zum Abbrechen wischen"

@@ -68,6 +68,7 @@ fun ClockHubScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (selectedTab == ClockSubTab.ALARMS) {

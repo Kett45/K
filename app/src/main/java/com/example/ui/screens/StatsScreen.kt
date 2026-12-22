@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -35,8 +37,6 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -156,8 +156,10 @@ fun StatsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // --- Header ---
@@ -173,9 +175,7 @@ fun StatsScreen(
             ) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("stats_back_button")
+                    modifier = Modifier.testTag("stats_back_button")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back, modifier = Modifier.size(20.dp))
                 }
@@ -407,7 +407,7 @@ fun StatsScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.TrendingUp, contentDescription = null, tint = adatyColors.goodDayFg, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = adatyColors.goodDayFg, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(strings.statsBestDays, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = adatyColors.goodDayFg)
                                 }
@@ -440,7 +440,7 @@ fun StatsScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.TrendingDown, contentDescription = null, tint = adatyColors.badDayFg, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Filled.TrendingDown, contentDescription = null, tint = adatyColors.badDayFg, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(strings.statsWorstDays, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = adatyColors.badDayFg)
                                 }
@@ -527,7 +527,7 @@ fun StatsScreen(
             // --- Best Habits & Longest Streaks ---
             if (report.bestHabits.isNotEmpty()) {
                 item(key = "stats_best_habits") {
-                StatsCard(title = strings.statsBestHabits, icon = Icons.Filled.TrendingUp) {
+                StatsCard(title = strings.statsBestHabits, icon = Icons.AutoMirrored.Filled.TrendingUp) {
                     report.bestHabits.forEach { h ->
                         StatBarRow(
                             label = h.habit.name,
@@ -542,7 +542,7 @@ fun StatsScreen(
 
             if (report.weakHabits.isNotEmpty()) {
                 item(key = "stats_weak_habits") {
-                StatsCard(title = strings.statsWeakHabits, icon = Icons.Filled.TrendingDown) {
+                StatsCard(title = strings.statsWeakHabits, icon = Icons.AutoMirrored.Filled.TrendingDown) {
                     report.weakHabits.forEach { h ->
                         StatBarRow(
                             label = h.habit.name,

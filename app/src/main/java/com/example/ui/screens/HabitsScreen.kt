@@ -60,9 +60,12 @@ import com.example.R
 import com.example.data.HabitEntity
 import com.example.data.HabitScope
 import com.example.data.HabitType
+import com.example.data.RecurrenceEngine
+import com.example.data.RecurrenceScope
 import com.example.data.ReminderEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.HabitsUiState
+import com.example.ui.components.RecurringScopeDialog
 import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
@@ -84,6 +87,7 @@ fun HabitsScreen(
     onEditHabit: (HabitEntity) -> Unit,
     onArchiveHabit: (HabitEntity, Boolean) -> Unit,
     onDeleteHabit: (HabitEntity) -> Unit,
+    onDeleteHabitWithScope: ((HabitEntity, RecurrenceScope) -> Unit)? = null,
     onMoveHabitInSlot: (List<HabitEntity>, Int, Int) -> Unit
 ) {
     if (!uiState.isLoaded) {
@@ -108,8 +112,10 @@ fun HabitsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 20.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header
@@ -286,22 +292,34 @@ fun HabitsScreen(
     }
 
     habitPendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { habitPendingDelete = null },
-            title = { Text(strings.deleteHabitConfirmTitle) },
-            text = { Text("${target.name}\n${strings.deleteHabitConfirmBody}") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteHabit(target)
-                        habitPendingDelete = null
-                    }
-                ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { habitPendingDelete = null }) { Text(strings.cancel) }
-            }
-        )
+        if (RecurrenceEngine.isRecurring(target) && onDeleteHabitWithScope != null) {
+            RecurringScopeDialog(
+                isDelete = true,
+                habitName = target.name,
+                onConfirm = { scope ->
+                    onDeleteHabitWithScope(target, scope)
+                    habitPendingDelete = null
+                },
+                onDismiss = { habitPendingDelete = null }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { habitPendingDelete = null },
+                title = { Text(strings.deleteHabitConfirmTitle) },
+                text = { Text("${target.name}\n${strings.deleteHabitConfirmBody}") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onDeleteHabit(target)
+                            habitPendingDelete = null
+                        }
+                    ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { habitPendingDelete = null }) { Text(strings.cancel) }
+                }
+            )
+        }
     }
 }
 

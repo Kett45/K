@@ -74,7 +74,7 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
+            started = SharingStarted.WhileSubscribed(60_000L),
             initialValue = ClockUiState()
         )
 

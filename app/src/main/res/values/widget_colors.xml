@@ -43,4 +43,12 @@
     <color name="widget_month_future_border">#DC2626</color>
     <color name="widget_month_future_text">#FFFFFF</color>
     <color name="widget_month_week_text">#64748B</color>
+
+    <!-- Unified subtle bordered '+' button tokens -->
+    <color name="widget_dark_plus_bg">#151C28</color>
+    <color name="widget_dark_plus_border">#475569</color>
+    <color name="widget_dark_plus_fg">#F8FAFC</color>
+    <color name="widget_plus_bg">#F5EDE3</color>
+    <color name="widget_plus_border">#C9BEB0</color>
+    <color name="widget_plus_fg">#1A1B20</color>
 </resources>

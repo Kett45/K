@@ -116,7 +116,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = cachedTheme
         )
 
@@ -129,7 +129,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = ChromeConfig(
                 settings = AppSettings(themeMode = cachedTheme)
             )
@@ -153,7 +153,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = TimelineConfig()
         )
 
@@ -166,7 +166,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = false
         )
 
@@ -179,7 +179,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .map { entries -> AdatyRepository.buildEntriesMap(entries) }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), replay = 1)
 
     private val notesMapFlow = repo.notesFlow
         .map { notes ->
@@ -187,7 +187,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), replay = 1)
 
     private val remindersMapFlow = repo.remindersFlow
         .map { reminders ->
@@ -195,7 +195,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), replay = 1)
 
     private val voiceNotesMapFlow = repo.voiceNotesFlow
         .map { voices ->
@@ -203,7 +203,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), replay = 1)
 
     private val dayPhotosMapFlow = repo.dayPhotosFlow
         .map { photos ->
@@ -211,7 +211,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), replay = 1)
 
     private val startIsoDayFlow = repo.settingsFlow
         .map { it.resolvedStartIsoDay() }
@@ -250,7 +250,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = HabitEditorSeed()
         )
 
@@ -370,7 +370,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = DayUiState(
                 isCoreLoaded = false,
                 settings = AppSettings(themeMode = cachedTheme)
@@ -463,7 +463,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = MonthUiState(
                 isLoaded = false,
                 settings = AppSettings(themeMode = cachedTheme)
@@ -489,7 +489,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = WeekUiState(
                 isLoaded = false,
                 settings = AppSettings(themeMode = cachedTheme)
@@ -513,7 +513,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = HabitsUiState(isLoaded = false)
         )
 
@@ -532,7 +532,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = SettingsUiState(
                 isLoaded = false,
                 settings = AppSettings(themeMode = cachedTheme)
@@ -570,7 +570,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = StatsUiState(
                 isLoaded = false,
                 settings = AppSettings(themeMode = cachedTheme)
@@ -598,7 +598,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(60_000),
             initialValue = AnalyticsUiState(isLoaded = false)
         )
 
@@ -719,6 +719,28 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteHabit(habit: HabitEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             repo.deleteHabit(habit)
+        }
+    }
+
+    fun deleteHabitWithScope(
+        habit: HabitEntity,
+        occurrenceDateIso: String,
+        scope: com.example.data.RecurrenceScope
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.deleteHabitWithScope(habit, occurrenceDateIso, scope)
+        }
+    }
+
+    fun saveHabitWithScope(
+        originalHabit: HabitEntity,
+        editedHabit: HabitEntity,
+        reminderDraft: ReminderDraft?,
+        occurrenceDateIso: String,
+        scope: com.example.data.RecurrenceScope
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.saveHabitWithScope(originalHabit, editedHabit, reminderDraft, occurrenceDateIso, scope)
         }
     }
 
