@@ -5,8 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +52,7 @@ class WidgetNumberPickerActivity : ComponentActivity() {
         val repo = app?.repository ?: AdatyRepository(applicationContext, db, settingsStore)
 
         setContent {
-            val settings by settingsStore.settingsFlow.collectAsState(initial = AppSettings())
+            val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
             val strings = stringsFor(settings.language)
             val direction = if (settings.language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
             val scope = rememberCoroutineScope()

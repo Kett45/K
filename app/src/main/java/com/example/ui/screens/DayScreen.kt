@@ -89,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.data.AdatyRepository
 import com.example.data.DayEntryEntity
 import com.example.data.DayPhotoEntity
@@ -200,7 +201,14 @@ fun DayScreen(
 
     val dateKey = uiState.selectedDate
     val dateIso = dateKey.toIsoString()
-    val today = remember { DateKey.today() }
+    var today by remember { mutableStateOf(DateKey.today()) }
+    LifecycleResumeEffect(Unit) {
+        val currentToday = DateKey.today()
+        if (currentToday != today) {
+            today = currentToday
+        }
+        onPauseOrDispose { }
+    }
     val isFriday = dateKey.isFriday()
 
     val entriesForDay = uiState.entriesForDay

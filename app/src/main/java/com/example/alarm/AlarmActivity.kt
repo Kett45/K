@@ -49,8 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -181,7 +181,7 @@ class AlarmActivity : ComponentActivity() {
         val settingsStore = SettingsStore(applicationContext)
 
         setContent {
-            val settings by settingsStore.settingsFlow.collectAsState(initial = AppSettings())
+            val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
             val strings = stringsFor(settings.language)
             val direction = if (settings.language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
             val payload = payloadState
