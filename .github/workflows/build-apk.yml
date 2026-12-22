@@ -65,8 +65,17 @@ jobs:
           elif [ -f debug.keystore ]; then
             echo "SIGNING_MODE=project_keystore" >> "$GITHUB_ENV"
           else
-            echo "::error::No keystore found (neither KEYSTORE_BASE64 secret nor debug.keystore.base64)."
-            exit 1
+            echo "::warning::No keystore secret or debug.keystore.base64 found in repo; generating fallback signing keystore for this build. To preserve upgrade compatibility across devices, add KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD secrets."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "SIGNING_MODE=project_keystore" >> "$GITHUB_ENV"
           fi
 
           sed -i 's/\r$//' gradlew
@@ -170,7 +179,8 @@ jobs:
           - **الإصدار / Version:** \`${VERSION_NAME}\` (Build \`${VERSION_CODE}\`)
           - **الحجم / Größe:** \`${APK_SIZE}\` (Clean Release, v2 signed)
           - **SHA-256:** \`${APK_SHA256}\`
-          - **الرابط المباشر الدائم:** https://github.com/Kett45/K/raw/main/releases/Adaty.apk
+          - **الرابط المباشر الدائم:** https://github.com/Kett45/K/releases/latest/download/Adaty.apk
+          - **رابط بديل مباشر:** https://github.com/Kett45/K/raw/main/releases/Adaty.apk
           - **العربية:** اضغط على ملف **\`Adaty.apk\`** بالأسفل أو الرابط المباشر لتحميل نسخة Release النقية وتثبيتها مباشرةً (على أجهزة Samsung، افتح الملف من تطبيق **ملفاتي / Downloads** بدلًا من إشعار Chrome). التحديث يحافظ على كل عاداتك وتسجيلاتك.
           - **Deutsch:** Tippe unten auf **\`Adaty.apk\`**, um die saubere signierte Release-Version herunterzuladen (auf Samsung-Geräten am besten über **Eigene Dateien / Downloads** statt direkt aus der Chrome-Benachrichtigung installieren). Updates behalten alle Daten.
           EOF

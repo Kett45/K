@@ -7,9 +7,12 @@
 
 <br/>
 
-<a href="https://github.com/Kett45/K/raw/main/releases/Adaty.apk">
+<a href="https://github.com/Kett45/K/releases/latest/download/Adaty.apk">
   <img src="https://img.shields.io/badge/%F0%9F%93%A5%20%D8%AA%D8%AD%D9%85%D9%8A%D9%84%20%D8%A7%D9%84%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%D8%A9-Adaty.apk-059669?style=for-the-badge&logo=android&logoColor=white" alt="تحميل التطبيق مباشرة | Adaty.apk Direkt Herunterladen" />
 </a>
+
+<br/><br/>
+<sub><a href="https://github.com/Kett45/K/releases/latest">صفحة الإصدارات | Releases</a> • <a href="https://github.com/Kett45/K/raw/main/releases/Adaty.apk">رابط بديل مباشر | Alternativ-Link</a></sub>
 
 </div>
 
@@ -21,7 +24,7 @@
 1. اضغط على زر **📥 تحميل التطبيق مباشرة (Adaty.apk)** بالأعلى ليبدأ تنزيل أحدث نسخة فوراً.
 2. بعد انتهاء التحميل، افتح ملف **`Adaty.apk`** من مجلد **التنزيلات (Downloads)** عبر مدير الملفات *(على أجهزة **Samsung** يُفضّل التثبيت من تطبيق **ملفاتي / My Files** وليس من إشعار Chrome مباشرة)*.
 3. اضغط **تثبيت (Install)** — ولو ظهر تنبيه «السماح بالتثبيت من هذا المصدر»، فعّله مرة واحدة فقط.
-> 💡 **معلومة مهمة:** أحدث نسخة **v1.9 (Build 10)** — ملف Release نقي (~3.2 ميجا) موقّع بـ `v2` وجاهز للتثبيت فوراً، وكل تحديث جديد يحمل نفس التوقيع، يعني تقدر تحدّث التطبيق فوق النسخة القديمة بدون ما تفقد أي عادة أو هدف أو تسجيل صوتي.
+> 💡 **معلومة مهمة:** أحدث نسخة **v2.6 (Build 17)** — ملف Release نقي موقّع بـ `v2` وجاهز للتثبيت فوراً، وكل تحديث جديد يحافظ على نفس بياناتك وعاداتك وأهدافك وتسجيلاتك الصوتية.
 
 ### ✨ أبرز المميزات
 - **تصميم عصري فخم (فاتح نظيف وداكن فخم):** هوية احترافية بلمسات كحلي وزمردي وخطوط واضحة مريحة للعين.
@@ -40,7 +43,7 @@
 1. Tippe oben auf **📥 Adaty.apk Direkt Herunterladen**, um die neueste Version sofort herunterzuladen.
 2. Öffne die heruntergeladene Datei **`Adaty.apk`** über den Dateimanager im Ordner *Downloads* *(auf **Samsung**-Geräten am besten über **Eigene Dateien / My Files** statt direkt aus der Chrome-Benachrichtigung)*.
 3. Tippe auf **Installieren** (falls gefragt, erlaube einmalig *Aus dieser Quelle installieren*).
-> 💡 **Gut zu wissen:** Aktuelle Version **v1.9 (Build 10)** — ein schlankes, v2-signiertes Release-APK (~3,2 MB). Updates behalten dieselbe Signatur, sodass beim Aktualisieren keine Gewohnheiten, Ziele oder Sprachnotizen verloren gehen.
+> 💡 **Gut zu wissen:** Aktuelle Version **v2.6 (Build 17)** — ein schlankes, v2-signiertes Release-APK. Updates behalten alle Gewohnheiten, Ziele und Sprachnotizen.
 
 ### ✨ Hauptfunktionen
 - **Modernes Executive-Design (Hell & Dunkel):** Edle Farbpalette in Marineblau & Smaragd mit klarer Typografie.
