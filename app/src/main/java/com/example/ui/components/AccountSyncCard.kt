@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
@@ -52,7 +53,9 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.AdatyApplication
+import com.example.cloud.AdatyFirestore
 import com.example.cloud.CloudSyncUiState
+import com.example.cloud.isGoogleSignInConfigured
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.signOutGoogle
 import com.example.data.AppSettings
@@ -79,6 +82,9 @@ fun AccountSyncCard(
     val app = remember(context) { context.applicationContext as? AdatyApplication }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val authConfigured = remember(context) { isGoogleSignInConfigured(context) }
+    val firestoreConfigured = remember(context) { AdatyFirestore.isConfigured(context) }
+    val firebaseReady = authConfigured && firestoreConfigured
 
     var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
     var isLoading by remember { mutableStateOf(false) }
@@ -164,20 +170,25 @@ fun AccountSyncCard(
 
                 Surface(
                     shape = AccountBadgeShape,
-                    color = if (user != null) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    }
+                    color = when {
+                        user != null -> MaterialTheme.colorScheme.primaryContainer
+                        firebaseReady -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> MaterialTheme.colorScheme.errorContainer
+                    },
+                    modifier = Modifier.testTag("settings_firebase_status_badge")
                 ) {
                     Text(
-                        text = if (user != null) strings.cloudStatusConnected else strings.cloudStatusLocalOnly,
+                        text = when {
+                            user != null -> strings.cloudStatusConnected
+                            firebaseReady -> "Firebase bereit"
+                            else -> "Firebase fehlt"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (user != null) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        color = when {
+                            user != null -> MaterialTheme.colorScheme.onPrimaryContainer
+                            firebaseReady -> MaterialTheme.colorScheme.onSecondaryContainer
+                            else -> MaterialTheme.colorScheme.onErrorContainer
                         },
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
@@ -203,6 +214,54 @@ fun AccountSyncCard(
                     )
                 }
 
+                if (!firebaseReady) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            width = 0.8.dp,
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_firebase_missing_notice")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Nur Offline-Modus (Firebase fehlt)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            Text(
+                                text = "Dieser Build wurde ohne Firebase-Konfiguration erstellt. Füge GOOGLE_SERVICES_JSON_BASE64 und KEYSTORE_BASE64 in GitHub Secrets hinzu und starte den Build neu.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = "Google Sign-In: ${if (authConfigured) "Bereit" else "Fehlt"} · Firestore: ${if (firestoreConfigured) "Bereit" else "Fehlt"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+
                 Button(
                     onClick = {
                         errorMessage = null
@@ -225,7 +284,7 @@ fun AccountSyncCard(
                             }
                         )
                     },
-                    enabled = !isLoading,
+                    enabled = !isLoading && authConfigured,
                     shape = AccountButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()

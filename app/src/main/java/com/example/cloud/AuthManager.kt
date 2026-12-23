@@ -37,6 +37,15 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 /**
+ * Returns true when this build embeds a non-empty OAuth web client ID from google-services.json.
+ */
+fun isGoogleSignInConfigured(context: Context): Boolean = try {
+    context.getString(R.string.default_web_client_id).isNotBlank()
+} catch (_: Exception) {
+    false
+}
+
+/**
  * Silent auto sign-in using GetGoogleIdOption (authorized accounts only).
  * Used optionally on startup when user has previously authorized Google Sign-In.
  * Does NOT force login — app continues locally on any failure.
@@ -114,7 +123,9 @@ fun onGoogleSignInClicked(
     } catch (_: Exception) {
         null
     } ?: run {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError(
+            "Google-Anmeldung ist in dieser APK nicht aktiviert (Firebase-Konfiguration fehlt). Bitte mit den GitHub-Secrets neu erstellen."
+        )
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
