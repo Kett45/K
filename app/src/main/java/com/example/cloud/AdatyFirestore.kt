@@ -15,8 +15,14 @@ object AdatyFirestore {
     const val COLLECTION_CHUNKS = "chunks"
     const val COLLECTION_ACTIVE_ALERTS = "activeAlerts"
 
+    fun isConfigured(context: Context): Boolean =
+        context.applicationContext.getString(R.string.firestore_database_id).isNotBlank()
+
     fun getDb(context: Context): FirebaseFirestore {
         val dbId = context.applicationContext.getString(R.string.firestore_database_id)
+        check(dbId.isNotBlank()) {
+            "Firestore database ID is missing (add app/src/main/res/values/firebase_applet_config.xml)."
+        }
         return FirebaseFirestore.getInstance(dbId)
     }
 }

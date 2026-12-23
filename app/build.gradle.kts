@@ -24,6 +24,9 @@ android {
     if (!file("google-services.json").exists()) {
       resValue("string", "default_web_client_id", "")
     }
+    if (!file("src/main/res/values/firebase_applet_config.xml").exists()) {
+      resValue("string", "firestore_database_id", "")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -67,6 +70,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {

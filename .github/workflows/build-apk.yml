@@ -87,6 +87,10 @@ jobs:
             echo "Found app/google-services.json in repository checkout."
           fi
 
+          if [ ! -f app/src/main/res/values/firebase_applet_config.xml ]; then
+            echo "::warning::app/src/main/res/values/firebase_applet_config.xml not found. Falling back to empty firestore_database_id for safe compilation."
+          fi
+
           if [ -n "$KEYSTORE_BASE64" ]; then
             if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
               echo "::error::KEYSTORE_BASE64 is set, but STORE_PASSWORD or KEY_PASSWORD secret is missing."
@@ -133,16 +137,41 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$SIGNING_MODE" = "release_secret" ]; then
-            gradle :app:assembleRelease --no-daemon --no-configuration-cache --stacktrace
+            gradle :app:assembleRelease --no-daemon --no-configuration-cache --no-build-cache --stacktrace 2>&1 | tee build.log
           else
-            gradle :app:assembleRelease --no-daemon --no-configuration-cache --stacktrace \
+            gradle :app:assembleRelease --no-daemon --no-configuration-cache --no-build-cache --stacktrace \
               -Pandroid.injected.signing.store.file="${{ github.workspace }}/debug.keystore" \
               -Pandroid.injected.signing.store.password=android \
               -Pandroid.injected.signing.key.alias=androiddebugkey \
-              -Pandroid.injected.signing.key.password=android
+              -Pandroid.injected.signing.key.password=android 2>&1 | tee build.log
           fi
           cp -f app/build/outputs/apk/release/app-release.apk Adaty.apk
           test -s Adaty.apk
+
+      - name: Summarize build failure (if any)
+        if: failure()
+        run: |
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Adaty Build Failure Summary"
+              echo "- **Signing Mode:** \`${SIGNING_MODE:-unknown}\`"
+              echo "- **Firebase Config:** \`${FIREBASE_CONFIG_MODE:-unknown}\`"
+              if [ -f build.log ]; then
+                echo ""
+                echo "#### Key Error Lines"
+                echo '```text'
+                grep -E "^(FAILURE:|e: |\* What went wrong:|> Task .* FAILED|Execution failed for task|ERROR:|Caused by:)" build.log | tail -n 30 || true
+                echo '```'
+                echo ""
+                echo "#### Last 50 Lines"
+                echo '```text'
+                tail -n 50 build.log
+                echo '```'
+              else
+                echo "build.log was not created before failure."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Verify APK signature, alignment & metadata
         run: |
