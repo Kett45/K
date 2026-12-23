@@ -25,10 +25,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -51,7 +51,7 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "platforms;android-36.1" || true
 
       - name: Setup Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
 
@@ -72,14 +72,18 @@ jobs:
           if [ ! -f app/google-services.json ]; then
             if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
               echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 -d > app/google-services.json
+              echo "FIREBASE_CONFIG_MODE=restored_base64_secret" >> "$GITHUB_ENV"
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
             elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
               printf "%s" "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "FIREBASE_CONFIG_MODE=restored_raw_secret" >> "$GITHUB_ENV"
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
             else
+              echo "FIREBASE_CONFIG_MODE=missing_local_only" >> "$GITHUB_ENV"
               echo "::warning::app/google-services.json not found. Building in local-only safe mode (add GOOGLE_SERVICES_JSON_BASE64 or GOOGLE_SERVICES_JSON secret to enable Google Sign-In & Cloud Sync)."
             fi
           else
+            echo "FIREBASE_CONFIG_MODE=repo_file" >> "$GITHUB_ENV"
             echo "Found app/google-services.json in repository checkout."
           fi
 
@@ -173,9 +177,20 @@ jobs:
           BADGING="$("$BT/aapt2" dump badging Adaty.apk)"
           VERSION_NAME="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)"
           VERSION_CODE="$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)"
+          APK_SIZE="$(du -h Adaty.apk | cut -f1)"
           echo "VERSION_NAME=${VERSION_NAME:-unknown}" >> "$GITHUB_ENV"
           echo "VERSION_CODE=${VERSION_CODE:-unknown}" >> "$GITHUB_ENV"
-          echo "Release verified: v${VERSION_NAME} (build ${VERSION_CODE})"
+          echo "Release verified: v${VERSION_NAME} (build ${VERSION_CODE}), size ${APK_SIZE}"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Adaty Release Build Verified"
+              echo "- **Version:** v${VERSION_NAME:-unknown} (build ${VERSION_CODE:-unknown})"
+              echo "- **APK Size:** ${APK_SIZE}"
+              echo "- **Signing Mode:** \`${SIGNING_MODE:-unknown}\`"
+              echo "- **Firebase Config:** \`${FIREBASE_CONFIG_MODE:-unknown}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Update releases/Adaty.apk on branch
         run: |
