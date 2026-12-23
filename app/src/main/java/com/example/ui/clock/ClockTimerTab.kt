@@ -143,16 +143,8 @@ fun ClockTimerTab(
     var showEditPresetsDialog by remember { mutableStateOf(false) }
     var editingSinglePreset by remember { mutableStateOf<TimerPresetEntity?>(null) }
 
-    // Keep active timers prominently at the top; setup drawer opens on demand via "+ إضافة مؤقت"
     val hasActiveTimers = uiState.timers.isNotEmpty()
-    var showSetupWhenTimersActive by rememberSaveable { mutableStateOf(false) }
-    val isSetupVisible = !hasActiveTimers || showSetupWhenTimersActive
-
-    LaunchedEffect(hasActiveTimers) {
-        if (!hasActiveTimers) {
-            showSetupWhenTimersActive = false
-        }
-    }
+    val isSetupVisible = true
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -236,73 +228,9 @@ fun ClockTimerTab(
                 .fillMaxWidth()
                 .testTag("clock_timer_list"),
             contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-        // 1. ACTIVE / PAUSED TIMERS WITH SAMSUNG-STYLE CIRCULAR COUNTDOWN RING
-        if (hasActiveTimers) {
-            item(key = "active_timers_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.HourglassTop,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = strings.clockTimerActiveTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = { showSetupWhenTimersActive = !showSetupWhenTimersActive },
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("timer_toggle_add_another_btn")
-                    ) {
-                        Icon(
-                            imageVector = if (showSetupWhenTimersActive) Icons.Filled.Close else Icons.Filled.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (showSetupWhenTimersActive) strings.close else "${strings.add} ${strings.clockTabTimer}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            items(uiState.timers, key = { "timer_${it.id}" }) { timer ->
-                SamsungActiveTimerRingCard(
-                    timer = timer,
-                    onPause = { onPauseTimer(timer) },
-                    onResume = { onResumeTimer(timer) },
-                    onAddOneMin = { onAddOneMin(timer) },
-                    onReset = { onResetTimer(timer) },
-                    onDelete = { onDeleteTimer(timer) },
-                    onRename = { newName -> onRenameTimer(timer, newName) }
-                )
-            }
-        }
-
-        // 2. SAMSUNG CLOCK-INSPIRED SETUP: WHEEL PICKERS + CIRCULAR PRESET CAPSULES
+        // 1. ALWAYS-VISIBLE COMPACT SETUP AT THE TOP (WHEEL PICKERS + QUICK CHIPS)
         if (isSetupVisible) {
             item(key = "samsung_wheel_setup_card") {
                 Card(
@@ -797,6 +725,44 @@ fun ClockTimerTab(
                     }
                 }
             }
+
+        // 4. ULTRA-COMPACT ACTIVE / PAUSED TIMER ROWS STACKED DIRECTLY BELOW THE CREATOR
+        if (hasActiveTimers) {
+            item(key = "active_timers_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.HourglassTop,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "${strings.clockTimerActiveTitle} (${uiState.timers.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            items(uiState.timers, key = { "timer_${it.id}" }) { timer ->
+                CompactActiveTimerRow(
+                    timer = timer,
+                    onPause = { onPauseTimer(timer) },
+                    onResume = { onResumeTimer(timer) },
+                    onAddOneMin = { onAddOneMin(timer) },
+                    onReset = { onResetTimer(timer) },
+                    onDelete = { onDeleteTimer(timer) },
+                    onRename = { newName -> onRenameTimer(timer, newName) }
+                )
+            }
+        }
         }
         }
 
@@ -855,7 +821,6 @@ fun ClockTimerTab(
                                         soundType.name
                                     }
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showSetupWhenTimersActive = false
                                     onStartTimer(
                                         totalSelectedMs,
                                         label.trim(),
@@ -865,7 +830,7 @@ fun ClockTimerTab(
                                     label = ""
 
                                     coroutineScope.launch {
-                                        listState.animateScrollToItem(0)
+                                        listState.animateScrollToItem(3)
                                     }
 
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

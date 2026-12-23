@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -50,9 +51,12 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -101,6 +105,7 @@ import com.example.data.ReminderEntity
 import com.example.data.SlotEntity
 import com.example.data.VoiceNoteEntity
 import com.example.localization.LocalAppStrings
+import com.example.util.MediaShareHelper
 import com.example.streak.FlameStatus
 import com.example.streak.HabitStreakInfo
 import com.example.streak.MascotMood
@@ -1091,6 +1096,7 @@ fun DayScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DayPhotosCard(
     dateIso: String,
@@ -1104,6 +1110,16 @@ private fun DayPhotosCard(
     val context = LocalContext.current
     val strings = LocalAppStrings.current
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedPhotoIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    LaunchedEffect(dayPhotos) {
+        val validIds = dayPhotos.map { it.id }.toSet()
+        selectedPhotoIds = selectedPhotoIds.intersect(validIds)
+        if (isSelectionMode && dayPhotos.isEmpty()) {
+            isSelectionMode = false
+        }
+    }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -1168,7 +1184,10 @@ private fun DayPhotosCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Filled.PhotoCamera,
                         contentDescription = null,
@@ -1177,59 +1196,144 @@ private fun DayPhotosCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Tagesfotos (${dayPhotos.size})",
+                        text = if (isSelectionMode) {
+                            strings.selectedCountFormat.format(selectedPhotoIds.size)
+                        } else {
+                            "Tagesfotos (${dayPhotos.size})"
+                        },
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilledTonalButton(
-                        onClick = {
-                            val hasPerm = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasPerm) {
-                                launchCameraCapture()
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                        shape = Shape10,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .testTag("day_photo_camera_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PhotoCamera,
-                            contentDescription = "Kamera",
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Kamera", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (dayPhotos.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                if (isSelectionMode) {
+                                    isSelectionMode = false
+                                    selectedPhotoIds = emptySet()
+                                } else {
+                                    isSelectionMode = true
+                                }
+                            },
+                            modifier = Modifier.testTag("day_photos_select_mode_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (isSelectionMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                                contentDescription = if (isSelectionMode) strings.clearSelection else strings.selectMode,
+                                tint = if (isSelectionMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
+                    if (!isSelectionMode) {
+                        FilledTonalButton(
+                            onClick = {
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    launchCameraCapture()
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                            shape = Shape10,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("day_photo_camera_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PhotoCamera,
+                                contentDescription = "Kamera",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Kamera", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                pickGalleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = Shape10,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("day_photo_gallery_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PhotoLibrary,
+                                contentDescription = "Galerie",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Galerie", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (isSelectionMode && dayPhotos.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     OutlinedButton(
                         onClick = {
-                            pickGalleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            selectedPhotoIds = if (selectedPhotoIds.size == dayPhotos.size) {
+                                emptySet()
+                            } else {
+                                dayPhotos.map { it.id }.toSet()
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("day_photos_select_all_btn")
+                    ) {
+                        Text(
+                            text = if (selectedPhotoIds.size == dayPhotos.size) strings.clearSelection else strings.selectAll,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            val paths = dayPhotos.filter { it.id in selectedPhotoIds }.map { it.filePath }
+                            MediaShareHelper.shareMultipleFiles(
+                                context = context,
+                                filePaths = paths,
+                                mimeType = "image/*",
+                                strings = strings
                             )
                         },
-                        shape = Shape10,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .testTag("day_photo_gallery_btn")
+                        enabled = selectedPhotoIds.isNotEmpty(),
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("day_photos_share_selected_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.PhotoLibrary,
-                            contentDescription = "Galerie",
-                            modifier = Modifier.size(15.dp)
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = strings.shareSelected,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Galerie", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${strings.shareSelected} (${selectedPhotoIds.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -1250,38 +1354,79 @@ private fun DayPhotosCard(
                         key = { it.id },
                         contentType = { "photo_thumb" }
                     ) { photo ->
+                        val isSelected = photo.id in selectedPhotoIds
                         Box(
                             modifier = Modifier
                                 .size(92.dp)
                                 .clip(Shape14)
                                 .border(
-                                    width = 1.2.dp,
-                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                                    width = if (isSelected) 2.5.dp else 1.2.dp,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)
+                                    },
                                     shape = Shape14
                                 )
-                                .clickable { onPreviewPhoto(photo) }
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedPhotoIds = if (isSelected) {
+                                                selectedPhotoIds - photo.id
+                                            } else {
+                                                selectedPhotoIds + photo.id
+                                            }
+                                        } else {
+                                            onPreviewPhoto(photo)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        isSelectionMode = true
+                                        selectedPhotoIds = selectedPhotoIds + photo.id
+                                    }
+                                )
                                 .testTag("day_photo_thumb_${photo.id}")
                         ) {
                             LocalPhotoThumbnail(
                                 filePath = photo.filePath,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.65f),
-                                onClick = { onDeletePhoto(photo) },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(24.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = strings.delete,
-                                        tint = Color(0xFFFF5252),
-                                        modifier = Modifier.size(13.dp)
-                                    )
+                            if (isSelectionMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            if (isSelected) Color.Black.copy(alpha = 0.25f) else Color.Transparent
+                                        )
+                                )
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                    contentDescription = strings.selectMode,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                )
+                            } else {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    onClick = { onDeletePhoto(photo) },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .minimumInteractiveComponentSize()
+                                        .padding(4.dp)
+                                        .size(24.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = strings.delete,
+                                            tint = Color(0xFFFF5252),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

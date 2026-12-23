@@ -23,6 +23,8 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.R
+import com.example.cloud.RemoteAlarmController
+import com.example.cloud.RemoteAlertStatus
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
 import com.example.data.AlarmSoundType
@@ -30,8 +32,11 @@ import com.example.data.AppLanguage
 import com.example.data.ClockAlertKind
 import com.example.data.SettingsStore
 import com.example.localization.stringsFor
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -78,6 +83,11 @@ class AlarmRingingService : Service() {
     private var currentSnoozeMaxCount: Int = 0
     private var currentSnoozeUsedCount: Int = 0
     private var currentIsTest: Boolean = false
+    private var activeRemoteAlertId: String? = null
+    private var remoteWatchJob: Job? = null
+    private val remoteController: RemoteAlarmController? by lazy {
+        runCatching { RemoteAlarmController(applicationContext) }.getOrNull()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -279,6 +289,86 @@ class AlarmRingingService : Service() {
 
         mainHandler.removeCallbacks(autoStopRunnable)
         mainHandler.postDelayed(autoStopRunnable, 5 * 60_000L)
+
+        startRemoteAlertSync()
+    }
+
+    private fun startRemoteAlertSync() {
+        remoteWatchJob?.cancel()
+        remoteWatchJob = null
+        activeRemoteAlertId = null
+        if (currentIsTest) return
+        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        if (uid.isNullOrBlank()) return
+        val ctrl = remoteController ?: return
+
+        val entityId = when (currentAlertKind) {
+            ClockAlertKind.TIMER -> currentTimerId
+            ClockAlertKind.CLOCK_ALARM -> currentClockAlarmId
+            ClockAlertKind.HABIT_REMINDER -> currentReminderId
+        }
+        val myDeviceId = SettingsStore.getOrCreateDeviceId(applicationContext)
+        val alertId = ctrl.buildAlertId(myDeviceId, currentAlertKind, entityId)
+        activeRemoteAlertId = alertId
+
+        remoteWatchJob = serviceScope.launch {
+            val enabled = runCatching {
+                SettingsStore(applicationContext).settingsFlow.first().cloudRemoteAlarmEnabled
+            }.getOrDefault(true)
+            if (!enabled) return@launch
+
+            ctrl.publishRingingAlert(
+                alertId = alertId,
+                deviceId = myDeviceId,
+                alertKind = currentAlertKind,
+                label = currentHabitName,
+                emoji = currentEmoji,
+                habitIdLocal = currentHabitId,
+                snoozeMinutes = currentSnoozeMinutes
+            )
+
+            ctrl.observeMyAlertRemoteCommand(alertId, myDeviceId).collect { status ->
+                val action = when (status) {
+                    RemoteAlertStatus.DISMISSED -> ACTION_DISMISS
+                    RemoteAlertStatus.SNOOZED -> ACTION_SNOOZE
+                    RemoteAlertStatus.DONE -> ACTION_DONE
+                    RemoteAlertStatus.RINGING -> return@collect
+                }
+                withContext(Dispatchers.Main) {
+                    val cmdIntent = Intent(applicationContext, AlarmRingingService::class.java).apply {
+                        this.action = action
+                        putExtra(AlarmScheduler.EXTRA_ALERT_KIND, currentAlertKind.name)
+                        putExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+                        putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
+                        putExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+                        putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
+                        putExtra(AlarmScheduler.EXTRA_HABIT_NAME, currentHabitName)
+                        putExtra(AlarmScheduler.EXTRA_EMOJI, currentEmoji)
+                        putExtra(AlarmScheduler.EXTRA_SOUND_TYPE, currentSoundType)
+                        putExtra(AlarmScheduler.EXTRA_SOUND_URI, currentSoundUri)
+                        putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, currentBgImageUri)
+                        putExtra(AlarmScheduler.EXTRA_VIBRATE, currentVibrate)
+                        putExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, currentGradualVolume)
+                        putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, currentSnoozeMinutes)
+                        putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, currentSnoozeMaxCount)
+                        putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, currentSnoozeUsedCount)
+                        putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
+                    }
+                    onStartCommand(cmdIntent, 0, 0)
+                }
+            }
+        }
+    }
+
+    private fun clearRemoteAlertIfNeeded() {
+        remoteWatchJob?.cancel()
+        remoteWatchJob = null
+        val alertId = activeRemoteAlertId ?: return
+        activeRemoteAlertId = null
+        val ctrl = remoteController ?: return
+        serviceScope.launch {
+            ctrl.clearAlert(alertId)
+        }
     }
 
     private fun buildAlarmActivityIntent(): Intent =
@@ -562,12 +652,14 @@ class AlarmRingingService : Service() {
     }
 
     private fun stopAlarmAndSelf() {
+        clearRemoteAlertIfNeeded()
         stopPlaybackOnly()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        clearRemoteAlertIfNeeded()
         stopPlaybackOnly()
         super.onDestroy()
     }

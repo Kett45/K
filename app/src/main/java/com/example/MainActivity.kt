@@ -116,6 +116,7 @@ import com.example.ui.components.HabitEditorSheet
 import com.example.ui.components.OnboardingGuideDialog
 import com.example.ui.components.PinnedDayTimelineBar
 import com.example.ui.components.QuickCameraDialog
+import com.example.ui.components.RemoteAlarmBannerHost
 import com.example.ui.components.TelegramMicButton
 import com.example.ui.components.VoiceRecordingOverlayBar
 import com.example.ui.screens.AnalyticsArchiveScreen
@@ -389,18 +390,24 @@ fun AdatyAppRoot(
                     SnackbarHost(hostState = snackbarHostState)
                 }
             ) { innerPadding ->
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    AdatyNavHostContent(
-                        navController = navController,
-                        viewModel = viewModel,
-                        snackbarHostState = snackbarHostState,
-                        modalState = modalState,
-                        baseDensity = baseDensity
+                    RemoteAlarmBannerHost(
+                        deviceId = chromeConfig.settings.deviceId,
+                        enabled = chromeConfig.settings.cloudRemoteAlarmEnabled
                     )
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AdatyNavHostContent(
+                            navController = navController,
+                            viewModel = viewModel,
+                            snackbarHostState = snackbarHostState,
+                            modalState = modalState,
+                            baseDensity = baseDensity
+                        )
+                    }
                 }
             }
 

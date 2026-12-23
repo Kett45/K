@@ -14,19 +14,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,13 +49,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.AdatyApplication
+import com.example.cloud.CloudSyncUiState
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.signOutGoogle
+import com.example.data.AppSettings
 import com.example.localization.LocalAppStrings
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val AccountCardShape = RoundedCornerShape(22.dp)
 private val AccountButtonShape = RoundedCornerShape(14.dp)
@@ -64,6 +76,7 @@ fun AccountSyncCard(
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as? AdatyApplication }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -71,6 +84,11 @@ fun AccountSyncCard(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
+
+    val syncState by (app?.cloudSyncEngine?.uiState ?: flowOf(CloudSyncUiState()))
+        .collectAsStateWithLifecycle(initialValue = CloudSyncUiState())
+    val settings by (app?.settingsStore?.settingsFlow ?: flowOf(AppSettings()))
+        .collectAsStateWithLifecycle(initialValue = AppSettings())
 
     DisposableEffect(Unit) {
         val auth = runCatching { Firebase.auth }.getOrNull()
@@ -84,6 +102,15 @@ fun AccountSyncCard(
     }
 
     val user = currentUser
+    val lastSyncedLabel = remember(syncState.lastSyncedAtMs, strings) {
+        if (syncState.lastSyncedAtMs <= 0L) {
+            strings.cloudNeverSynced
+        } else {
+            val formatted = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                .format(Date(syncState.lastSyncedAtMs))
+            String.format(strings.cloudLastSyncedFormat, formatted)
+        }
+    }
 
     Surface(
         shape = AccountCardShape,
@@ -187,6 +214,7 @@ fun AccountSyncCard(
                             onAuthSuccess = {
                                 isLoading = false
                                 errorMessage = null
+                                app?.cloudSyncEngine?.triggerFullSync()
                             },
                             onAuthError = { msg ->
                                 isLoading = false
@@ -278,6 +306,82 @@ fun AccountSyncCard(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (syncState.isSyncing) strings.cloudSyncingStatus else lastSyncedLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { app?.cloudSyncEngine?.triggerFullSync(forceMediaCellular = true) },
+                        enabled = !syncState.isSyncing,
+                        shape = AccountButtonShape,
+                        modifier = Modifier.testTag("settings_sync_now_btn")
+                    ) {
+                        if (syncState.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.cloudSyncNowButton, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (!syncState.errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = "${strings.cloudSyncErrorPrefix}: ${syncState.errorMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                // Toggle: Media Sync (chunked 512 KiB Blob)
+                CloudOptionSwitchRow(
+                    title = strings.cloudMediaSyncToggle,
+                    subtitle = strings.cloudMediaSyncDesc,
+                    checked = settings.cloudMediaSyncEnabled,
+                    onCheckedChange = { checked ->
+                        scope.launch { app?.settingsStore?.setCloudMediaSyncEnabled(checked) }
+                    },
+                    testTag = "settings_cloud_media_sync_toggle"
+                )
+
+                // Toggle: Wi-Fi-only media sync
+                if (settings.cloudMediaSyncEnabled) {
+                    CloudOptionSwitchRow(
+                        title = strings.cloudWifiOnlyMediaToggle,
+                        subtitle = strings.cloudWifiOnlyMediaDesc,
+                        checked = settings.cloudWifiOnlyMedia,
+                        onCheckedChange = { checked ->
+                            scope.launch { app?.settingsStore?.setCloudWifiOnlyMedia(checked) }
+                        },
+                        testTag = "settings_cloud_wifi_only_toggle"
+                    )
+                }
+
+                // Toggle: Remote Alarm Control across devices
+                CloudOptionSwitchRow(
+                    title = strings.cloudRemoteAlarmToggle,
+                    subtitle = strings.cloudRemoteAlarmDesc,
+                    checked = settings.cloudRemoteAlarmEnabled,
+                    onCheckedChange = { checked ->
+                        scope.launch { app?.settingsStore?.setCloudRemoteAlarmEnabled(checked) }
+                    },
+                    testTag = "settings_cloud_remote_alarm_toggle"
+                )
+
                 Text(
                     text = strings.cloudFreePlanNote,
                     style = MaterialTheme.typography.labelSmall,
@@ -321,7 +425,10 @@ fun AccountSyncCard(
                         confirmSignOut = false
                         signOutGoogle(
                             credentialManager = credentialManager,
-                            scope = scope
+                            scope = scope,
+                            onBeforeSignOut = {
+                                app?.cloudSyncEngine?.stopSync()
+                            }
                         )
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -337,6 +444,39 @@ fun AccountSyncCard(
                     Text(strings.cancel)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun CloudOptionSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
         )
     }
 }

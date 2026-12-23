@@ -21,9 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ClockAlarmEntity::class,
         TimerEntity::class,
         TimerPresetEntity::class,
-        WorldCityEntity::class
+        WorldCityEntity::class,
+        SyncMetadataEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -40,6 +41,7 @@ abstract class AdatyDatabase : RoomDatabase() {
     abstract fun timerDao(): TimerDao
     abstract fun timerPresetDao(): TimerPresetDao
     abstract fun worldCityDao(): WorldCityDao
+    abstract fun syncMetadataDao(): SyncMetadataDao
 
     companion object {
         @Volatile
@@ -203,6 +205,33 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_metadata` (
+                        `entityType` TEXT NOT NULL,
+                        `localKey` TEXT NOT NULL,
+                        `syncId` TEXT NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        `deleted` INTEGER NOT NULL,
+                        `cloudStatus` TEXT NOT NULL,
+                        `progressCurrent` INTEGER NOT NULL,
+                        `progressTotal` INTEGER NOT NULL,
+                        `remoteSha256` TEXT,
+                        `remoteTotalBytes` INTEGER NOT NULL,
+                        `remoteFileName` TEXT,
+                        `remoteMimeType` TEXT,
+                        `lastError` TEXT,
+                        PRIMARY KEY(`entityType`, `localKey`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_sync_metadata_syncId` ON `sync_metadata` (`syncId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_metadata_entityType_deleted` ON `sync_metadata` (`entityType`, `deleted`)")
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -219,7 +248,8 @@ abstract class AdatyDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .build()
                     .also { INSTANCE = it }

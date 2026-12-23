@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "SyncItem": {
+      "title": "SyncItem",
+      "description": "Structured Adaty app record synced across user devices with Last-Write-Wins and soft delete.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "slot",
+            "habit",
+            "day_entry",
+            "day_note",
+            "goal",
+            "reminder",
+            "clock_alarm",
+            "timer",
+            "timer_preset",
+            "world_city",
+            "streak_freeze",
+            "settings"
+          ]
+        },
+        "updatedAtMs": { "type": "integer", "minimum": 0 },
+        "deleted": { "type": "boolean" },
+        "payload": { "type": "string", "maxLength": 100000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "entityType", "updatedAtMs", "deleted", "payload", "createdAt", "updatedAt"]
+    },
+    "MediaFile": {
+      "title": "MediaFile",
+      "description": "Parent manifest document for chunked voice notes and day photos stored as raw 512 KiB Blob chunks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["voice_note", "day_photo"] },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 200 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "totalBytes": { "type": "integer", "minimum": 0, "maximum": 15728640 },
+        "chunkSizeBytes": { "type": "integer", "minimum": 1, "maximum": 524288 },
+        "totalChunks": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "uploadStatus": { "type": "string", "enum": ["UPLOADING", "READY", "FAILED"] },
+        "updatedAtMs": { "type": "integer", "minimum": 0 },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "mediaType",
+        "date",
+        "title",
+        "fileName",
+        "mimeType",
+        "durationMs",
+        "totalBytes",
+        "chunkSizeBytes",
+        "totalChunks",
+        "sha256",
+        "uploadStatus",
+        "updatedAtMs",
+        "deleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Single raw binary Blob chunk (<= 512 KiB) belonging to a MediaFile manifest.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "chunkIndex": { "type": "integer", "minimum": 0, "maximum": 31 },
+        "byteLength": { "type": "integer", "minimum": 1, "maximum": 524288 },
+        "chunkSha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "payload": { "type": "string", "format": "byte" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mediaId", "chunkIndex", "byteLength", "chunkSha256", "payload", "createdAt"]
+    },
+    "ActiveAlert": {
+      "title": "ActiveAlert",
+      "description": "Real-time ringing alarm or timer state enabling cross-device remote dismiss, snooze, or done commands.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "alertKind": { "type": "string", "enum": ["HABIT_REMINDER", "CLOCK_ALARM", "TIMER"] },
+        "label": { "type": "string", "maxLength": 200 },
+        "emoji": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["RINGING", "DISMISSED", "SNOOZED", "DONE"] },
+        "habitIdLocal": { "type": "integer", "minimum": -1 },
+        "snoozeMinutes": { "type": "integer", "minimum": 0, "maximum": 180 },
+        "startedAtMs": { "type": "integer", "minimum": 0 },
+        "updatedByDeviceId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "alertKind",
+        "label",
+        "emoji",
+        "status",
+        "habitIdLocal",
+        "snoozeMinutes",
+        "startedAtMs",
+        "updatedByDeviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}/syncItems/{itemId}": {
+      "schema": { "$ref": "#/entities/SyncItem" },
+      "description": "Per-user structured sync records (habits, slots, entries, notes, goals, alarms, timers, settings)."
+    },
+    "/users/{userId}/mediaFiles/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaFile" },
+      "description": "Per-user audio and photo manifest documents for chunked Blob sync."
+    },
+    "/users/{userId}/mediaFiles/{mediaId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Per-user raw 512 KiB binary chunks for a MediaFile."
+    },
+    "/users/{userId}/activeAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ActiveAlert" },
+      "description": "Per-user active ringing alerts for remote dismissal/snooze/done across devices."
+    }
+  }
+}

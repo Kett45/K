@@ -6,4 +6,7 @@
     <files-path
         name="day_photos"
         path="day_photos/" />
+    <files-path
+        name="voice_notes"
+        path="voice_notes/" />
 </paths>

@@ -420,6 +420,48 @@ interface AppStrings {
     val clockTimerPresetsTitle: String
     val clockTimerActiveTitle: String
 
+    // Sharing, Multi-Select & Playback Speed
+    val share: String
+    val selectMode: String
+    val selectAll: String
+    val clearSelection: String
+    val shareSelected: String
+    val shareNoValidFiles: String
+    val shareSkippedMissingFormat: String
+    val selectedCountFormat: String
+    val playbackSpeedLabel: String
+    val timerDefaultName: String
+
+    // Cloud Sync & Chunked Media Sync
+    val cloudSyncNowButton: String
+    val cloudSyncingStatus: String
+    val cloudSyncIdleStatus: String
+    val cloudSyncErrorPrefix: String
+    val cloudLastSyncedFormat: String
+    val cloudNeverSynced: String
+    val cloudWifiOnlyMediaToggle: String
+    val cloudWifiOnlyMediaDesc: String
+    val cloudMediaSyncToggle: String
+    val cloudMediaSyncDesc: String
+    val cloudMediaStatusSynced: String
+    val cloudMediaStatusCloudOnly: String
+    val cloudMediaStatusUploadingFormat: String
+    val cloudMediaStatusDownloadingFormat: String
+    val cloudMediaStatusError: String
+    val cloudMediaStatusTooLarge: String
+    val cloudMediaTapToDownload: String
+    val cloudMediaRetry: String
+    val cloudRemoteAlarmToggle: String
+    val cloudRemoteAlarmDesc: String
+
+    // Remote Cross-Device Alarm Control
+    val remoteAlarmBannerTitleFormat: String
+    val remoteTimerBannerTitleFormat: String
+    val remoteAlarmStopBtn: String
+    val remoteAlarmSnoozeBtn: String
+    val remoteAlarmDoneBtn: String
+    val remoteAlarmSendingAction: String
+
     // Month & Weekday names
     val monthNames: List<String>
     val weekdayShortIso: List<String> // Index 0 = Monday .. 6 = Sunday
@@ -606,7 +648,7 @@ object ArabicStrings : AppStrings {
     override val cloudSignOutConfirmTitle = "تسجيل الخروج؟"
     override val cloudSignOutConfirmBody = "ستتوقف المزامنة السحابية على هذا الجهاز، وتبقى بياناتك المحلية محفوظة عليه."
     override val cloudSignInErrorPrefix = "تعذّر تسجيل الدخول"
-    override val cloudFreePlanNote = "يعمل ضمن الخطة المجانية: مزامنة البيانات والمنبهات عبر Firestore (التايمر يبقى محليًا والوسائط محفوظة على جهازك)."
+    override val cloudFreePlanNote = "مزامنة البيانات والإعدادات والملفات الصوتية والصور (بتقنية التقطيع الآمن 512 KiB) وإيقاف المنبهات عن بُعد عبر Firestore."
     override val calViewAgenda = "جدول المواعيد"
     override val calViewDay = "يوم"
     override val calViewThreeDay = "3 أيام"
@@ -814,6 +856,42 @@ object ArabicStrings : AppStrings {
     override val clockTimerFinishedTitle = "انتهى المؤقت!"
     override val clockTimerPresetsTitle = "أوقات سريعة محفوظة"
     override val clockTimerActiveTitle = "المؤقتات النشطة"
+    override val share = "مشاركة"
+    override val selectMode = "تحديد"
+    override val selectAll = "تحديد الكل"
+    override val clearSelection = "إلغاء التحديد"
+    override val shareSelected = "مشاركة المحدد"
+    override val shareNoValidFiles = "لم يتم العثور على ملفات صالحة للمشاركة على الجهاز."
+    override val shareSkippedMissingFormat = "تم تخطي %d ملف غير موجود على الجهاز."
+    override val selectedCountFormat = "تم تحديد %d"
+    override val playbackSpeedLabel = "سرعة التشغيل"
+    override val timerDefaultName = "مؤقت"
+    override val cloudSyncNowButton = "مزامنة الآن"
+    override val cloudSyncingStatus = "جارٍ المزامنة…"
+    override val cloudSyncIdleStatus = "متزامن"
+    override val cloudSyncErrorPrefix = "تعذّرت المزامنة"
+    override val cloudLastSyncedFormat = "آخر مزامنة: %s"
+    override val cloudNeverSynced = "لم تتم المزامنة بعد"
+    override val cloudWifiOnlyMediaToggle = "مزامنة الصور والتسجيلات عبر Wi-Fi فقط"
+    override val cloudWifiOnlyMediaDesc = "يوفر باقة الإنترنت عند رفع أو تنزيل الملفات المقطّعة."
+    override val cloudMediaSyncToggle = "مزامنة ملفات الصوت والصور سحابياً"
+    override val cloudMediaSyncDesc = "يقطّع الملفات إلى أجزاء 512 KiB ويجمعها على الأجهزة الأخرى."
+    override val cloudMediaStatusSynced = "متزامن"
+    override val cloudMediaStatusCloudOnly = "في السحابة"
+    override val cloudMediaStatusUploadingFormat = "رفع %d/%d"
+    override val cloudMediaStatusDownloadingFormat = "تنزيل %d/%d"
+    override val cloudMediaStatusError = "فشلت المزامنة"
+    override val cloudMediaStatusTooLarge = "أكبر من 15MB"
+    override val cloudMediaTapToDownload = "تنزيل"
+    override val cloudMediaRetry = "إعادة المحاولة"
+    override val cloudRemoteAlarmToggle = "إيقاف المنبهات عن بُعد"
+    override val cloudRemoteAlarmDesc = "يتيح إيقاف أو تأجيل المنبهات التي ترن على جهاز آخر بنفس الحساب."
+    override val remoteAlarmBannerTitleFormat = "منبه «%s» يرن الآن على جهاز آخر"
+    override val remoteTimerBannerTitleFormat = "مؤقت «%s» انتهى ويرن على جهاز آخر"
+    override val remoteAlarmStopBtn = "إيقاف"
+    override val remoteAlarmSnoozeBtn = "تأجيل"
+    override val remoteAlarmDoneBtn = "تم"
+    override val remoteAlarmSendingAction = "جارٍ الإرسال…"
     override val monthNames = listOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
@@ -995,7 +1073,7 @@ object GermanStrings : AppStrings {
     override val cloudSignOutConfirmTitle = "Abmelden?"
     override val cloudSignOutConfirmBody = "Die Cloud-Synchronisation wird auf diesem Gerät gestoppt. Deine lokalen Daten bleiben erhalten."
     override val cloudSignInErrorPrefix = "Anmeldung fehlgeschlagen"
-    override val cloudFreePlanNote = "Läuft im kostenlosen Tarif: Sync für Daten & Wecker über Firestore (Timer bleiben lokal, Medien auf dem Gerät)."
+    override val cloudFreePlanNote = "Synchronisiert Daten, Einstellungen, Sprachnotizen & Fotos (512-KiB-Chunks) sowie Remote-Wecker über Firestore."
     override val calViewAgenda = "Terminübersicht"
     override val calViewDay = "Tag"
     override val calViewThreeDay = "3 Tage"
@@ -1197,6 +1275,42 @@ object GermanStrings : AppStrings {
     override val clockTimerFinishedTitle = "Timer abgelaufen!"
     override val clockTimerPresetsTitle = "Gespeicherte Vorlagen"
     override val clockTimerActiveTitle = "Aktive Timer"
+    override val share = "Teilen"
+    override val selectMode = "Auswählen"
+    override val selectAll = "Alle"
+    override val clearSelection = "Auswahl aufheben"
+    override val shareSelected = "Auswahl teilen"
+    override val shareNoValidFiles = "Keine gültigen lokalen Dateien zum Teilen gefunden."
+    override val shareSkippedMissingFormat = "%d fehlende Datei(en) übersprungen."
+    override val selectedCountFormat = "%d ausgewählt"
+    override val playbackSpeedLabel = "Tempo"
+    override val timerDefaultName = "Timer"
+    override val cloudSyncNowButton = "Jetzt synchronisieren"
+    override val cloudSyncingStatus = "Synchronisiere…"
+    override val cloudSyncIdleStatus = "Synchronisiert"
+    override val cloudSyncErrorPrefix = "Sync-Fehler"
+    override val cloudLastSyncedFormat = "Zuletzt: %s"
+    override val cloudNeverSynced = "Noch nicht synchronisiert"
+    override val cloudWifiOnlyMediaToggle = "Medien nur über WLAN synchronisieren"
+    override val cloudWifiOnlyMediaDesc = "Spart mobile Daten beim Hoch- und Herunterladen von Chunks."
+    override val cloudMediaSyncToggle = "Sprachnotizen & Fotos in Cloud sichern"
+    override val cloudMediaSyncDesc = "Teilt Dateien in 512-KiB-Blöcke und setzt sie auf anderen Geräten zusammen."
+    override val cloudMediaStatusSynced = "Synchronisiert"
+    override val cloudMediaStatusCloudOnly = "In der Cloud"
+    override val cloudMediaStatusUploadingFormat = "Upload %d/%d"
+    override val cloudMediaStatusDownloadingFormat = "Download %d/%d"
+    override val cloudMediaStatusError = "Sync fehlgeschlagen"
+    override val cloudMediaStatusTooLarge = "Über 15 MB"
+    override val cloudMediaTapToDownload = "Laden"
+    override val cloudMediaRetry = "Erneut"
+    override val cloudRemoteAlarmToggle = "Wecker aus der Ferne steuern"
+    override val cloudRemoteAlarmDesc = "Stoppt oder schlummern Wecker, die auf einem anderen Gerät klingeln."
+    override val remoteAlarmBannerTitleFormat = "Wecker „%s“ klingelt auf einem anderen Gerät"
+    override val remoteTimerBannerTitleFormat = "Timer „%s“ klingelt auf einem anderen Gerät"
+    override val remoteAlarmStopBtn = "Stopp"
+    override val remoteAlarmSnoozeBtn = "Schlummern"
+    override val remoteAlarmDoneBtn = "Erledigt"
+    override val remoteAlarmSendingAction = "Wird gesendet…"
     override val monthNames = listOf(
         "Januar", "Februar", "März", "April", "Mai", "Juni",
         "Juli", "August", "September", "Oktober", "November", "Dezember"

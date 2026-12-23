@@ -416,12 +416,21 @@ class AdatyRepository(
 
     // --- Voice Notes ---
     suspend fun renameVoiceNote(note: VoiceNoteEntity, newTitle: String) {
-        db.voiceNoteDao().update(note.copy(title = newTitle.trim()))
+        val trimmed = newTitle.trim()
+        db.voiceNoteDao().update(note.copy(title = trimmed))
+        runCatching {
+            (context.applicationContext as? com.example.AdatyApplication)
+                ?.cloudSyncEngine?.notifyVoiceNoteRenamed(note.id, trimmed)
+        }
     }
 
     suspend fun deleteVoiceNote(note: VoiceNoteEntity) {
         db.voiceNoteDao().delete(note)
         runCatching { File(note.filePath).delete() }
+        runCatching {
+            (context.applicationContext as? com.example.AdatyApplication)
+                ?.cloudSyncEngine?.notifyLocalMediaDeleted(com.example.data.SyncEntityType.VOICE_NOTE, note.id)
+        }
     }
 
     // --- Day Photos ---
@@ -462,6 +471,10 @@ class AdatyRepository(
     suspend fun deleteDayPhoto(photo: DayPhotoEntity) {
         db.dayPhotoDao().delete(photo)
         runCatching { File(photo.filePath).delete() }
+        runCatching {
+            (context.applicationContext as? com.example.AdatyApplication)
+                ?.cloudSyncEngine?.notifyLocalMediaDeleted(com.example.data.SyncEntityType.DAY_PHOTO, photo.id)
+        }
     }
 
     // --- Goals ---

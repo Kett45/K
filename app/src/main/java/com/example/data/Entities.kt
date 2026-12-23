@@ -410,7 +410,12 @@ data class AppSettings(
     val customUiScale: Float = 1.0f,
     val customFontScale: Float = 1.0f,
     val clockFaceStyle: ClockFaceStyle = ClockFaceStyle.DIGITAL_MODERN,
-    val visibility: UiVisibilitySettings = UiVisibilitySettings()
+    val visibility: UiVisibilitySettings = UiVisibilitySettings(),
+    val cloudMediaSyncEnabled: Boolean = true,
+    val cloudWifiOnlyMedia: Boolean = true,
+    val cloudRemoteAlarmEnabled: Boolean = true,
+    val lastSyncedAtMs: Long = 0L,
+    val deviceId: String = ""
 ) {
     fun resolvedStartIsoDay(): Int = when (firstDayMode) {
         FirstDayMode.AUTO -> 1

@@ -1,0 +1,238 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPastOrNowTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidSyncEntityType(t) {
+      return t in [
+        'slot',
+        'habit',
+        'day_entry',
+        'day_note',
+        'goal',
+        'reminder',
+        'clock_alarm',
+        'timer',
+        'timer_preset',
+        'world_city',
+        'streak_freeze',
+        'settings'
+      ];
+    }
+
+    function isValidSyncItem(data, userId) {
+      return data.keys().hasOnly([
+          'userId',
+          'entityType',
+          'updatedAtMs',
+          'deleted',
+          'payload',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.entityType is string && isValidSyncEntityType(data.entityType) &&
+        data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+        data.deleted is bool &&
+        data.payload is string && data.payload.size() <= 100000 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidMediaFile(data, userId) {
+      return data.keys().hasOnly([
+          'userId',
+          'mediaType',
+          'date',
+          'title',
+          'fileName',
+          'mimeType',
+          'durationMs',
+          'totalBytes',
+          'chunkSizeBytes',
+          'totalChunks',
+          'sha256',
+          'uploadStatus',
+          'updatedAtMs',
+          'deleted',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.mediaType in ['voice_note', 'day_photo'] &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        data.title is string && data.title.size() <= 200 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+        data.durationMs is int && data.durationMs >= 0 &&
+        data.totalBytes is int && data.totalBytes >= 0 && data.totalBytes <= 15728640 &&
+        data.chunkSizeBytes is int && data.chunkSizeBytes >= 1 && data.chunkSizeBytes <= 524288 &&
+        data.totalChunks is int && data.totalChunks >= 0 && data.totalChunks <= 32 &&
+        data.sha256 is string && data.sha256.size() <= 64 &&
+        data.uploadStatus in ['UPLOADING', 'READY', 'FAILED'] &&
+        data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+        data.deleted is bool &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidMediaChunk(data, userId, mediaId) {
+      return data.keys().hasOnly([
+          'userId',
+          'mediaId',
+          'chunkIndex',
+          'byteLength',
+          'chunkSha256',
+          'payload',
+          'createdAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.mediaId is string && data.mediaId == mediaId &&
+        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 32 &&
+        data.byteLength is int && data.byteLength >= 1 && data.byteLength <= 524288 &&
+        data.chunkSha256 is string && data.chunkSha256.size() == 64 &&
+        data.payload is bytes && data.payload.size() > 0 && data.payload.size() <= 524288 &&
+        data.payload.size() == data.byteLength &&
+        isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    function isValidActiveAlert(data, userId) {
+      return data.keys().hasOnly([
+          'userId',
+          'deviceId',
+          'alertKind',
+          'label',
+          'emoji',
+          'status',
+          'habitIdLocal',
+          'snoozeMinutes',
+          'startedAtMs',
+          'updatedByDeviceId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 80 &&
+        data.alertKind in ['HABIT_REMINDER', 'CLOCK_ALARM', 'TIMER'] &&
+        data.label is string && data.label.size() <= 200 &&
+        data.emoji is string && data.emoji.size() <= 16 &&
+        data.status in ['RINGING', 'DISMISSED', 'SNOOZED', 'DONE'] &&
+        data.habitIdLocal is int && data.habitIdLocal >= -1 &&
+        data.snoozeMinutes is int && data.snoozeMinutes >= 0 && data.snoozeMinutes <= 180 &&
+        data.startedAtMs is int && data.startedAtMs >= 0 &&
+        data.updatedByDeviceId is string && data.updatedByDeviceId.size() >= 1 && data.updatedByDeviceId.size() <= 80 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      match /syncItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(itemId) && isValidSyncItem(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidSyncItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().entityType == existing().entityType &&
+          incoming().createdAt == existing().createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'updatedAtMs',
+            'deleted',
+            'payload',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /mediaFiles/{mediaId} {
+        allow get: if isOwner(userId) && isValidId(mediaId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(mediaId) && isValidMediaFile(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(mediaId) &&
+          isValidMediaFile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().mediaType == existing().mediaType &&
+          incoming().createdAt == existing().createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'date',
+            'title',
+            'fileName',
+            'mimeType',
+            'durationMs',
+            'totalBytes',
+            'chunkSizeBytes',
+            'totalChunks',
+            'sha256',
+            'uploadStatus',
+            'updatedAtMs',
+            'deleted',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(mediaId);
+
+        match /chunks/{chunkId} {
+          allow get: if isOwner(userId) && isValidId(mediaId) && isValidId(chunkId);
+          allow list: if isOwner(userId) && isValidId(mediaId);
+          allow create: if isOwner(userId) && isValidId(mediaId) && isValidId(chunkId) &&
+            isValidMediaChunk(incoming(), userId, mediaId);
+          allow update: if isOwner(userId) && isValidId(mediaId) && isValidId(chunkId) &&
+            isValidMediaChunk(incoming(), userId, mediaId) &&
+            incoming().userId == existing().userId &&
+            incoming().mediaId == existing().mediaId &&
+            incoming().chunkIndex == existing().chunkIndex &&
+            incoming().createdAt == existing().createdAt &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'byteLength',
+              'chunkSha256',
+              'payload'
+            ]);
+          allow delete: if isOwner(userId) && isValidId(mediaId) && isValidId(chunkId);
+        }
+      }
+
+      match /activeAlerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(alertId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(alertId) && isValidActiveAlert(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(alertId) &&
+          isValidActiveAlert(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().deviceId == existing().deviceId &&
+          incoming().createdAt == existing().createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'updatedByDeviceId',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(alertId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

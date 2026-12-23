@@ -32,6 +32,9 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -41,6 +44,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,14 +55,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -71,6 +79,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +103,7 @@ import com.example.ui.components.habitIconFor
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
+import com.example.util.MediaShareHelper
 import com.example.util.formatNumberClean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -148,7 +158,7 @@ private data class HabitRangeSummaryItem(
     val totalNumberSum: Double
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun AnalyticsArchiveScreen(
     uiState: AnalyticsUiState,
@@ -168,6 +178,7 @@ fun AnalyticsArchiveScreen(
         return
     }
 
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
     val isAr = strings.language == AppLanguage.AR
     val adatyColors = LocalAdatyColors.current
@@ -216,6 +227,12 @@ fun AnalyticsArchiveScreen(
     var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
     var renamingPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
     var renamingVoice by remember { mutableStateOf<VoiceNoteEntity?>(null) }
+
+    var voicePlaybackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var isPhotoSelectMode by remember { mutableStateOf(false) }
+    var selectedPhotoIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var isVoiceSelectMode by remember { mutableStateOf(false) }
+    var selectedVoiceIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     // Effective date range: when isAllTime is active, strictly spans [earliestRecordedDate..today]
     val (effectiveStart, effectiveEnd) = remember(
@@ -1114,6 +1131,84 @@ fun AnalyticsArchiveScreen(
                         )
                     }
                 } else {
+                    item(key = "photos_action_bar", contentType = "analytics_action_bar") {
+                        Surface(
+                            shape = AnalyticsShape14,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isPhotoSelectMode) {
+                                        strings.selectedCountFormat.format(selectedPhotoIds.size)
+                                    } else {
+                                        "${rangeData.photos.size} Fotos"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isPhotoSelectMode) {
+                                    TextButton(
+                                        onClick = {
+                                            selectedPhotoIds = if (selectedPhotoIds.size == rangeData.photos.size) {
+                                                emptySet()
+                                            } else {
+                                                rangeData.photos.map { it.id }.toSet()
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (selectedPhotoIds.size == rangeData.photos.size) strings.clearSelection else strings.selectAll,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val paths = rangeData.photos.filter { it.id in selectedPhotoIds }.map { it.filePath }
+                                            MediaShareHelper.shareMultipleFiles(
+                                                context = context,
+                                                filePaths = paths,
+                                                mimeType = "image/*",
+                                                strings = strings
+                                            )
+                                        },
+                                        enabled = selectedPhotoIds.isNotEmpty(),
+                                        shape = CircleShape,
+                                        modifier = Modifier.testTag("analytics_photos_share_selected_btn")
+                                    ) {
+                                        Icon(Icons.Filled.Share, contentDescription = strings.shareSelected, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("${strings.share} (${selectedPhotoIds.size})")
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (isPhotoSelectMode) {
+                                            isPhotoSelectMode = false
+                                            selectedPhotoIds = emptySet()
+                                        } else {
+                                            isPhotoSelectMode = true
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("analytics_photos_select_mode_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPhotoSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                                        contentDescription = if (isPhotoSelectMode) strings.clearSelection else strings.selectMode,
+                                        tint = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                        }
+                    }
                     items(
                         items = rangeData.photos,
                         key = { "photo_archive_${it.id}" },
@@ -1125,15 +1220,32 @@ fun AnalyticsArchiveScreen(
                         val timeText = remember(photo.createdAt) {
                             formatTimeHhMm(photo.createdAt)
                         }
+                        val isSelected = photo.id in selectedPhotoIds
 
                         Surface(
                             shape = AnalyticsShape20,
-                            color = MaterialTheme.colorScheme.surface,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
-                            onClick = { previewPhoto = photo },
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(AnalyticsShape20)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isPhotoSelectMode) {
+                                            selectedPhotoIds = if (isSelected) selectedPhotoIds - photo.id else selectedPhotoIds + photo.id
+                                        } else {
+                                            previewPhoto = photo
+                                        }
+                                    },
+                                    onLongClick = {
+                                        isPhotoSelectMode = true
+                                        selectedPhotoIds = selectedPhotoIds + photo.id
+                                    }
+                                )
                                 .testTag("analytics_photo_card_${photo.id}")
                         ) {
                             Row(
@@ -1143,6 +1255,14 @@ fun AnalyticsArchiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                if (isPhotoSelectMode) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                        contentDescription = strings.selectMode,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                                 LocalPhotoThumbnail(
                                     filePath = photo.filePath,
                                     modifier = Modifier
@@ -1176,7 +1296,7 @@ fun AnalyticsArchiveScreen(
                                     TextButton(
                                         onClick = { onOpenDay(dateKey) },
                                         contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.height(26.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Text(
                                             text = "Zum Tag springen →",
@@ -1187,28 +1307,47 @@ fun AnalyticsArchiveScreen(
                                     }
                                 }
 
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    IconButton(
-                                        onClick = { renamingPhoto = photo },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Edit,
-                                            contentDescription = "Umbenennen",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onDeletePhoto(photo) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Delete,
-                                            contentDescription = strings.delete,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                if (!isPhotoSelectMode) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        IconButton(
+                                            onClick = {
+                                                MediaShareHelper.shareSingleFile(
+                                                    context = context,
+                                                    filePath = photo.filePath,
+                                                    mimeType = "image/*",
+                                                    title = photo.title,
+                                                    strings = strings
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("analytics_photo_share_${photo.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Share,
+                                                contentDescription = strings.share,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { renamingPhoto = photo }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Edit,
+                                                contentDescription = "Umbenennen",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDeletePhoto(photo) }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Delete,
+                                                contentDescription = strings.delete,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1227,12 +1366,122 @@ fun AnalyticsArchiveScreen(
                         )
                     }
                 } else {
+                    item(key = "voices_action_bar", contentType = "analytics_action_bar") {
+                        val voiceAccent = Color(0xFFFFEA00)
+                        Surface(
+                            shape = AnalyticsShape14,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, voiceAccent.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isVoiceSelectMode) {
+                                        strings.selectedCountFormat.format(selectedVoiceIds.size)
+                                    } else {
+                                        "${rangeData.voiceNotes.size} Aufnahmen"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                // Speed pill (1x -> 1.5x -> 2x)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (voicePlaybackSpeed > 1.05f) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    onClick = {
+                                        val next = MediaShareHelper.nextSpeed(voicePlaybackSpeed)
+                                        voicePlaybackSpeed = next
+                                        MediaShareHelper.applyPlaybackSpeed(mediaPlayerRef.value, next)
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("analytics_voice_speed_btn")
+                                ) {
+                                    Text(
+                                        text = MediaShareHelper.formatSpeedLabel(voicePlaybackSpeed),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = DisplayFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (voicePlaybackSpeed > 1.05f) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                                if (isVoiceSelectMode) {
+                                    TextButton(
+                                        onClick = {
+                                            selectedVoiceIds = if (selectedVoiceIds.size == rangeData.voiceNotes.size) {
+                                                emptySet()
+                                            } else {
+                                                rangeData.voiceNotes.map { it.id }.toSet()
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (selectedVoiceIds.size == rangeData.voiceNotes.size) strings.clearSelection else strings.selectAll,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val paths = rangeData.voiceNotes.filter { it.id in selectedVoiceIds }.map { it.filePath }
+                                            MediaShareHelper.shareMultipleFiles(
+                                                context = context,
+                                                filePaths = paths,
+                                                mimeType = "audio/*",
+                                                strings = strings
+                                            )
+                                        },
+                                        enabled = selectedVoiceIds.isNotEmpty(),
+                                        shape = CircleShape,
+                                        modifier = Modifier.testTag("analytics_voices_share_selected_btn")
+                                    ) {
+                                        Icon(Icons.Filled.Share, contentDescription = strings.shareSelected, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("${strings.share} (${selectedVoiceIds.size})")
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (isVoiceSelectMode) {
+                                            isVoiceSelectMode = false
+                                            selectedVoiceIds = emptySet()
+                                        } else {
+                                            isVoiceSelectMode = true
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("analytics_voices_select_mode_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isVoiceSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                                        contentDescription = if (isVoiceSelectMode) strings.clearSelection else strings.selectMode,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
                     items(
                         items = rangeData.voiceNotes,
                         key = { "voice_archive_${it.id}" },
                         contentType = { "analytics_voice_card" }
                     ) { voice ->
                         val isPlaying = playingVoiceId == voice.id
+                        val isSelected = voice.id in selectedVoiceIds
                         val dateKey = remember(voice.date) {
                             runCatching { DateKey.parse(voice.date) }.getOrDefault(today)
                         }
@@ -1243,77 +1492,108 @@ fun AnalyticsArchiveScreen(
                         val voiceAccent = Color(0xFFFFEA00)
                         Surface(
                             shape = AnalyticsShape20,
-                            color = MaterialTheme.colorScheme.surface,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
                             border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isPlaying) adatyColors.emeraldAccent else voiceAccent.copy(alpha = 0.55f)
+                                width = if (isSelected || isPlaying) 1.6.dp else 1.dp,
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    isPlaying -> adatyColors.emeraldAccent
+                                    else -> voiceAccent.copy(alpha = 0.55f)
+                                }
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(AnalyticsShape20)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (isVoiceSelectMode) {
+                                            selectedVoiceIds = if (isSelected) selectedVoiceIds - voice.id else selectedVoiceIds + voice.id
+                                        }
+                                    },
+                                    onLongClick = {
+                                        isVoiceSelectMode = true
+                                        selectedVoiceIds = selectedVoiceIds + voice.id
+                                    }
+                                )
                                 .testTag("analytics_voice_card_${voice.id}")
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Neon Play/Pause Button
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isPlaying) adatyColors.emeraldAccent else MaterialTheme.colorScheme.primary,
-                                    onClick = {
-                                        if (isPlaying) {
-                                            stopPlayback()
-                                        } else {
-                                            stopPlayback()
-                                            val file = File(voice.filePath)
-                                            if (file.exists()) {
-                                                runCatching {
-                                                    val mp = MediaPlayer()
-                                                    mediaPlayerRef.value = mp
-                                                    playingVoiceId = voice.id
-                                                    mp.setDataSource(file.absolutePath)
-                                                    mp.setOnPreparedListener { player ->
-                                                        if (mediaPlayerRef.value === player) {
-                                                            player.start()
-                                                        } else {
-                                                            player.release()
+                                if (isVoiceSelectMode) {
+                                    IconButton(
+                                        onClick = {
+                                            selectedVoiceIds = if (isSelected) selectedVoiceIds - voice.id else selectedVoiceIds + voice.id
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                            contentDescription = strings.selectMode,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    // Neon Play/Pause Button (48dp touch target)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isPlaying) adatyColors.emeraldAccent else MaterialTheme.colorScheme.primary,
+                                        onClick = {
+                                            if (isPlaying) {
+                                                stopPlayback()
+                                            } else {
+                                                stopPlayback()
+                                                val file = File(voice.filePath)
+                                                if (file.exists()) {
+                                                    runCatching {
+                                                        val mp = MediaPlayer()
+                                                        mediaPlayerRef.value = mp
+                                                        playingVoiceId = voice.id
+                                                        mp.setDataSource(file.absolutePath)
+                                                        mp.setOnPreparedListener { player ->
+                                                            if (mediaPlayerRef.value === player) {
+                                                                player.start()
+                                                                MediaShareHelper.applyPlaybackSpeed(player, voicePlaybackSpeed)
+                                                            } else {
+                                                                player.release()
+                                                            }
                                                         }
-                                                    }
-                                                    mp.setOnCompletionListener {
+                                                        mp.setOnCompletionListener {
+                                                            stopPlayback()
+                                                        }
+                                                        mp.setOnErrorListener { _, _, _ ->
+                                                            stopPlayback()
+                                                            true
+                                                        }
+                                                        mp.prepareAsync()
+                                                    }.onFailure {
                                                         stopPlayback()
                                                     }
-                                                    mp.setOnErrorListener { _, _, _ ->
-                                                        stopPlayback()
-                                                        true
-                                                    }
-                                                    mp.prepareAsync()
-                                                }.onFailure {
-                                                    stopPlayback()
                                                 }
                                             }
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("analytics_voice_play_${voice.id}")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                contentDescription = if (isPlaying) "Pause" else "Abspielen",
+                                                tint = Color(0xFF021318),
+                                                modifier = Modifier.size(24.dp)
+                                            )
                                         }
-                                    },
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .testTag("analytics_voice_play_${voice.id}")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                            contentDescription = if (isPlaying) "Pause" else "Abspielen",
-                                            tint = Color(0xFF021318),
-                                            modifier = Modifier.size(24.dp)
-                                        )
                                     }
                                 }
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = voice.title,
@@ -1324,15 +1604,17 @@ fun AnalyticsArchiveScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${strings.weekdayFull(dateKey.isoDayOfWeek())}, ${formatGermanDate(dateKey)} • $timeText Uhr • ${formatVoiceDurationMs(voice.durationMs)}",
+                                        text = "${strings.weekdayFull(dateKey.isoDayOfWeek())}, ${formatGermanDate(dateKey)} • $timeText Uhr • ${formatVoiceDurationMs(voice.durationMs)}${if (isPlaying) " • ${MediaShareHelper.formatSpeedLabel(voicePlaybackSpeed)}" else ""}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = voiceAccent,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     TextButton(
                                         onClick = { onOpenDay(dateKey) },
                                         contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.height(24.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Text(
                                             text = "Zum Tag springen →",
@@ -1343,30 +1625,51 @@ fun AnalyticsArchiveScreen(
                                     }
                                 }
 
-                                IconButton(
-                                    onClick = { renamingVoice = voice },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Edit,
-                                        contentDescription = strings.edit,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (isPlaying) stopPlayback()
-                                        onDeleteVoiceNote(voice)
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = strings.delete,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                if (!isVoiceSelectMode) {
+                                    IconButton(
+                                        onClick = {
+                                            MediaShareHelper.shareSingleFile(
+                                                context = context,
+                                                filePath = voice.filePath,
+                                                mimeType = "audio/*",
+                                                title = voice.title,
+                                                strings = strings
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("analytics_voice_share_${voice.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Share,
+                                            contentDescription = strings.share,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { renamingVoice = voice },
+                                        modifier = Modifier.testTag("analytics_voice_rename_${voice.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = strings.edit,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (isPlaying) stopPlayback()
+                                            onDeleteVoiceNote(voice)
+                                        },
+                                        modifier = Modifier.testTag("analytics_voice_delete_${voice.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = strings.delete,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1645,11 +1948,37 @@ fun FullScreenPhotoDialog(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val context = LocalContext.current
+                    val strings = LocalAppStrings.current
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        onClick = {
+                            MediaShareHelper.shareSingleFile(
+                                context = context,
+                                filePath = photo.filePath,
+                                mimeType = "image/*",
+                                title = photo.title,
+                                strings = strings
+                            )
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("fullscreen_photo_share_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = strings.share,
+                                tint = Color.White
+                            )
+                        }
+                    }
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                         onClick = onDelete,
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -1663,7 +1992,7 @@ fun FullScreenPhotoDialog(
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.2f),
                         onClick = onDismiss,
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

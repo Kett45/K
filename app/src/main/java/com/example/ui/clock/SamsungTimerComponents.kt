@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -773,3 +774,271 @@ fun SamsungActiveTimerRingCard(
         )
     }
 }
+
+/**
+ * Ultra-compact horizontal active/paused timer row stacked below the always-visible creator.
+ * Displays the timer name opposite the countdown time, a thin progress bar, and accessible 48dp actions.
+ */
+@Composable
+fun CompactActiveTimerRow(
+    timer: TimerEntity,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onAddOneMin: () -> Unit,
+    onReset: () -> Unit,
+    onDelete: () -> Unit,
+    onRename: (String) -> Unit = {}
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val isArabic = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val isRunning = timer.isRunning
+    var showRenameDialog by remember { mutableStateOf(false) }
+
+    var nowMillis by remember(timer.id, timer.isRunning, timer.endAtEpochMs) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(timer.id, isRunning, timer.endAtEpochMs) {
+        while (isRunning) {
+            nowMillis = System.currentTimeMillis()
+            delay(250L)
+        }
+    }
+
+    val remainingMs = timer.effectiveRemainingMs(nowMillis)
+    val isFinished = remainingMs == 0L
+    val rawProgress = if (timer.totalDurationMs > 0L) {
+        (remainingMs.toFloat() / timer.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = 200),
+        label = "compact_timer_progress"
+    )
+
+    val accentColor = when {
+        isFinished -> MaterialTheme.colorScheme.error
+        isRunning -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outline
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = when {
+            isFinished -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+            isRunning -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        border = BorderStroke(
+            width = if (isFinished || isRunning) 1.dp else 0.75.dp,
+            color = when {
+                isFinished -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                isRunning -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_timer_card_${timer.id}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Timer Name & End Time (tappable to rename)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showRenameDialog = true }
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                        .testTag("timer_rename_btn_${timer.id}"),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = timer.label.ifBlank { strings.timerDefaultName },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = strings.edit,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    val subtitle = when {
+                        isFinished -> strings.clockTimerFinishedTitle
+                        isRunning && timer.endAtEpochMs != null ->
+                            "${strings.clockTimerEndsAt} ${ClockMath.formatEpochTimeForSystem(context, timer.endAtEpochMs, isArabic)}"
+                        else -> strings.clockTimerPause
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = if (isFinished) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Countdown readout opposite the name
+                val formatted = ClockMath.formatTimerMs(remainingMs)
+                Text(
+                    text = formatted,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = if (formatted.length > 5) 16.sp else 19.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = accentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                // Compact +1m action (48dp touch target)
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable { onAddOneMin() }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("timer_add_one_min_${timer.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+1",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                // Play / Pause icon button (unsized for 48dp minimum touch target)
+                if (isRunning && !isFinished) {
+                    IconButton(
+                        onClick = onPause,
+                        modifier = Modifier.testTag("timer_pause_${timer.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Pause,
+                            contentDescription = strings.clockTimerPause,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else if (!isFinished) {
+                    IconButton(
+                        onClick = onResume,
+                        modifier = Modifier.testTag("timer_resume_${timer.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = strings.clockTimerResume,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onReset,
+                        modifier = Modifier.testTag("timer_reset_${timer.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = strings.clockTimerReset,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                // Delete icon button (unsized for 48dp minimum touch target)
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("timer_delete_${timer.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = strings.delete,
+                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            // Thin linear countdown bar flush along the bottom edge
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedProgress)
+                        .height(3.dp)
+                        .background(accentColor)
+                )
+            }
+        }
+    }
+
+    if (showRenameDialog) {
+        var draftLabel by remember(timer.id, timer.label) { mutableStateOf(timer.label) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = {
+                Text(
+                    text = strings.clockTimerLabelHint.substringBefore("(").trim(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = draftLabel,
+                    onValueChange = { draftLabel = it },
+                    singleLine = true,
+                    placeholder = { Text(strings.clockTimerLabelHint) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("timer_rename_input_${timer.id}")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRename(draftLabel)
+                        showRenameDialog = false
+                    },
+                    modifier = Modifier.testTag("timer_rename_save_${timer.id}")
+                ) {
+                    Text(strings.save)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+}
+

@@ -38,7 +38,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -46,8 +50,14 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -89,8 +99,11 @@ import com.example.localization.LocalAppStrings
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
+import com.example.util.MediaShareHelper
 import com.example.voice.VoiceRecordingService
 import com.example.voice.VoiceRecordingState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
@@ -796,6 +809,7 @@ fun VoiceRecordingOverlayBar(
 /**
  * Per-day Voice Recordings section displayed inside DayScreen (play, rename, delete).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DayVoiceNotesSection(
     voiceNotes: List<VoiceNoteEntity>,
@@ -805,15 +819,29 @@ fun DayVoiceNotesSection(
 ) {
     if (voiceNotes.isEmpty()) return
 
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
     var playingId by remember { mutableStateOf<Long?>(null) }
     var playbackProgress by remember { mutableFloatStateOf(0f) }
     var playbackPosMs by remember { mutableLongStateOf(0L) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     var renamingNote by remember { mutableStateOf<VoiceNoteEntity?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var deletingNote by remember { mutableStateOf<VoiceNoteEntity?>(null) }
+
+    // Prune deleted items from selection automatically
+    LaunchedEffect(voiceNotes) {
+        val validIds = voiceNotes.map { it.id }.toSet()
+        selectedIds = selectedIds.intersect(validIds)
+        if (isSelectionMode && voiceNotes.isEmpty()) {
+            isSelectionMode = false
+        }
+    }
 
     fun stopPlayback() {
         runCatching {
@@ -856,70 +884,228 @@ fun DayVoiceNotesSection(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.GraphicEq,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "${strings.voiceRecordingsTitle} (${voiceNotes.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isSelectionMode) {
+                            strings.selectedCountFormat.format(selectedIds.size)
+                        } else {
+                            "${strings.voiceRecordingsTitle} (${voiceNotes.size})"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Speed pill (1x -> 1.5x -> 2x) always handy in header
+                Surface(
+                    shape = VoiceShapePill,
+                    color = if (playbackSpeed > 1.05f) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    onClick = {
+                        val next = MediaShareHelper.nextSpeed(playbackSpeed)
+                        playbackSpeed = next
+                        MediaShareHelper.applyPlaybackSpeed(mediaPlayer, next)
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("voice_speed_toggle_btn")
+                ) {
+                    Text(
+                        text = MediaShareHelper.formatSpeedLabel(playbackSpeed),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = DisplayFontFamily,
+                        color = if (playbackSpeed > 1.05f) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(2.dp))
+
+                IconButton(
+                    onClick = {
+                        if (isSelectionMode) {
+                            isSelectionMode = false
+                            selectedIds = emptySet()
+                        } else {
+                            isSelectionMode = true
+                        }
+                    },
+                    modifier = Modifier.testTag("voice_select_mode_btn")
+                ) {
+                    Icon(
+                        imageVector = if (isSelectionMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                        contentDescription = if (isSelectionMode) strings.clearSelection else strings.selectMode,
+                        tint = if (isSelectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (isSelectionMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            selectedIds = if (selectedIds.size == voiceNotes.size) {
+                                emptySet()
+                            } else {
+                                voiceNotes.map { it.id }.toSet()
+                            }
+                        },
+                        modifier = Modifier.testTag("voice_select_all_btn")
+                    ) {
+                        Text(
+                            text = if (selectedIds.size == voiceNotes.size) strings.clearSelection else strings.selectAll,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            val files = voiceNotes.filter { it.id in selectedIds }.map { it.filePath }
+                            MediaShareHelper.shareMultipleFiles(
+                                context = context,
+                                filePaths = files,
+                                mimeType = "audio/*",
+                                strings = strings
+                            )
+                        },
+                        enabled = selectedIds.isNotEmpty(),
+                        shape = VoiceShapePill,
+                        modifier = Modifier.testTag("voice_share_selected_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = strings.shareSelected,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${strings.shareSelected} (${selectedIds.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             voiceNotes.forEach { note ->
                 val isPlayingThis = playingId == note.id
+                val isSelected = note.id in selectedIds
                 Surface(
                     shape = VoiceShape14,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    },
+                    border = if (isSelected) {
+                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(VoiceShape14)
+                        .combinedClickable(
+                            onClick = {
+                                if (isSelectionMode) {
+                                    selectedIds = if (isSelected) selectedIds - note.id else selectedIds + note.id
+                                }
+                            },
+                            onLongClick = {
+                                isSelectionMode = true
+                                selectedIds = selectedIds + note.id
+                            }
+                        )
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilledIconButton(
-                                onClick = {
-                                    if (isPlayingThis) {
-                                        stopPlayback()
-                                    } else {
-                                        stopPlayback()
-                                        val file = File(note.filePath)
-                                        if (file.exists()) {
-                                            runCatching {
-                                                val mp = MediaPlayer().apply {
-                                                    setDataSource(file.absolutePath)
-                                                    prepare()
-                                                    setOnCompletionListener { stopPlayback() }
-                                                    start()
+                            if (isSelectionMode) {
+                                IconButton(
+                                    onClick = {
+                                        selectedIds = if (isSelected) selectedIds - note.id else selectedIds + note.id
+                                    },
+                                    modifier = Modifier.testTag("voice_check_${note.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                        contentDescription = strings.selectMode,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        if (isPlayingThis) {
+                                            stopPlayback()
+                                        } else {
+                                            stopPlayback()
+                                            val file = File(note.filePath)
+                                            if (file.exists()) {
+                                                runCatching {
+                                                    val mp = MediaPlayer().apply {
+                                                        setDataSource(file.absolutePath)
+                                                        prepare()
+                                                        setOnCompletionListener { stopPlayback() }
+                                                        start()
+                                                    }
+                                                    MediaShareHelper.applyPlaybackSpeed(mp, playbackSpeed)
+                                                    mediaPlayer = mp
+                                                    playingId = note.id
                                                 }
-                                                mediaPlayer = mp
-                                                playingId = note.id
                                             }
                                         }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("voice_play_btn_${note.id}")
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (isPlayingThis) strings.stopPreview else strings.playPreview
-                                )
+                                    },
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                        .testTag("voice_play_btn_${note.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isPlayingThis) strings.stopPreview else strings.playPreview,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
 
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -931,7 +1117,7 @@ fun DayVoiceNotesSection(
                                 )
                                 Text(
                                     text = if (isPlayingThis) {
-                                        "${formatDurationMs(playbackPosMs)} / ${formatDurationMs(note.durationMs)}"
+                                        "${formatDurationMs(playbackPosMs)} / ${formatDurationMs(note.durationMs)} • ${MediaShareHelper.formatSpeedLabel(playbackSpeed)}"
                                     } else {
                                         formatDurationMs(note.durationMs)
                                     },
@@ -941,30 +1127,54 @@ fun DayVoiceNotesSection(
                                 )
                             }
 
-                            IconButton(
-                                onClick = {
-                                    renameDraft = note.title
-                                    renamingNote = note
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Edit,
-                                    contentDescription = strings.edit,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            if (!isSelectionMode) {
+                                // Share single recording
+                                IconButton(
+                                    onClick = {
+                                        MediaShareHelper.shareSingleFile(
+                                            context = context,
+                                            filePath = note.filePath,
+                                            mimeType = "audio/*",
+                                            title = note.title,
+                                            strings = strings
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("voice_share_btn_${note.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Share,
+                                        contentDescription = strings.share,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
 
-                            IconButton(
-                                onClick = { deletingNote = note },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = strings.delete,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                // Rename button next to recording (per user preference)
+                                IconButton(
+                                    onClick = {
+                                        renameDraft = note.title
+                                        renamingNote = note
+                                    },
+                                    modifier = Modifier.testTag("voice_rename_btn_${note.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Edit,
+                                        contentDescription = strings.edit,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { deletingNote = note },
+                                    modifier = Modifier.testTag("voice_delete_btn_${note.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = strings.delete,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -973,6 +1183,7 @@ fun DayVoiceNotesSection(
                                 progress = { playbackProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                                     .height(4.dp)
                                     .clip(VoiceShapePill)
                             )

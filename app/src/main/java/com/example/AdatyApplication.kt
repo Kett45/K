@@ -2,10 +2,14 @@ package com.example
 
 import android.app.Application
 import com.example.alarm.AlarmScheduler
+import com.example.cloud.CloudSyncEngine
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
 import com.example.data.SettingsStore
 import com.example.widget.WidgetUpdater
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,11 +30,31 @@ class AdatyApplication : Application() {
     lateinit var repository: AdatyRepository
         private set
 
+    lateinit var cloudSyncEngine: CloudSyncEngine
+        private set
+
+    private var lastAuthUid: String? = null
+
     override fun onCreate() {
         super.onCreate()
         database = AdatyDatabase.getInstance(this)
         settingsStore = SettingsStore(this)
         repository = AdatyRepository(this, database, settingsStore)
+        cloudSyncEngine = CloudSyncEngine(this, database, settingsStore)
+
+        runCatching {
+            val auth = Firebase.auth
+            lastAuthUid = auth.currentUser?.uid
+            auth.addAuthStateListener(FirebaseAuth.AuthStateListener { firebaseAuth ->
+                val newUid = firebaseAuth.currentUser?.uid
+                if (newUid == null) {
+                    cloudSyncEngine.stopSync()
+                } else if (newUid != lastAuthUid) {
+                    cloudSyncEngine.triggerFullSync()
+                }
+                lastAuthUid = newUid
+            })
+        }
 
         appScope.launch {
             repository.ensureDefaultSlots()
@@ -50,6 +74,9 @@ class AdatyApplication : Application() {
                 )
             }
             WidgetUpdater.scheduleMidnightRefresh(this@AdatyApplication)
+            if (runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)) {
+                cloudSyncEngine.triggerFullSync()
+            }
         }
     }
 }

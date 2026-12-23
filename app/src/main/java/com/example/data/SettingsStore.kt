@@ -24,6 +24,7 @@ class SettingsStore(private val context: Context) {
     companion object {
         private const val BOOT_PREFS = "adaty_fast_boot"
         private const val KEY_FAST_THEME_MODE = "fast_theme_mode"
+        private const val KEY_FAST_DEVICE_ID = "fast_device_id"
 
         fun readCachedThemeMode(context: Context): ThemeMode {
             val raw = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
@@ -37,6 +38,15 @@ class SettingsStore(private val context: Context) {
                 .edit()
                 .putString(KEY_FAST_THEME_MODE, mode.name)
                 .apply()
+        }
+
+        fun getOrCreateDeviceId(context: Context): String {
+            val prefs = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+            val existing = prefs.getString(KEY_FAST_DEVICE_ID, null)
+            if (!existing.isNullOrBlank()) return existing
+            val generated = "dev_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            prefs.edit().putString(KEY_FAST_DEVICE_ID, generated).apply()
+            return generated
         }
     }
 
@@ -73,6 +83,11 @@ class SettingsStore(private val context: Context) {
         val STOPWATCH_STARTED_AT = longPreferencesKey("clock_sw_started_at")
         val STOPWATCH_ACCUMULATED_MS = longPreferencesKey("clock_sw_accumulated_ms")
         val STOPWATCH_LAPS_JSON = stringPreferencesKey("clock_sw_laps_json")
+
+        val CLOUD_MEDIA_SYNC_ENABLED = booleanPreferencesKey("cloud_media_sync_enabled")
+        val CLOUD_WIFI_ONLY_MEDIA = booleanPreferencesKey("cloud_wifi_only_media")
+        val CLOUD_REMOTE_ALARM_ENABLED = booleanPreferencesKey("cloud_remote_alarm_enabled")
+        val CLOUD_LAST_SYNCED_MS = longPreferencesKey("cloud_last_synced_ms")
 
         fun sleepForDay(isoDay: Int) = intPreferencesKey("sleep_day_$isoDay")
         fun wakeForDay(isoDay: Int) = intPreferencesKey("wake_day_$isoDay")
@@ -127,7 +142,12 @@ class SettingsStore(private val context: Context) {
                 showBottomMicButton = prefs[Keys.SHOW_BOTTOM_MIC_BUTTON] ?: true,
                 showMonthQuickStrip = prefs[Keys.SHOW_MONTH_QUICK_STRIP] ?: true,
                 showFloatingAddButton = prefs[Keys.SHOW_FLOATING_ADD_BUTTON] ?: true
-            )
+            ),
+            cloudMediaSyncEnabled = prefs[Keys.CLOUD_MEDIA_SYNC_ENABLED] ?: true,
+            cloudWifiOnlyMedia = prefs[Keys.CLOUD_WIFI_ONLY_MEDIA] ?: true,
+            cloudRemoteAlarmEnabled = prefs[Keys.CLOUD_REMOTE_ALARM_ENABLED] ?: true,
+            lastSyncedAtMs = prefs[Keys.CLOUD_LAST_SYNCED_MS] ?: 0L,
+            deviceId = getOrCreateDeviceId(context)
         )
     }
 
@@ -219,6 +239,30 @@ class SettingsStore(private val context: Context) {
     suspend fun setClockFaceStyle(style: ClockFaceStyle) {
         context.adatySettingsDataStore.edit { prefs ->
             prefs[Keys.CLOCK_FACE_STYLE] = style.name
+        }
+    }
+
+    suspend fun setCloudMediaSyncEnabled(enabled: Boolean) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_MEDIA_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setCloudWifiOnlyMedia(enabled: Boolean) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_WIFI_ONLY_MEDIA] = enabled
+        }
+    }
+
+    suspend fun setCloudRemoteAlarmEnabled(enabled: Boolean) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_REMOTE_ALARM_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLastSyncedAtMs(epochMs: Long) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_LAST_SYNCED_MS] = epochMs
         }
     }
 
