@@ -735,7 +735,7 @@ class CloudSyncEngine(
                 }
             } == true
 
-            if (localFileExists && localMeta != null) {
+            if (localFileExists) {
                 // Keep remote rename synced locally
                 val id = localMeta.localKey.toLongOrNull()
                 if (mediaType == SyncEntityType.VOICE_NOTE && id != null && updatedAtMs > localMeta.updatedAtMs) {

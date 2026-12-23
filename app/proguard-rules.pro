@@ -36,6 +36,21 @@
 -keep class com.example.export.ExportBackupManager { *; }
 -keepclassmembers enum com.example.export.** { *; }
 
+# Cloud Sync, Auth, Credential Manager & Firebase Release hardening
+-keep class com.example.cloud.** { *; }
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName <fields>;
+    @com.google.firebase.firestore.PropertyName <methods>;
+}
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
+-dontwarn io.grpc.**
+-dontwarn io.perfmark.**
+
 # Keep Compose testTags & resources clean
 -dontwarn org.slf4j.**
 -dontwarn java.lang.invoke.**

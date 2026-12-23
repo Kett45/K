@@ -129,7 +129,7 @@ class RemoteAlarmController(
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth?.currentUser?.uid == uid) {
+                    if (auth.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.GET, ref.path)
                     }
                 }
@@ -183,7 +183,7 @@ class RemoteAlarmController(
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth?.currentUser?.uid == uid) {
+                    if (auth.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, col.path)
                     }
                     emit(emptyList())
