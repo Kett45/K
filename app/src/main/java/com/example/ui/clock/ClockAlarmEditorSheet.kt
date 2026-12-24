@@ -2,7 +2,12 @@ package com.example.ui.clock
 
 import android.Manifest
 import android.app.TimePickerDialog
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +22,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,15 +36,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -62,18 +75,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.example.alarm.AudioRecorderHelper
 import com.example.clock.ClockMath
 import com.example.data.AlarmSoundType
 import com.example.data.ClockAlarmEntity
 import com.example.data.HabitEntity
 import com.example.localization.LocalAppStrings
+import com.example.ui.components.CameraOrientationPolicy
 import com.example.ui.theme.DisplayFontFamily
 import com.example.util.MediaStorageHelper
 import com.example.util.formatTimeMinutes
@@ -81,6 +97,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -131,6 +149,7 @@ fun ClockAlarmEditorSheet(
     var bgImageUri by remember(existingAlarm) {
         mutableStateOf(existingAlarm?.backgroundImageUri)
     }
+    var isTransformingImage by remember { mutableStateOf(false) }
 
     val recorderHelper = remember { AudioRecorderHelper(context) }
     var isRecording by remember { mutableStateOf(false) }
@@ -516,15 +535,155 @@ fun ClockAlarmEditorSheet(
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Image, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (bgImageUri != null) strings.customImageSelected else strings.pickBackgroundImage)
+            val currentBgPath = bgImageUri
+            val hasValidBgFile = remember(currentBgPath) {
+                if (currentBgPath.isNullOrBlank()) false
+                else File(currentBgPath).let { it.exists() && it.isFile && it.length() > 0L }
+            }
+            val applyImageEdit: (rotateDeg: Float, flipHorizontal: Boolean, cropSquare: Boolean) -> Unit =
+                { rotateDeg, flipHorizontal, cropSquare ->
+                    val path = bgImageUri
+                    if (!path.isNullOrBlank() && !isTransformingImage) {
+                        val appContext = context.applicationContext
+                        isTransformingImage = true
+                        coroutineScope.launch {
+                            val updatedPath = withContext(Dispatchers.IO) {
+                                transformAlarmImage(
+                                    context = appContext,
+                                    sourcePath = path,
+                                    rotateDeg = rotateDeg,
+                                    flipHorizontal = flipHorizontal,
+                                    cropSquare = cropSquare
+                                )
+                            }
+                            if (updatedPath != null) {
+                                bgImageUri = updatedPath
+                            }
+                            isTransformingImage = false
+                        }
+                    }
+                }
+
+            if (hasValidBgFile && currentBgPath != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clock_editor_img_preview_card")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(156.dp)
+                                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        ) {
+                            AsyncImage(
+                                model = remember(currentBgPath) { File(currentBgPath) },
+                                contentDescription = strings.customImageSelected,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (isTransformingImage) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(28.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        strokeWidth = 2.5.dp
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { applyImageEdit(90f, false, false) },
+                                enabled = !isTransformingImage,
+                                modifier = Modifier.testTag("clock_editor_img_rotate")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.RotateRight,
+                                    contentDescription = strings.alarmImgRotate,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = { applyImageEdit(0f, true, false) },
+                                enabled = !isTransformingImage,
+                                modifier = Modifier.testTag("clock_editor_img_flip")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Flip,
+                                    contentDescription = strings.alarmImgFlip,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = { applyImageEdit(0f, false, true) },
+                                enabled = !isTransformingImage,
+                                modifier = Modifier.testTag("clock_editor_img_crop")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Crop,
+                                    contentDescription = strings.alarmImgCrop,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    imagePicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = !isTransformingImage,
+                                modifier = Modifier.testTag("clock_editor_img_replace")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Image,
+                                    contentDescription = strings.alarmImgReplace,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = { bgImageUri = null },
+                                enabled = !isTransformingImage,
+                                modifier = Modifier.testTag("clock_editor_img_remove")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = strings.alarmImgRemove,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clock_editor_img_pick")
+                ) {
+                    Icon(Icons.Filled.Image, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (bgImageUri != null) strings.customImageSelected else strings.pickBackgroundImage)
+                }
             }
 
             Row(
@@ -563,6 +722,7 @@ fun ClockAlarmEditorSheet(
                             )
                         )
                     },
+                    enabled = !isTransformingImage,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("clock_editor_save_btn")
@@ -575,3 +735,90 @@ fun ClockAlarmEditorSheet(
         }
     }
 }
+
+/**
+ * Decodes [sourcePath] with safe downsampling, applies EXIF orientation normalization,
+ * applies requested [rotateDeg], [flipHorizontal], and optional center 1:1 [cropSquare],
+ * and writes a brand-new timestamped JPEG inside filesDir/alarm_images so canceling the
+ * editor never mutates the previously saved alarm background image.
+ */
+private fun transformAlarmImage(
+    context: Context,
+    sourcePath: String,
+    rotateDeg: Float,
+    flipHorizontal: Boolean,
+    cropSquare: Boolean
+): String? = runCatching {
+    val sourceFile = File(sourcePath)
+    if (!sourceFile.exists() || !sourceFile.isFile) return null
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+    var sampleSize = 1
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    while (maxDim / sampleSize > 2048) {
+        sampleSize *= 2
+    }
+
+    val decoded = BitmapFactory.decodeFile(
+        sourceFile.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    ) ?: return null
+
+    val exifOrientation = runCatching {
+        ExifInterface(sourceFile.absolutePath)
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    val exifTransform = CameraOrientationPolicy.resolveTransform(exifOrientation, isFrontCamera = false)
+
+    val matrix = Matrix()
+    if (exifTransform.rotationDegrees != 0f) {
+        matrix.postRotate(exifTransform.rotationDegrees)
+    }
+    if (exifTransform.flipHorizontalAfterRotate) {
+        matrix.postScale(-1f, 1f)
+    }
+    if (rotateDeg != 0f) {
+        matrix.postRotate(rotateDeg)
+    }
+    if (flipHorizontal) {
+        matrix.postScale(-1f, 1f)
+    }
+
+    val transformed = if (!matrix.isIdentity) {
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    } else {
+        decoded
+    }
+    if (transformed !== decoded) {
+        decoded.recycle()
+    }
+
+    val finalBitmap = if (cropSquare && transformed.width != transformed.height) {
+        val side = minOf(transformed.width, transformed.height)
+        val x = ((transformed.width - side) / 2).coerceAtLeast(0)
+        val y = ((transformed.height - side) / 2).coerceAtLeast(0)
+        Bitmap.createBitmap(transformed, x, y, side, side).also {
+            if (it !== transformed) transformed.recycle()
+        }
+    } else {
+        transformed
+    }
+
+    val dir = File(context.filesDir, "alarm_images")
+    if (!dir.exists()) dir.mkdirs()
+    val outFile = File(dir, "clock_bg_${System.currentTimeMillis()}.jpg")
+    FileOutputStream(outFile).use { out ->
+        finalBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+    }
+    finalBitmap.recycle()
+
+    runCatching {
+        ExifInterface(outFile.absolutePath).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            saveAttributes()
+        }
+    }
+    outFile.absolutePath
+}.getOrNull()

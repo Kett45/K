@@ -106,7 +106,8 @@ class AlarmActivity : ComponentActivity() {
         val snoozeMinutes: Int = 10,
         val snoozeMaxCount: Int = 0,
         val snoozeUsedCount: Int = 0,
-        val isTest: Boolean = false
+        val isTest: Boolean = false,
+        val ringSessionId: Long = -1L
     )
 
     private var payloadState by mutableStateOf(AlarmPayload())
@@ -127,12 +128,21 @@ class AlarmActivity : ComponentActivity() {
         snoozeMinutes = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, 10) ?: 10,
         snoozeMaxCount = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, 0) ?: 0,
         snoozeUsedCount = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0) ?: 0,
-        isTest = src?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false
+        isTest = src?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false,
+        ringSessionId = src?.getLongExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, -1L) ?: -1L
     )
+
+    private fun closeAndClearScreen() {
+        runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        finish()
+    }
 
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            finish()
+            val endedSession = intent?.getLongExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, -1L) ?: -1L
+            if (endedSession <= 0L || payloadState.ringSessionId <= 0L || endedSession == payloadState.ringSessionId) {
+                closeAndClearScreen()
+            }
         }
     }
 
@@ -140,6 +150,15 @@ class AlarmActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         payloadState = extractPayload(intent)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val sessionId = payloadState.ringSessionId
+        if (sessionId > 0L && AlarmRingingService.activeSessionId != sessionId) {
+            closeAndClearScreen()
+        }
     }
 
     private fun dismissAlarmAndClose() {
@@ -149,9 +168,11 @@ class AlarmActivity : ComponentActivity() {
                 action = AlarmRingingService.ACTION_DISMISS
                 putExtra(AlarmScheduler.EXTRA_ALERT_KIND, payload.alertKind.name)
                 putExtra(AlarmScheduler.EXTRA_TIMER_ID, payload.timerId)
+                putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, payload.clockAlarmId)
+                putExtra(AlarmScheduler.EXTRA_REMINDER_ID, payload.reminderId)
             })
         }
-        finish()
+        closeAndClearScreen()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,7 +242,7 @@ class AlarmActivity : ComponentActivity() {
                                     putExtra(AlarmScheduler.EXTRA_IS_TEST, payload.isTest)
                                 })
                             }
-                            finish()
+                            closeAndClearScreen()
                         },
                         onSnooze = {
                             runCatching {
@@ -243,7 +264,7 @@ class AlarmActivity : ComponentActivity() {
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, payload.snoozeUsedCount)
                                 })
                             }
-                            finish()
+                            closeAndClearScreen()
                         },
                         onTimerPlusOne = {
                             runCatching {
@@ -252,7 +273,7 @@ class AlarmActivity : ComponentActivity() {
                                     putExtra(AlarmScheduler.EXTRA_TIMER_ID, payload.timerId)
                                 })
                             }
-                            finish()
+                            closeAndClearScreen()
                         },
                         onDismiss = { dismissAlarmAndClose() }
                     )
@@ -262,6 +283,7 @@ class AlarmActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         runCatching { unregisterReceiver(closeReceiver) }
         super.onDestroy()
     }

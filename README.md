@@ -3,7 +3,14 @@
 **أحدث نسخة APK (يُحدَّث تلقائياً بعد نجاح GitHub Actions):**
 https://github.com/Kett45/K/raw/main/releases/Adaty.apk
 
-**الإصدار الحالي في الشفرة:** `v2.7` (Build `18`)
+**الإصدار الحالي في الشفرة:** `v3.0` (Build `20`) — لتجاوز التخزين المؤقت عند التحميل استخدم:
+`https://github.com/Kett45/K/raw/main/releases/Adaty.apk?v=3.0`
+
+## حل تعليق «جارٍ التثبيت» ثم الفشل (أندرويد 12–15)
+1. **تأكد من عدم وجود نسخة مخفية بتوقيع مختلف:** افحص **المجلد الآمن (Secure Folder)** أو **ملف العمل (Work Profile)** أو **المرسل المزدوج** واحذف أي نسخة قديمة من «عاداتي» (بدون تفعيل خيار الاحتفاظ ببيانات التطبيق).
+2. **تحرير مثبّت الحزم العالق:** افتح **الإعدادات ← التطبيقات ← عرض تطبيقات النظام ← مثبّت الحزم (Package installer) ← التخزين ← مسح الذاكرة المؤقتة**، ثم **أعد تشغيل الهاتف**.
+3. **أمان النظام أثناء التثبيت اليدوي:** على هواتف Samsung تحقق مؤقتاً من **الحظر التلقائي (Auto Blocker)** أو إشعار فحص **Google Play Protect**.
+4. **تثبيت التوقيع نهائياً:** أضف الأسرار الأربعة أدناه في GitHub ليبقى توقيع كل تحديث مطابقاً ولا يتغيّر أبداً.
 
 ## قاعدة البيانات الحالية (جاهزة بالفعل)
 - **مشروع Firebase:** `gen-lang-client-0007824663`
@@ -41,10 +48,10 @@ base64 -w 0 debug.keystore
 ```
 
 ### بعد إضافة الأسرار (خطوة مهمة)
-اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء `releases/Adaty.apk` مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
+اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء `releases/Adaty.apk` (`v3.0 · 20`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
 
 - **ملاحظة `SHA-1`:** إذا استخدمت مفتاح إصدار جديد (`my-upload-key.jks`) بدلاً من `debug.keystore`، استخرج بصمته بأمر `keytool -list -v -keystore my-upload-key.jks` وأضفها في **Firebase Console → Project Settings → Your apps → Android (`com.aistudio.adaty.k9m4vx`) → Add fingerprint**.
 
 ## التحقق من التفعيل
-- **داخل التطبيق:** افتح **الإعدادات**؛ ستجد شارة **`v2.7 · 18`** أعلى الصفحة، وداخل بطاقة الحساب ستظهر **`Firebase bereit`** (أو **`Verbunden`** بعد تسجيل الدخول) بدلاً من **`Firebase fehlt`**.
-- **في GitHub Actions:** افتح ملخص آخر تشغيل وتأكد أن `Firebase Config` ليست `missing_local_only`.
+- **داخل التطبيق:** افتح **الإعدادات**؛ ستجد شارة **`v3.0 · 20`** أعلى الصفحة، وداخل بطاقة الحساب ستظهر **`Firebase bereit`** (أو **`Verbunden`** بعد تسجيل الدخول) بدلاً من **`Firebase fehlt`**.
+- **في GitHub Actions:** افتح ملخص آخر تشغيل وتأكد أن `Firebase Config` ليست `missing_local_only` وأن `Version` هي **`v3.0 (build 20)`**.

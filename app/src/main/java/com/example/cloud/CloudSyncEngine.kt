@@ -6,12 +6,10 @@ import androidx.compose.runtime.Immutable
 import com.example.alarm.AlarmScheduler
 import com.example.data.AdatyDatabase
 import com.example.data.AppSettings
-import com.example.data.DayPhotoEntity
 import com.example.data.MediaCloudStatus
 import com.example.data.SettingsStore
 import com.example.data.SyncEntityType
 import com.example.data.SyncMetadataEntity
-import com.example.data.VoiceNoteEntity
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue

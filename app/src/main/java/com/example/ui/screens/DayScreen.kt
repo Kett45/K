@@ -4,11 +4,17 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.SoundEffectConstants
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -66,6 +72,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -287,6 +294,31 @@ fun DayScreen(
 
     var numberDialogHabit by remember { mutableStateOf<HabitEntity?>(null) }
     var previewPhoto by remember { mutableStateOf<DayPhotoEntity?>(null) }
+
+    // Unified selection state across Day Photos + Day Voice Notes
+    var isMediaSelectionMode by remember { mutableStateOf(false) }
+    var selectedPhotoIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selectedVoiceIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    LaunchedEffect(uiState.dayPhotos, uiState.dayVoiceNotes) {
+        val validPhotoIds = uiState.dayPhotos.map { it.id }.toSet()
+        val validVoiceIds = uiState.dayVoiceNotes.map { it.id }.toSet()
+        selectedPhotoIds = selectedPhotoIds.intersect(validPhotoIds)
+        selectedVoiceIds = selectedVoiceIds.intersect(validVoiceIds)
+        if (isMediaSelectionMode && uiState.dayPhotos.isEmpty() && uiState.dayVoiceNotes.isEmpty()) {
+            isMediaSelectionMode = false
+        }
+    }
+
+    val clearMediaSelection = {
+        isMediaSelectionMode = false
+        selectedPhotoIds = emptySet()
+        selectedVoiceIds = emptySet()
+    }
+
+    BackHandler(enabled = isMediaSelectionMode) {
+        clearMediaSelection()
+    }
 
     // Stable shared row callbacks (avoids per-row closure allocations during scroll)
     val currentDateIso by rememberUpdatedState(dateIso)
@@ -1027,7 +1059,18 @@ fun DayScreen(
                         onAddCameraPhoto = onAddCameraPhoto,
                         onAddGalleryPhoto = onAddGalleryPhoto,
                         onDeletePhoto = onDeletePhoto,
-                        onPreviewPhoto = { previewPhoto = it }
+                        onPreviewPhoto = { previewPhoto = it },
+                        isSelectionMode = isMediaSelectionMode,
+                        selectedPhotoIds = selectedPhotoIds,
+                        onEnterSelectionMode = { isMediaSelectionMode = true },
+                        onTogglePhotoSelection = { id ->
+                            selectedPhotoIds = if (id in selectedPhotoIds) {
+                                selectedPhotoIds - id
+                            } else {
+                                selectedPhotoIds + id
+                            }
+                        },
+                        onClearSelection = clearMediaSelection
                     )
                 }
             }
@@ -1048,7 +1091,120 @@ fun DayScreen(
                             voiceNotes = uiState.dayVoiceNotes,
                             onRename = onRenameVoiceNote,
                             onDelete = onDeleteVoiceNote,
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            modifier = Modifier.padding(bottom = if (isMediaSelectionMode) 88.dp else 12.dp),
+                            externalSelectionMode = isMediaSelectionMode,
+                            externalSelectedIds = selectedVoiceIds,
+                            onEnterSelectionMode = { isMediaSelectionMode = true },
+                            onToggleSelection = { id ->
+                                selectedVoiceIds = if (id in selectedVoiceIds) {
+                                    selectedVoiceIds - id
+                                } else {
+                                    selectedVoiceIds + id
+                                }
+                            },
+                            onClearSelection = clearMediaSelection
+                        )
+                    }
+                }
+            }
+        }
+
+        val totalMediaItems = uiState.dayPhotos.size + uiState.dayVoiceNotes.size
+        val totalSelectedMedia = selectedPhotoIds.size + selectedVoiceIds.size
+        val allMediaSelected = totalMediaItems > 0 && totalSelectedMedia == totalMediaItems
+        val currentContext = LocalContext.current
+        AnimatedVisibility(
+            visible = isMediaSelectionMode,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Surface(
+                shape = Shape20,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("day_unified_media_share_bar")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconButton(
+                        onClick = clearMediaSelection,
+                        modifier = Modifier.testTag("day_media_clear_selection_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = strings.clearSelection,
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = strings.selectedCountFormat.format(totalSelectedMedia),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            if (allMediaSelected) {
+                                selectedPhotoIds = emptySet()
+                                selectedVoiceIds = emptySet()
+                            } else {
+                                selectedPhotoIds = uiState.dayPhotos.map { it.id }.toSet()
+                                selectedVoiceIds = uiState.dayVoiceNotes.map { it.id }.toSet()
+                            }
+                        },
+                        modifier = Modifier.testTag("day_media_select_all_btn")
+                    ) {
+                        Text(
+                            text = if (allMediaSelected) strings.clearSelection else strings.selectAll,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val photoPaths = uiState.dayPhotos
+                                .filter { it.id in selectedPhotoIds }
+                                .map { it.filePath }
+                            val voicePaths = uiState.dayVoiceNotes
+                                .filter { it.id in selectedVoiceIds }
+                                .map { it.filePath }
+                            MediaShareHelper.shareMixedMedia(
+                                context = currentContext,
+                                photoPaths = photoPaths,
+                                voicePaths = voicePaths,
+                                strings = strings
+                            )
+                        },
+                        enabled = totalSelectedMedia > 0,
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("day_media_share_selected_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = strings.shareSelected,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${strings.share} ($totalSelectedMedia)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -1105,21 +1261,16 @@ private fun DayPhotosCard(
     onAddCameraPhoto: (String, File) -> Unit,
     onAddGalleryPhoto: (String, Uri) -> Unit,
     onDeletePhoto: (DayPhotoEntity) -> Unit,
-    onPreviewPhoto: (DayPhotoEntity) -> Unit
+    onPreviewPhoto: (DayPhotoEntity) -> Unit,
+    isSelectionMode: Boolean,
+    selectedPhotoIds: Set<Long>,
+    onEnterSelectionMode: () -> Unit,
+    onTogglePhotoSelection: (Long) -> Unit,
+    onClearSelection: () -> Unit
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-    var isSelectionMode by remember { mutableStateOf(false) }
-    var selectedPhotoIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-
-    LaunchedEffect(dayPhotos) {
-        val validIds = dayPhotos.map { it.id }.toSet()
-        selectedPhotoIds = selectedPhotoIds.intersect(validIds)
-        if (isSelectionMode && dayPhotos.isEmpty()) {
-            isSelectionMode = false
-        }
-    }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -1216,10 +1367,9 @@ private fun DayPhotosCard(
                         IconButton(
                             onClick = {
                                 if (isSelectionMode) {
-                                    isSelectionMode = false
-                                    selectedPhotoIds = emptySet()
+                                    onClearSelection()
                                 } else {
-                                    isSelectionMode = true
+                                    onEnterSelectionMode()
                                 }
                             },
                             modifier = Modifier.testTag("day_photos_select_mode_btn")
@@ -1285,59 +1435,6 @@ private fun DayPhotosCard(
                 }
             }
 
-            if (isSelectionMode && dayPhotos.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            selectedPhotoIds = if (selectedPhotoIds.size == dayPhotos.size) {
-                                emptySet()
-                            } else {
-                                dayPhotos.map { it.id }.toSet()
-                            }
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("day_photos_select_all_btn")
-                    ) {
-                        Text(
-                            text = if (selectedPhotoIds.size == dayPhotos.size) strings.clearSelection else strings.selectAll,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    Button(
-                        onClick = {
-                            val paths = dayPhotos.filter { it.id in selectedPhotoIds }.map { it.filePath }
-                            MediaShareHelper.shareMultipleFiles(
-                                context = context,
-                                filePaths = paths,
-                                mimeType = "image/*",
-                                strings = strings
-                            )
-                        },
-                        enabled = selectedPhotoIds.isNotEmpty(),
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("day_photos_share_selected_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = strings.shareSelected,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${strings.shareSelected} (${selectedPhotoIds.size})",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
             if (dayPhotos.isEmpty()) {
                 Text(
                     text = "Halte besondere Momente oder Fortschritte dieses Tages per Kamera oder Galerie fest.",
@@ -1371,18 +1468,14 @@ private fun DayPhotosCard(
                                 .combinedClickable(
                                     onClick = {
                                         if (isSelectionMode) {
-                                            selectedPhotoIds = if (isSelected) {
-                                                selectedPhotoIds - photo.id
-                                            } else {
-                                                selectedPhotoIds + photo.id
-                                            }
+                                            onTogglePhotoSelection(photo.id)
                                         } else {
                                             onPreviewPhoto(photo)
                                         }
                                     },
                                     onLongClick = {
-                                        isSelectionMode = true
-                                        selectedPhotoIds = selectedPhotoIds + photo.id
+                                        onEnterSelectionMode()
+                                        if (!isSelected) onTogglePhotoSelection(photo.id)
                                     }
                                 )
                                 .testTag("day_photo_thumb_${photo.id}")

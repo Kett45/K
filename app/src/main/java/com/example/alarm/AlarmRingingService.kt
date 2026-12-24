@@ -44,6 +44,36 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+
+object AlarmRepeatPolicy {
+    const val RING_CYCLE_DURATION_MS = 60_000L
+    const val WAKE_LOCK_TIMEOUT_MS = RING_CYCLE_DURATION_MS + 15_000L
+    const val MAX_UNATTENDED_UNLIMITED_REPEATS = 10
+
+    /**
+     * Determines whether an unattended alarm that finished its ring cycle
+     * should schedule another repeat ring after snoozeMinutes.
+     */
+    fun shouldScheduleNextRepeat(
+        alertKind: ClockAlertKind,
+        snoozeMaxCount: Int,
+        snoozeUsedCount: Int,
+        isTest: Boolean
+    ): Boolean {
+        if (isTest) return false
+        return when (alertKind) {
+            ClockAlertKind.TIMER -> false
+            ClockAlertKind.CLOCK_ALARM,
+            ClockAlertKind.HABIT_REMINDER -> {
+                if (snoozeMaxCount > 0) snoozeUsedCount < snoozeMaxCount
+                else snoozeUsedCount < MAX_UNATTENDED_UNLIMITED_REPEATS
+            }
+        }
+    }
+
+    fun nextUsedCount(currentUsedCount: Int): Int = (currentUsedCount + 1).coerceAtLeast(1)
+}
 
 class AlarmRingingService : Service() {
 
@@ -52,7 +82,8 @@ class AlarmRingingService : Service() {
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val autoStopRunnable = Runnable { stopAlarmAndSelf() }
+    private val autoStopRunnable = Runnable { handleAutoStopTimeout() }
+    private var currentSessionId: Long = -1L
     private var volumeRampStep = 0
     private val volumeRampRunnable = object : Runnable {
         override fun run() {
@@ -98,8 +129,11 @@ class AlarmRingingService : Service() {
                     intent.getStringExtra(AlarmScheduler.EXTRA_ALERT_KIND) ?: currentAlertKind.name
                 )
                 val tId = intent.getLongExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+                val cId = intent.getLongExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
+                val rId = intent.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+                cancelPendingSnooze(kind, cId, rId)
                 stopPlaybackOnly()
-                sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
+                broadcastCloseAlarmUi()
                 if (kind == ClockAlertKind.TIMER && tId > 0L) {
                     serviceScope.launch {
                         runCatching {
@@ -128,8 +162,9 @@ class AlarmRingingService : Service() {
             ACTION_DONE -> {
                 val habitId = intent.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
                 val isTest = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
+                cancelPendingSnooze(currentAlertKind, currentClockAlarmId, currentReminderId)
                 stopPlaybackOnly()
-                sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
+                broadcastCloseAlarmUi()
                 if (!isTest && habitId > 0L) {
                     serviceScope.launch {
                         runCatching {
@@ -179,22 +214,26 @@ class AlarmRingingService : Service() {
                             gradualVolume = grad,
                             snoozeMinutes = snooze,
                             snoozeMaxCount = maxCnt,
-                            snoozeUsedCount = usedCnt + 1
+                            snoozeUsedCount = AlarmRepeatPolicy.nextUsedCount(usedCnt)
                         )
                     }
-                } else {
-                    AlarmScheduler.scheduleSnooze(
-                        context = applicationContext,
-                        reminderId = rId,
-                        habitId = hId,
-                        habitName = hName,
-                        soundType = sType,
-                        soundUri = sUri,
-                        bgImageUri = bgUri,
-                        snoozeMinutes = snooze
-                    )
+                } else if (kind == ClockAlertKind.HABIT_REMINDER) {
+                    if (maxCnt == 0 || usedCnt < maxCnt) {
+                        AlarmScheduler.scheduleSnooze(
+                            context = applicationContext,
+                            reminderId = rId,
+                            habitId = hId,
+                            habitName = hName,
+                            soundType = sType,
+                            soundUri = sUri,
+                            bgImageUri = bgUri,
+                            snoozeMinutes = snooze,
+                            snoozeMaxCount = maxCnt,
+                            snoozeUsedCount = AlarmRepeatPolicy.nextUsedCount(usedCnt)
+                        )
+                    }
                 }
-                sendBroadcast(Intent(ACTION_CLOSE_ALARM_UI).setPackage(packageName))
+                broadcastCloseAlarmUi()
                 stopAlarmAndSelf()
                 return START_NOT_STICKY
             }
@@ -257,6 +296,9 @@ class AlarmRingingService : Service() {
         currentSnoozeUsedCount = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0) ?: 0
         currentIsTest = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false
 
+        currentSessionId = sessionCounter.getAndIncrement()
+        activeSessionId = currentSessionId
+
         acquireWakeLock()
         createChannelIfNeeded()
 
@@ -288,9 +330,80 @@ class AlarmRingingService : Service() {
         }
 
         mainHandler.removeCallbacks(autoStopRunnable)
-        mainHandler.postDelayed(autoStopRunnable, 5 * 60_000L)
+        mainHandler.postDelayed(autoStopRunnable, AlarmRepeatPolicy.RING_CYCLE_DURATION_MS)
 
         startRemoteAlertSync()
+    }
+
+    private fun handleAutoStopTimeout() {
+        stopPlaybackOnly()
+        val shouldRepeat = AlarmRepeatPolicy.shouldScheduleNextRepeat(
+            alertKind = currentAlertKind,
+            snoozeMaxCount = currentSnoozeMaxCount,
+            snoozeUsedCount = currentSnoozeUsedCount,
+            isTest = currentIsTest
+        )
+        if (shouldRepeat) {
+            val nextUsed = AlarmRepeatPolicy.nextUsedCount(currentSnoozeUsedCount)
+            when (currentAlertKind) {
+                ClockAlertKind.CLOCK_ALARM -> {
+                    if (currentClockAlarmId > 0L) {
+                        AlarmScheduler.scheduleClockAlarmSnooze(
+                            context = applicationContext,
+                            clockAlarmId = currentClockAlarmId,
+                            linkedHabitId = currentHabitId,
+                            label = currentHabitName,
+                            emoji = currentEmoji,
+                            soundType = currentSoundType,
+                            soundUri = currentSoundUri,
+                            bgImageUri = currentBgImageUri,
+                            vibrate = currentVibrate,
+                            gradualVolume = currentGradualVolume,
+                            snoozeMinutes = currentSnoozeMinutes,
+                            snoozeMaxCount = currentSnoozeMaxCount,
+                            snoozeUsedCount = nextUsed
+                        )
+                    }
+                }
+                ClockAlertKind.HABIT_REMINDER -> {
+                    if (currentReminderId > 0L) {
+                        AlarmScheduler.scheduleSnooze(
+                            context = applicationContext,
+                            reminderId = currentReminderId,
+                            habitId = currentHabitId,
+                            habitName = currentHabitName,
+                            soundType = currentSoundType,
+                            soundUri = currentSoundUri,
+                            bgImageUri = currentBgImageUri,
+                            snoozeMinutes = currentSnoozeMinutes,
+                            snoozeMaxCount = currentSnoozeMaxCount,
+                            snoozeUsedCount = nextUsed
+                        )
+                    }
+                }
+                ClockAlertKind.TIMER -> Unit
+            }
+        }
+        broadcastCloseAlarmUi()
+        stopAlarmAndSelf()
+    }
+
+    private fun cancelPendingSnooze(kind: ClockAlertKind, clockAlarmId: Long, reminderId: Long) {
+        when (kind) {
+            ClockAlertKind.CLOCK_ALARM -> AlarmScheduler.cancelClockAlarmSnooze(applicationContext, clockAlarmId)
+            ClockAlertKind.HABIT_REMINDER -> AlarmScheduler.cancelReminderSnooze(applicationContext, reminderId)
+            ClockAlertKind.TIMER -> Unit
+        }
+    }
+
+    private fun broadcastCloseAlarmUi() {
+        val endedSession = currentSessionId
+        activeSessionId = -1L
+        sendBroadcast(
+            Intent(ACTION_CLOSE_ALARM_UI)
+                .setPackage(packageName)
+                .putExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, endedSession)
+        )
     }
 
     private fun startRemoteAlertSync() {
@@ -392,6 +505,7 @@ class AlarmRingingService : Service() {
             putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, currentSnoozeMaxCount)
             putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, currentSnoozeUsedCount)
             putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
+            putExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, currentSessionId)
         }
 
     private fun buildAlarmNotification(): Notification {
@@ -425,6 +539,8 @@ class AlarmRingingService : Service() {
                 action = ACTION_DISMISS
                 putExtra(AlarmScheduler.EXTRA_ALERT_KIND, currentAlertKind.name)
                 putExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
+                putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
+                putExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -554,13 +670,23 @@ class AlarmRingingService : Service() {
         val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
-        fun tryPlay(uri: Uri?): Boolean {
+        fun tryPlay(uri: Uri?, allowFallbackOnError: Boolean): Boolean {
             if (uri == null) return false
             return try {
                 val mp = MediaPlayer().apply {
                     setAudioAttributes(alarmAttrs)
                     setDataSource(applicationContext, uri)
                     isLooping = true
+                    setOnErrorListener { failedPlayer, _, _ ->
+                        runCatching { failedPlayer.release() }
+                        if (mediaPlayer === failedPlayer) {
+                            mediaPlayer = null
+                        }
+                        if (allowFallbackOnError) {
+                            mainHandler.post { tryPlay(fallbackUri, allowFallbackOnError = false) }
+                        }
+                        true
+                    }
                     prepare()
                     if (gradualVolume) {
                         setVolume(0.15f, 0.15f)
@@ -579,8 +705,8 @@ class AlarmRingingService : Service() {
             }
         }
 
-        if (!tryPlay(primaryUri)) {
-            tryPlay(fallbackUri)
+        if (!tryPlay(primaryUri, allowFallbackOnError = true)) {
+            tryPlay(fallbackUri, allowFallbackOnError = false)
         }
     }
 
@@ -611,7 +737,7 @@ class AlarmRingingService : Service() {
             PowerManager.PARTIAL_WAKE_LOCK,
             "Adaty::AlarmRingingWakeLock"
         ).apply {
-            acquire(60_000L)
+            acquire(AlarmRepeatPolicy.WAKE_LOCK_TIMEOUT_MS)
         }
     }
 
@@ -653,6 +779,9 @@ class AlarmRingingService : Service() {
 
     private fun stopAlarmAndSelf() {
         clearRemoteAlertIfNeeded()
+        if (activeSessionId == currentSessionId) {
+            activeSessionId = -1L
+        }
         stopPlaybackOnly()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -660,6 +789,9 @@ class AlarmRingingService : Service() {
 
     override fun onDestroy() {
         clearRemoteAlertIfNeeded()
+        if (activeSessionId == currentSessionId) {
+            activeSessionId = -1L
+        }
         stopPlaybackOnly()
         super.onDestroy()
     }
@@ -673,5 +805,10 @@ class AlarmRingingService : Service() {
         const val ACTION_DISMISS = "com.example.alarm.DISMISS"
         const val ACTION_TIMER_PLUS_ONE = "com.example.alarm.TIMER_PLUS_ONE"
         const val ACTION_CLOSE_ALARM_UI = "com.example.alarm.CLOSE_UI"
+
+        private val sessionCounter = AtomicLong(1L)
+
+        @Volatile
+        var activeSessionId: Long = -1L
     }
 }

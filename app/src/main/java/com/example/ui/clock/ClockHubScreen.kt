@@ -1,5 +1,6 @@
 package com.example.ui.clock
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,8 @@ enum class ClockSubTab {
 fun ClockHubScreen(
     clockViewModel: ClockViewModel = viewModel(),
     initialOpenAddAlarm: Boolean = false,
-    onAddAlarmConsumed: () -> Unit = {}
+    onAddAlarmConsumed: () -> Unit = {},
+    onBack: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val uiState by clockViewModel.uiState.collectAsStateWithLifecycle()
@@ -57,6 +59,10 @@ fun ClockHubScreen(
     var selectedTab by rememberSaveable { mutableStateOf(ClockSubTab.TIMER) }
     var showAlarmEditor by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<ClockAlarmEntity?>(null) }
+
+    BackHandler(enabled = !showAlarmEditor) {
+        onBack()
+    }
 
     LaunchedEffect(initialOpenAddAlarm) {
         if (initialOpenAddAlarm) {
@@ -81,7 +87,7 @@ fun ClockHubScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
-                        .padding(bottom = 76.dp)
+                        .padding(bottom = 16.dp)
                         .size(52.dp)
                         .testTag("clock_add_alarm_fab")
                 ) {

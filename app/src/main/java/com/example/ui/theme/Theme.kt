@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.AppFontStyle
 import com.example.data.ThemeMode
 
 data class AdatyExtendedColors(
@@ -143,6 +144,7 @@ private val AdatyShapes = Shapes(
 @Composable
 fun AdatyTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    fontStyle: AppFontStyle = AppFontStyle.ARTISTIC,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -153,11 +155,16 @@ fun AdatyTheme(
 
     val colorScheme = if (isDark) AdatyDarkColorScheme else AdatyLightColorScheme
     val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors
+    val displayFont = displayFontFor(fontStyle)
+    val typography = typographyFor(fontStyle)
 
-    CompositionLocalProvider(LocalAdatyColors provides extendedColors) {
+    CompositionLocalProvider(
+        LocalAdatyColors provides extendedColors,
+        LocalDisplayFontFamily provides displayFont
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = AdatyTypography,
+            typography = typography,
             shapes = AdatyShapes,
             content = content
         )

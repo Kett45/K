@@ -229,9 +229,8 @@ fun AnalyticsArchiveScreen(
     var renamingVoice by remember { mutableStateOf<VoiceNoteEntity?>(null) }
 
     var voicePlaybackSpeed by remember { mutableFloatStateOf(1.0f) }
-    var isPhotoSelectMode by remember { mutableStateOf(false) }
+    var isMediaSelectMode by remember { mutableStateOf(false) }
     var selectedPhotoIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var isVoiceSelectMode by remember { mutableStateOf(false) }
     var selectedVoiceIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     // Effective date range: when isAllTime is active, strictly spans [earliestRecordedDate..today]
@@ -1145,9 +1144,12 @@ fun AnalyticsArchiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val totalSelectedMedia = selectedPhotoIds.size + selectedVoiceIds.size
+                                val totalArchiveMedia = rangeData.photos.size + rangeData.voiceNotes.size
+                                val allArchiveMediaSelected = totalArchiveMedia > 0 && totalSelectedMedia == totalArchiveMedia
                                 Text(
-                                    text = if (isPhotoSelectMode) {
-                                        strings.selectedCountFormat.format(selectedPhotoIds.size)
+                                    text = if (isMediaSelectMode) {
+                                        strings.selectedCountFormat.format(totalSelectedMedia)
                                     } else {
                                         "${rangeData.photos.size} Fotos"
                                     },
@@ -1155,54 +1157,58 @@ fun AnalyticsArchiveScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (isPhotoSelectMode) {
+                                if (isMediaSelectMode) {
                                     TextButton(
                                         onClick = {
-                                            selectedPhotoIds = if (selectedPhotoIds.size == rangeData.photos.size) {
-                                                emptySet()
+                                            if (allArchiveMediaSelected) {
+                                                selectedPhotoIds = emptySet()
+                                                selectedVoiceIds = emptySet()
                                             } else {
-                                                rangeData.photos.map { it.id }.toSet()
+                                                selectedPhotoIds = rangeData.photos.map { it.id }.toSet()
+                                                selectedVoiceIds = rangeData.voiceNotes.map { it.id }.toSet()
                                             }
                                         }
                                     ) {
                                         Text(
-                                            text = if (selectedPhotoIds.size == rangeData.photos.size) strings.clearSelection else strings.selectAll,
+                                            text = if (allArchiveMediaSelected) strings.clearSelection else strings.selectAll,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Button(
                                         onClick = {
-                                            val paths = rangeData.photos.filter { it.id in selectedPhotoIds }.map { it.filePath }
-                                            MediaShareHelper.shareMultipleFiles(
+                                            val photoPaths = rangeData.photos.filter { it.id in selectedPhotoIds }.map { it.filePath }
+                                            val voicePaths = rangeData.voiceNotes.filter { it.id in selectedVoiceIds }.map { it.filePath }
+                                            MediaShareHelper.shareMixedMedia(
                                                 context = context,
-                                                filePaths = paths,
-                                                mimeType = "image/*",
+                                                photoPaths = photoPaths,
+                                                voicePaths = voicePaths,
                                                 strings = strings
                                             )
                                         },
-                                        enabled = selectedPhotoIds.isNotEmpty(),
+                                        enabled = totalSelectedMedia > 0,
                                         shape = CircleShape,
                                         modifier = Modifier.testTag("analytics_photos_share_selected_btn")
                                     ) {
                                         Icon(Icons.Filled.Share, contentDescription = strings.shareSelected, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("${strings.share} (${selectedPhotoIds.size})")
+                                        Text("${strings.share} ($totalSelectedMedia)")
                                     }
                                 }
                                 IconButton(
                                     onClick = {
-                                        if (isPhotoSelectMode) {
-                                            isPhotoSelectMode = false
+                                        if (isMediaSelectMode) {
+                                            isMediaSelectMode = false
                                             selectedPhotoIds = emptySet()
+                                            selectedVoiceIds = emptySet()
                                         } else {
-                                            isPhotoSelectMode = true
+                                            isMediaSelectMode = true
                                         }
                                     },
                                     modifier = Modifier.testTag("analytics_photos_select_mode_btn")
                                 ) {
                                     Icon(
-                                        imageVector = if (isPhotoSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
-                                        contentDescription = if (isPhotoSelectMode) strings.clearSelection else strings.selectMode,
+                                        imageVector = if (isMediaSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                                        contentDescription = if (isMediaSelectMode) strings.clearSelection else strings.selectMode,
                                         tint = MaterialTheme.colorScheme.tertiary
                                     )
                                 }
@@ -1235,14 +1241,14 @@ fun AnalyticsArchiveScreen(
                                 .clip(AnalyticsShape20)
                                 .combinedClickable(
                                     onClick = {
-                                        if (isPhotoSelectMode) {
+                                        if (isMediaSelectMode) {
                                             selectedPhotoIds = if (isSelected) selectedPhotoIds - photo.id else selectedPhotoIds + photo.id
                                         } else {
                                             previewPhoto = photo
                                         }
                                     },
                                     onLongClick = {
-                                        isPhotoSelectMode = true
+                                        isMediaSelectMode = true
                                         selectedPhotoIds = selectedPhotoIds + photo.id
                                     }
                                 )
@@ -1255,7 +1261,7 @@ fun AnalyticsArchiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (isPhotoSelectMode) {
+                                if (isMediaSelectMode) {
                                     Icon(
                                         imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
                                         contentDescription = strings.selectMode,
@@ -1307,7 +1313,7 @@ fun AnalyticsArchiveScreen(
                                     }
                                 }
 
-                                if (!isPhotoSelectMode) {
+                                if (!isMediaSelectMode) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         IconButton(
                                             onClick = {
@@ -1381,9 +1387,12 @@ fun AnalyticsArchiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                val totalSelectedMedia = selectedPhotoIds.size + selectedVoiceIds.size
+                                val totalArchiveMedia = rangeData.photos.size + rangeData.voiceNotes.size
+                                val allArchiveMediaSelected = totalArchiveMedia > 0 && totalSelectedMedia == totalArchiveMedia
                                 Text(
-                                    text = if (isVoiceSelectMode) {
-                                        strings.selectedCountFormat.format(selectedVoiceIds.size)
+                                    text = if (isMediaSelectMode) {
+                                        strings.selectedCountFormat.format(totalSelectedMedia)
                                     } else {
                                         "${rangeData.voiceNotes.size} Aufnahmen"
                                     },
@@ -1421,54 +1430,58 @@ fun AnalyticsArchiveScreen(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
-                                if (isVoiceSelectMode) {
+                                if (isMediaSelectMode) {
                                     TextButton(
                                         onClick = {
-                                            selectedVoiceIds = if (selectedVoiceIds.size == rangeData.voiceNotes.size) {
-                                                emptySet()
+                                            if (allArchiveMediaSelected) {
+                                                selectedPhotoIds = emptySet()
+                                                selectedVoiceIds = emptySet()
                                             } else {
-                                                rangeData.voiceNotes.map { it.id }.toSet()
+                                                selectedPhotoIds = rangeData.photos.map { it.id }.toSet()
+                                                selectedVoiceIds = rangeData.voiceNotes.map { it.id }.toSet()
                                             }
                                         }
                                     ) {
                                         Text(
-                                            text = if (selectedVoiceIds.size == rangeData.voiceNotes.size) strings.clearSelection else strings.selectAll,
+                                            text = if (allArchiveMediaSelected) strings.clearSelection else strings.selectAll,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Button(
                                         onClick = {
-                                            val paths = rangeData.voiceNotes.filter { it.id in selectedVoiceIds }.map { it.filePath }
-                                            MediaShareHelper.shareMultipleFiles(
+                                            val photoPaths = rangeData.photos.filter { it.id in selectedPhotoIds }.map { it.filePath }
+                                            val voicePaths = rangeData.voiceNotes.filter { it.id in selectedVoiceIds }.map { it.filePath }
+                                            MediaShareHelper.shareMixedMedia(
                                                 context = context,
-                                                filePaths = paths,
-                                                mimeType = "audio/*",
+                                                photoPaths = photoPaths,
+                                                voicePaths = voicePaths,
                                                 strings = strings
                                             )
                                         },
-                                        enabled = selectedVoiceIds.isNotEmpty(),
+                                        enabled = totalSelectedMedia > 0,
                                         shape = CircleShape,
                                         modifier = Modifier.testTag("analytics_voices_share_selected_btn")
                                     ) {
                                         Icon(Icons.Filled.Share, contentDescription = strings.shareSelected, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("${strings.share} (${selectedVoiceIds.size})")
+                                        Text("${strings.share} ($totalSelectedMedia)")
                                     }
                                 }
                                 IconButton(
                                     onClick = {
-                                        if (isVoiceSelectMode) {
-                                            isVoiceSelectMode = false
+                                        if (isMediaSelectMode) {
+                                            isMediaSelectMode = false
+                                            selectedPhotoIds = emptySet()
                                             selectedVoiceIds = emptySet()
                                         } else {
-                                            isVoiceSelectMode = true
+                                            isMediaSelectMode = true
                                         }
                                     },
                                     modifier = Modifier.testTag("analytics_voices_select_mode_btn")
                                 ) {
                                     Icon(
-                                        imageVector = if (isVoiceSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
-                                        contentDescription = if (isVoiceSelectMode) strings.clearSelection else strings.selectMode,
+                                        imageVector = if (isMediaSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                                        contentDescription = if (isMediaSelectMode) strings.clearSelection else strings.selectMode,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -1507,12 +1520,12 @@ fun AnalyticsArchiveScreen(
                                 .clip(AnalyticsShape20)
                                 .combinedClickable(
                                     onClick = {
-                                        if (isVoiceSelectMode) {
+                                        if (isMediaSelectMode) {
                                             selectedVoiceIds = if (isSelected) selectedVoiceIds - voice.id else selectedVoiceIds + voice.id
                                         }
                                     },
                                     onLongClick = {
-                                        isVoiceSelectMode = true
+                                        isMediaSelectMode = true
                                         selectedVoiceIds = selectedVoiceIds + voice.id
                                     }
                                 )
@@ -1525,7 +1538,7 @@ fun AnalyticsArchiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (isVoiceSelectMode) {
+                                if (isMediaSelectMode) {
                                     IconButton(
                                         onClick = {
                                             selectedVoiceIds = if (isSelected) selectedVoiceIds - voice.id else selectedVoiceIds + voice.id
@@ -1625,7 +1638,7 @@ fun AnalyticsArchiveScreen(
                                     }
                                 }
 
-                                if (!isVoiceSelectMode) {
+                                if (!isMediaSelectMode) {
                                     IconButton(
                                         onClick = {
                                             MediaShareHelper.shareSingleFile(

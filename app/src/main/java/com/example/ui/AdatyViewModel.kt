@@ -22,7 +22,6 @@ import com.example.data.HabitEntity
 import com.example.data.ReminderDraft
 import com.example.data.ReminderEntity
 import com.example.data.SlotEntity
-import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
 import com.example.data.ClockFaceStyle
 import com.example.data.DayPhotoEntity
@@ -110,6 +109,7 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
 
     private val cachedTheme = com.example.data.SettingsStore.readCachedThemeMode(application)
+    private val cachedFontStyle = com.example.data.SettingsStore.readCachedFontStyle(application)
 
     val themeModeFlow: StateFlow<ThemeMode> = repo.settingsFlow
         .map { it.themeMode }
@@ -118,6 +118,15 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(60_000),
             initialValue = cachedTheme
+        )
+
+    val fontStyleFlow: StateFlow<com.example.data.AppFontStyle> = repo.settingsFlow
+        .map { it.fontStyle }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(60_000),
+            initialValue = cachedFontStyle
         )
 
     val chromeConfigFlow: StateFlow<ChromeConfig> = combine(
@@ -1004,6 +1013,10 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { repo.settingsStore.setThemeMode(mode) }
+    }
+
+    fun setFontStyle(style: com.example.data.AppFontStyle) {
+        viewModelScope.launch { repo.settingsStore.setFontStyle(style) }
     }
 
     fun setFirstDayMode(mode: FirstDayMode) {

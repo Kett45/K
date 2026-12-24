@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,13 +59,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.AppFontStyle
 import com.example.data.SlotEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.SettingsUiState
 import com.example.ui.components.AccountSyncCard
 import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.localizedSlotName
+import com.example.ui.theme.BalooBhaijaanFontFamily
+import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.ClassicDisplayFontFamily
 import com.example.ui.theme.FredokaFontFamily
+import com.example.ui.theme.PatrickHandFontFamily
 import com.example.util.formatTimeMinutes
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,7 +93,8 @@ fun SettingsScreen(
     onSetNightlySummary: (Boolean, Int) -> Unit = { _, _ -> },
     onCreateFullBackup: (Uri) -> Unit = {},
     onRestoreFullBackup: (Uri) -> Unit = {},
-    onOpenAnalytics: () -> Unit = {}
+    onOpenAnalytics: () -> Unit = {},
+    onSetFontStyle: (AppFontStyle) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -162,6 +169,97 @@ fun SettingsScreen(
         // --- Google Account & Cloud Sync (Free Plan) ---
         item(key = "settings_account_card") {
             AccountSyncCard()
+        }
+
+        // --- Font Style Selector (Modern vs Classic Cairo) ---
+        item(key = "settings_font_style_card") {
+            SettingsCard(title = strings.fontStyleSectionTitle, icon = Icons.Filled.TextFields) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val options = listOf(
+                        Triple(
+                            AppFontStyle.ARTISTIC,
+                            strings.fontStyleArtisticLabel to strings.fontStyleArtisticDesc,
+                            BalooBhaijaanFontFamily to PatrickHandFontFamily
+                        ),
+                        Triple(
+                            AppFontStyle.CLASSIC,
+                            strings.fontStyleClassicLabel to strings.fontStyleClassicDesc,
+                            CairoFontFamily to ClassicDisplayFontFamily
+                        )
+                    )
+                    options.forEach { (styleOption, textPair, fontPair) ->
+                        val (title, subtitle) = textPair
+                        val (bodyFont, numberFont) = fontPair
+                        val isSelected = settings.fontStyle == styleOption
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.6.dp else 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            onClick = { onSetFontStyle(styleOption) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_font_option_${styleOption.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "أبجد",
+                                        fontFamily = bodyFont,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "07:30",
+                                        fontFamily = numberFont,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = title,
+                                    fontFamily = bodyFont,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    text = subtitle,
+                                    fontFamily = bodyFont,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // --- Sleep & Wake Schedule ---

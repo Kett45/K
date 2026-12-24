@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -160,6 +161,7 @@ fun TelegramMicButton(
     onDragProgress: (dragX: Float, dragY: Float) -> Unit,
     onOpenQuickCamera: () -> Unit,
     interactive: Boolean = true,
+    centeredProminent: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -257,7 +259,7 @@ fun TelegramMicButton(
 
     Column(
         modifier = modifier
-            .height(56.dp)
+            .height(if (centeredProminent) 74.dp else 56.dp)
             .testTag("telegram_mic_button")
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -543,63 +545,76 @@ fun TelegramMicButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        val visualShape = if (centeredProminent) CircleShape else VoiceShape15
+        val haloShape = if (centeredProminent) CircleShape else VoiceShape16
+        val buttonWidth = if (centeredProminent) 54.dp else 46.dp
+        val buttonHeight = if (centeredProminent) 54.dp else 30.dp
+        val haloWidth = if (centeredProminent) 62.dp else 48.dp
+        val haloHeight = if (centeredProminent) 62.dp else 32.dp
+        val raiseOffsetPx = with(density) { if (centeredProminent) (-14).dp.toPx() else 0f }
+        val iconSize = if (centeredProminent) 24.dp else 19.dp
+        val ringColor = MaterialTheme.colorScheme.surface
+
         Box(
             modifier = Modifier
-                .width(48.dp)
-                .height(32.dp)
+                .width(haloWidth)
+                .height(if (centeredProminent) 48.dp else 32.dp)
                 .graphicsLayer {
                     translationX = animatedOffsetX
-                    translationY = animatedOffsetY
+                    translationY = animatedOffsetY + raiseOffsetPx
                 },
             contentAlignment = Alignment.Center
         ) {
             if (isActive && displayMode != MicGestureMode.CAMERA) {
                 Box(
                     modifier = Modifier
-                        .width(48.dp)
-                        .height(32.dp)
+                        .width(haloWidth)
+                        .height(haloHeight)
                         .scale(pulseScale)
-                        .clip(VoiceShape16)
+                        .clip(haloShape)
                         .background(bgColor.copy(alpha = 0.25f))
                 )
             }
-            Box(
+            Surface(
+                shape = visualShape,
+                color = bgColor,
+                shadowElevation = if (centeredProminent) 4.dp else 0.dp,
+                border = if (centeredProminent) BorderStroke(3.dp, ringColor) else null,
                 modifier = Modifier
-                    .width(46.dp)
-                    .height(30.dp)
-                    .clip(VoiceShape15)
-                    .background(bgColor),
-                contentAlignment = Alignment.Center
+                    .width(buttonWidth)
+                    .height(buttonHeight)
             ) {
-                Crossfade(
-                    targetState = displayMode,
-                    animationSpec = tween(110),
-                    label = "mic_mode_icon"
-                ) { mode ->
-                    when (mode) {
-                        MicGestureMode.CAMERA -> Icon(
-                            imageVector = Icons.Filled.CameraAlt,
-                            contentDescription = strings.quickCameraShort,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        MicGestureMode.LOCK -> Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = strings.voiceLockShort,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        MicGestureMode.RECORDING, MicGestureMode.IDLE -> Icon(
-                            imageVector = Icons.Filled.Mic,
-                            contentDescription = strings.voiceHoldReleaseHint,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
+                Box(contentAlignment = Alignment.Center) {
+                    Crossfade(
+                        targetState = displayMode,
+                        animationSpec = tween(110),
+                        label = "mic_mode_icon"
+                    ) { mode ->
+                        when (mode) {
+                            MicGestureMode.CAMERA -> Icon(
+                                imageVector = Icons.Filled.CameraAlt,
+                                contentDescription = strings.quickCameraShort,
+                                tint = Color.White,
+                                modifier = Modifier.size(iconSize)
+                            )
+                            MicGestureMode.LOCK -> Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = strings.voiceLockShort,
+                                tint = Color.White,
+                                modifier = Modifier.size(iconSize)
+                            )
+                            MicGestureMode.RECORDING, MicGestureMode.IDLE -> Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = strings.voiceHoldReleaseHint,
+                                tint = Color.White,
+                                modifier = Modifier.size(iconSize)
+                            )
+                        }
                     }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(if (centeredProminent) 2.dp else 3.dp))
         Text(
             text = when (displayMode) {
                 MicGestureMode.CAMERA -> strings.quickCameraShort
@@ -815,7 +830,12 @@ fun DayVoiceNotesSection(
     voiceNotes: List<VoiceNoteEntity>,
     onRename: (VoiceNoteEntity, String) -> Unit,
     onDelete: (VoiceNoteEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    externalSelectionMode: Boolean? = null,
+    externalSelectedIds: Set<Long>? = null,
+    onEnterSelectionMode: (() -> Unit)? = null,
+    onToggleSelection: ((Long) -> Unit)? = null,
+    onClearSelection: (() -> Unit)? = null
 ) {
     if (voiceNotes.isEmpty()) return
 
@@ -827,19 +847,25 @@ fun DayVoiceNotesSection(
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
-    var isSelectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var localSelectionMode by remember { mutableStateOf(false) }
+    var localSelectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    val isUnified = externalSelectionMode != null && externalSelectedIds != null
+    val isSelectionMode = externalSelectionMode ?: localSelectionMode
+    val selectedIds = externalSelectedIds ?: localSelectedIds
 
     var renamingNote by remember { mutableStateOf<VoiceNoteEntity?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var deletingNote by remember { mutableStateOf<VoiceNoteEntity?>(null) }
 
-    // Prune deleted items from selection automatically
+    // Prune deleted items from local selection automatically
     LaunchedEffect(voiceNotes) {
-        val validIds = voiceNotes.map { it.id }.toSet()
-        selectedIds = selectedIds.intersect(validIds)
-        if (isSelectionMode && voiceNotes.isEmpty()) {
-            isSelectionMode = false
+        if (!isUnified) {
+            val validIds = voiceNotes.map { it.id }.toSet()
+            localSelectedIds = localSelectedIds.intersect(validIds)
+            if (localSelectionMode && voiceNotes.isEmpty()) {
+                localSelectionMode = false
+            }
         }
     }
 
@@ -948,11 +974,13 @@ fun DayVoiceNotesSection(
 
                 IconButton(
                     onClick = {
-                        if (isSelectionMode) {
-                            isSelectionMode = false
-                            selectedIds = emptySet()
+                        if (isUnified) {
+                            if (isSelectionMode) onClearSelection?.invoke() else onEnterSelectionMode?.invoke()
+                        } else if (localSelectionMode) {
+                            localSelectionMode = false
+                            localSelectedIds = emptySet()
                         } else {
-                            isSelectionMode = true
+                            localSelectionMode = true
                         }
                     },
                     modifier = Modifier.testTag("voice_select_mode_btn")
@@ -966,7 +994,7 @@ fun DayVoiceNotesSection(
                 }
             }
 
-            if (isSelectionMode) {
+            if (isSelectionMode && !isUnified) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -974,7 +1002,7 @@ fun DayVoiceNotesSection(
                 ) {
                     TextButton(
                         onClick = {
-                            selectedIds = if (selectedIds.size == voiceNotes.size) {
+                            localSelectedIds = if (localSelectedIds.size == voiceNotes.size) {
                                 emptySet()
                             } else {
                                 voiceNotes.map { it.id }.toSet()
@@ -983,7 +1011,7 @@ fun DayVoiceNotesSection(
                         modifier = Modifier.testTag("voice_select_all_btn")
                     ) {
                         Text(
-                            text = if (selectedIds.size == voiceNotes.size) strings.clearSelection else strings.selectAll,
+                            text = if (localSelectedIds.size == voiceNotes.size) strings.clearSelection else strings.selectAll,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -991,7 +1019,7 @@ fun DayVoiceNotesSection(
                     Spacer(modifier = Modifier.weight(1f))
                     Button(
                         onClick = {
-                            val files = voiceNotes.filter { it.id in selectedIds }.map { it.filePath }
+                            val files = voiceNotes.filter { it.id in localSelectedIds }.map { it.filePath }
                             MediaShareHelper.shareMultipleFiles(
                                 context = context,
                                 filePaths = files,
@@ -999,7 +1027,7 @@ fun DayVoiceNotesSection(
                                 strings = strings
                             )
                         },
-                        enabled = selectedIds.isNotEmpty(),
+                        enabled = localSelectedIds.isNotEmpty(),
                         shape = VoiceShapePill,
                         modifier = Modifier.testTag("voice_share_selected_btn")
                     ) {
@@ -1010,7 +1038,7 @@ fun DayVoiceNotesSection(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${strings.shareSelected} (${selectedIds.size})",
+                            text = "${strings.shareSelected} (${localSelectedIds.size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -1037,12 +1065,21 @@ fun DayVoiceNotesSection(
                         .combinedClickable(
                             onClick = {
                                 if (isSelectionMode) {
-                                    selectedIds = if (isSelected) selectedIds - note.id else selectedIds + note.id
+                                    if (isUnified) {
+                                        onToggleSelection?.invoke(note.id)
+                                    } else {
+                                        localSelectedIds = if (isSelected) localSelectedIds - note.id else localSelectedIds + note.id
+                                    }
                                 }
                             },
                             onLongClick = {
-                                isSelectionMode = true
-                                selectedIds = selectedIds + note.id
+                                if (isUnified) {
+                                    onEnterSelectionMode?.invoke()
+                                    if (!isSelected) onToggleSelection?.invoke(note.id)
+                                } else {
+                                    localSelectionMode = true
+                                    localSelectedIds = localSelectedIds + note.id
+                                }
                             }
                         )
                 ) {
@@ -1059,7 +1096,11 @@ fun DayVoiceNotesSection(
                             if (isSelectionMode) {
                                 IconButton(
                                     onClick = {
-                                        selectedIds = if (isSelected) selectedIds - note.id else selectedIds + note.id
+                                        if (isUnified) {
+                                            onToggleSelection?.invoke(note.id)
+                                        } else {
+                                            localSelectedIds = if (isSelected) localSelectedIds - note.id else localSelectedIds + note.id
+                                        }
                                     },
                                     modifier = Modifier.testTag("voice_check_${note.id}")
                                 ) {

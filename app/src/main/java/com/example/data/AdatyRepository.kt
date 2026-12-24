@@ -440,7 +440,20 @@ class AdatyRepository(
         return File(dir, "photo_${dateIso}_${System.currentTimeMillis()}.jpg")
     }
 
-    suspend fun addDayPhotoFromFile(dateIso: String, title: String, file: File): Long {
+    suspend fun addDayPhotoFromFile(
+        dateIso: String,
+        title: String,
+        file: File,
+        exportToGallery: Boolean = true
+    ): Long {
+        if (exportToGallery) {
+            runCatching {
+                com.example.util.DeviceMediaExporter.exportPhotoToGallery(
+                    context = context.applicationContext,
+                    sourceFile = file
+                )
+            }
+        }
         return db.dayPhotoDao().insert(
             DayPhotoEntity(
                 date = dateIso,
@@ -460,7 +473,7 @@ class AdatyRepository(
                 }
             } ?: return null
             if (!destFile.exists() || destFile.length() == 0L) return null
-            addDayPhotoFromFile(dateIso, title, destFile)
+            addDayPhotoFromFile(dateIso, title, destFile, exportToGallery = false)
         }.getOrNull()
     }
 

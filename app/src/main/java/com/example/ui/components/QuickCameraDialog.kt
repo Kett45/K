@@ -254,6 +254,8 @@ fun QuickCameraDialog(
         if (isCapturing || !hasCameraPermission) return
         isCapturing = true
         errorMessage = null
+        val capturedFromFront = (lensFacing == CameraSelector.LENS_FACING_FRONT)
+        imageCapture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
         val outFile = createOutputFile()
         val outputOptions = ImageCapture.OutputFileOptions.Builder(outFile).build()
         imageCapture.takePicture(
@@ -263,7 +265,7 @@ fun QuickCameraDialog(
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                     coroutineScope.launch {
                         val squareBitmap = withContext(Dispatchers.IO) {
-                            cropFileToSquareJpeg(outFile)
+                            cropFileToSquareJpeg(outFile, isFrontCamera = capturedFromFront)
                         }
                         isCapturing = false
                         if (squareBitmap != null) {
@@ -612,10 +614,41 @@ fun QuickCameraDialog(
 }
 
 /**
- * Decodes captured JPEG, honors EXIF orientation, center-crops cleanly to an exact 1:1 square,
- * and saves it back to [file] for guaranteed square output inside day_photos.
+ * Pure EXIF + front-camera orientation transform resolver.
+ * Applies clockwise [rotationDegrees] first, then optional display-space horizontal flip.
+ * Front-camera shots are mirrored horizontally once to match the natural live preview,
+ * avoiding double-flipping if EXIF already carries a horizontal mirror flag.
  */
-private fun cropFileToSquareJpeg(file: File): Bitmap? {
+object CameraOrientationPolicy {
+    data class TransformSpec(
+        val rotationDegrees: Float,
+        val flipHorizontalAfterRotate: Boolean
+    )
+
+    fun resolveTransform(exifOrientation: Int, isFrontCamera: Boolean): TransformSpec {
+        val (rotation, exifMirrored) = when (exifOrientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> 0f to true
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f to false
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f to true
+            ExifInterface.ORIENTATION_TRANSPOSE -> 90f to true
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f to false
+            ExifInterface.ORIENTATION_TRANSVERSE -> 270f to true
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f to false
+            else -> 0f to false
+        }
+        return TransformSpec(
+            rotationDegrees = rotation,
+            flipHorizontalAfterRotate = exifMirrored || isFrontCamera
+        )
+    }
+}
+
+/**
+ * Decodes captured JPEG, honors all 8 EXIF orientations, mirrors front-camera captures
+ * once to match the live preview, center-crops cleanly to an exact 1:1 square,
+ * and saves an upright ORIENTATION_NORMAL JPEG back to [file].
+ */
+private fun cropFileToSquareJpeg(file: File, isFrontCamera: Boolean): Bitmap? {
     return runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -634,15 +667,16 @@ private fun cropFileToSquareJpeg(file: File): Bitmap? {
                 .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-        val rotationDegrees = when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-
-        val oriented = if (rotationDegrees != 0f) {
-            val matrix = Matrix().apply { postRotate(rotationDegrees) }
+        val transform = CameraOrientationPolicy.resolveTransform(orientation, isFrontCamera)
+        val oriented = if (transform.rotationDegrees != 0f || transform.flipHorizontalAfterRotate) {
+            val matrix = Matrix().apply {
+                if (transform.rotationDegrees != 0f) {
+                    postRotate(transform.rotationDegrees)
+                }
+                if (transform.flipHorizontalAfterRotate) {
+                    postScale(-1f, 1f)
+                }
+            }
             Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
                 .also { if (it !== decoded) decoded.recycle() }
         } else {

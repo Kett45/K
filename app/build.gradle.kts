@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.adaty.k9m4vx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 18
-    versionName = "2.7"
+    versionCode = 20
+    versionName = "3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

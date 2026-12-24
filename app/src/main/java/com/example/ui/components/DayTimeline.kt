@@ -18,7 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.data.SleepSchedule
+import com.example.data.SleepWindowHelper
 import com.example.data.SlotEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.TimelineConfig
@@ -91,18 +97,10 @@ private data class DayTimelineMetrics(
     val sleepMinutes: Int,
     val percentFinished: Int,
     val remainingMinutes: Int,
-    val isInSleepHours: Boolean
+    val isInSleepHours: Boolean,
+    val overrunMinutes: Int,
+    val overrunSeverity: OverrunSeverity
 )
-
-private fun isMinuteInSleep(minute: Int, wakeMin: Int, sleepMin: Int): Boolean {
-    return if (sleepMin > wakeMin) {
-        minute < wakeMin || minute >= sleepMin
-    } else if (sleepMin < wakeMin) {
-        minute in sleepMin until wakeMin
-    } else {
-        false
-    }
-}
 
 private fun computeTimelineMetrics(
     nowMinutes: Int,
@@ -122,7 +120,10 @@ private fun computeTimelineMetrics(
         (1440 - wakeMin) + sleepMin
     }.coerceAtLeast(60)
 
-    val inSleep = isMinuteInSleep(nowMinutes, wakeMin, sleepMin)
+    val inSleep = SleepWindowHelper.isMinuteInSleep(
+        minuteOfDay = nowMinutes,
+        schedule = SleepSchedule(sleepMinutes = sleepMin, wakeMinutes = wakeMin)
+    )
     val passedAwake = when {
         sleepMin > wakeMin -> when {
             nowMinutes <= wakeMin -> 0
@@ -138,12 +139,19 @@ private fun computeTimelineMetrics(
 
     val pct = ((passedAwake.toFloat() / totalAwake.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
     val remaining = (totalAwake - passedAwake).coerceAtLeast(0)
+    val overrunMin = if (inSleep) {
+        BedtimeOverrunPolicy.computeOverrunMinutes(nowMinutes, wakeMin, sleepMin)
+    } else {
+        0
+    }
     return DayTimelineMetrics(
         wakeMinutes = wakeMin,
         sleepMinutes = sleepMin,
         percentFinished = pct,
         remainingMinutes = remaining,
-        isInSleepHours = inSleep
+        isInSleepHours = inSleep,
+        overrunMinutes = overrunMin,
+        overrunSeverity = BedtimeOverrunPolicy.resolveSeverity(overrunMin)
     )
 }
 
@@ -165,6 +173,7 @@ private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): Stri
 fun PinnedDayTimelineBar(
     config: TimelineConfig,
     onOpenClock: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -243,27 +252,62 @@ fun PinnedDayTimelineBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = "${metrics.percentFinished}%",
-                        fontFamily = DisplayFontFamily,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = adatyColors.emeraldAccent,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(adatyColors.emeraldSoft)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                    if (metrics.isInSleepHours) {
+                        val negText = BedtimeOverrunPolicy.formatNegativeElapsed(metrics.overrunMinutes)
+                        val alertAccent = bedtimeOverrunAccentColor(metrics.overrunSeverity, adatyColors.isDark)
+                        BedtimeOverrunBadge(
+                            overrunMinutes = metrics.overrunMinutes,
+                            severity = metrics.overrunSeverity,
+                            isDark = adatyColors.isDark,
+                            accessibilityText = strings.timelineOverrunContentDescFormat.format(negText)
+                        )
+                        Text(
+                            text = "${metrics.percentFinished}%",
+                            fontFamily = DisplayFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = alertAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(alertAccent.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    } else {
+                        Text(
+                            text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "${metrics.percentFinished}%",
+                            fontFamily = DisplayFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = adatyColors.emeraldAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(adatyColors.emeraldSoft)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("top_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = strings.navSettings,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -274,7 +318,9 @@ fun PinnedDayTimelineBar(
                     sleepMinutes = metrics.sleepMinutes,
                     slots = config.slots,
                     darkHeaderStyle = adatyColors.isDark,
-                    barHeightDp = 7f
+                    barHeightDp = 7f,
+                    isInSleepHours = metrics.isInSleepHours,
+                    overrunSeverity = metrics.overrunSeverity
                 )
             }
         }
@@ -296,22 +342,47 @@ private fun TimelineTrackCanvas(
     sleepMinutes: Int,
     slots: List<SlotEntity>,
     darkHeaderStyle: Boolean,
-    barHeightDp: Float
+    barHeightDp: Float,
+    isInSleepHours: Boolean = false,
+    overrunSeverity: OverrunSeverity = OverrunSeverity.NONE
 ) {
-    val sleepColor = if (darkHeaderStyle) Color(0xFF0A101B) else Color(0xFFD5EDF5)
+    val alertAccent = remember(overrunSeverity, darkHeaderStyle) {
+        bedtimeOverrunAccentColor(overrunSeverity, darkHeaderStyle)
+    }
+    val sleepColor = if (isInSleepHours) {
+        alertAccent.copy(alpha = if (darkHeaderStyle) 0.28f else 0.20f)
+    } else if (darkHeaderStyle) {
+        Color(0xFF0A101B)
+    } else {
+        Color(0xFFD5EDF5)
+    }
     val awakeRemainingColor = if (darkHeaderStyle) Color(0xFF17253B) else Color(0xFFE1F3F9)
-    val neonPassedBrush = remember(darkHeaderStyle) {
+    val neonPassedBrush = remember(darkHeaderStyle, isInSleepHours, alertAccent) {
         Brush.horizontalGradient(
-            colors = if (darkHeaderStyle) {
+            colors = if (isInSleepHours) {
+                listOf(Color(0xFFFFB74D), alertAccent)
+            } else if (darkHeaderStyle) {
                 listOf(Color(0xFF00F0FF), Color(0xFFE040FB), Color(0xFF00FF88))
             } else {
                 listOf(Color(0xFF00B8D4), Color(0xFFD500F9), Color(0xFF00C853))
             }
         )
     }
-    val arrowColor = if (darkHeaderStyle) Color(0xFF00FF88) else Color(0xFF00B8D4)
+    val arrowColor = if (isInSleepHours) {
+        alertAccent
+    } else if (darkHeaderStyle) {
+        Color(0xFF00FF88)
+    } else {
+        Color(0xFF00B8D4)
+    }
     val slotDotColor = if (darkHeaderStyle) Color(0xFFFFFFFF) else Color(0xFF07131F)
-    val outlineColor = if (darkHeaderStyle) Color(0xFF00F0FF).copy(alpha = 0.35f) else Color(0xFF00B8D4).copy(alpha = 0.35f)
+    val outlineColor = if (isInSleepHours) {
+        alertAccent.copy(alpha = 0.55f)
+    } else if (darkHeaderStyle) {
+        Color(0xFF00F0FF).copy(alpha = 0.35f)
+    } else {
+        Color(0xFF00B8D4).copy(alpha = 0.35f)
+    }
 
     val totalHeight = (barHeightDp + 10f).dp
 

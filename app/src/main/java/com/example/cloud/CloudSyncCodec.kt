@@ -1,5 +1,6 @@
 package com.example.cloud
 
+import com.example.data.AppFontStyle
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
 import com.example.data.ClockAlarmEntity
@@ -331,6 +332,7 @@ object CloudSyncCodec {
     fun encodeSettings(s: AppSettings): String = JSONObject().apply {
         put("language", s.language.code)
         put("themeMode", s.themeMode.name)
+        put("fontStyle", s.fontStyle.name)
         put("firstDayMode", s.firstDayMode.name)
         put("dayGoalsPosition", s.dayGoalsPosition.name)
         put("defaultSleepMinutes", s.defaultSleepMinutes)
@@ -399,6 +401,7 @@ object CloudSyncCodec {
         return current.copy(
             language = AppLanguage.fromCode(o.optString("language", current.language.code)),
             themeMode = ThemeMode.entries.firstOrNull { it.name == o.optString("themeMode") } ?: current.themeMode,
+            fontStyle = AppFontStyle.entries.firstOrNull { it.name == o.optString("fontStyle") } ?: current.fontStyle,
             firstDayMode = FirstDayMode.entries.firstOrNull { it.name == o.optString("firstDayMode") } ?: current.firstDayMode,
             dayGoalsPosition = DayGoalsPosition.entries.firstOrNull { it.name == o.optString("dayGoalsPosition") } ?: current.dayGoalsPosition,
             defaultSleepMinutes = o.optInt("defaultSleepMinutes", current.defaultSleepMinutes),

@@ -291,6 +291,7 @@ interface AppStrings {
     val timelineHoursShort: String
     val timelineMinutesShort: String
     val timelineDoneForToday: String
+    val timelineOverrunContentDescFormat: String
 
     // Part 2: Widgets
     val widgetNoHabitsToday: String
@@ -431,6 +432,16 @@ interface AppStrings {
     val selectedCountFormat: String
     val playbackSpeedLabel: String
     val timerDefaultName: String
+    val alarmImgRotate: String
+    val alarmImgFlip: String
+    val alarmImgCrop: String
+    val alarmImgReplace: String
+    val alarmImgRemove: String
+    val fontStyleSectionTitle: String
+    val fontStyleArtisticLabel: String
+    val fontStyleArtisticDesc: String
+    val fontStyleClassicLabel: String
+    val fontStyleClassicDesc: String
 
     // Cloud Sync & Chunked Media Sync
     val cloudSyncNowButton: String
@@ -744,6 +755,7 @@ object ArabicStrings : AppStrings {
     override val timelineHoursShort = "س"
     override val timelineMinutesShort = "د"
     override val timelineDoneForToday = "وقت النوم"
+    override val timelineOverrunContentDescFormat = "تجاوزت وقت النوم بمقدار %s"
     override val widgetNoHabitsToday = "لا توجد عادات اليوم — اضغط +"
     override val widgetNoGoals = "لا توجد أهداف بعد"
     override val habitMissedLabel = "غير منفذة"
@@ -892,6 +904,16 @@ object ArabicStrings : AppStrings {
     override val remoteAlarmSnoozeBtn = "تأجيل"
     override val remoteAlarmDoneBtn = "تم"
     override val remoteAlarmSendingAction = "جارٍ الإرسال…"
+    override val alarmImgRotate = "تدوير"
+    override val alarmImgFlip = "قلب"
+    override val alarmImgCrop = "قص"
+    override val alarmImgReplace = "تغيير"
+    override val alarmImgRemove = "إزالة"
+    override val fontStyleSectionTitle = "نوع الخط"
+    override val fontStyleArtisticLabel = "حديث (Cool Jazz / Bustani)"
+    override val fontStyleArtisticDesc = "خط ودود ومرن للنصوص والأرقام"
+    override val fontStyleClassicLabel = "كلاسيكي (Cairo)"
+    override val fontStyleClassicDesc = "الخط الافتراضي السابق للتطبيق"
     override val monthNames = listOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
@@ -1163,6 +1185,7 @@ object GermanStrings : AppStrings {
     override val timelineHoursShort = "Std."
     override val timelineMinutesShort = "Min."
     override val timelineDoneForToday = "Schlafenszeit"
+    override val timelineOverrunContentDescFormat = "Schlafenszeit überschritten um %s"
     override val widgetNoHabitsToday = "Keine Gewohnheiten heute — tippe +"
     override val widgetNoGoals = "Noch keine Ziele"
     override val habitMissedLabel = "Nicht erledigt"
@@ -1311,6 +1334,16 @@ object GermanStrings : AppStrings {
     override val remoteAlarmSnoozeBtn = "Schlummern"
     override val remoteAlarmDoneBtn = "Erledigt"
     override val remoteAlarmSendingAction = "Wird gesendet…"
+    override val alarmImgRotate = "Drehen"
+    override val alarmImgFlip = "Spiegeln"
+    override val alarmImgCrop = "Zuschneiden"
+    override val alarmImgReplace = "Ersetzen"
+    override val alarmImgRemove = "Entfernen"
+    override val fontStyleSectionTitle = "Schriftart"
+    override val fontStyleArtisticLabel = "Modern (Cool Jazz / Bustani)"
+    override val fontStyleArtisticDesc = "Rundlich & freundlich für Text & Zahlen"
+    override val fontStyleClassicLabel = "Klassisch (Cairo)"
+    override val fontStyleClassicDesc = "Vorherige Standard-Schriftart"
     override val monthNames = listOf(
         "Januar", "Februar", "März", "April", "Mai", "Juni",
         "Juli", "August", "September", "Oktober", "November", "Dezember"

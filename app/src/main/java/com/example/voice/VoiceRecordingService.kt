@@ -218,6 +218,12 @@ class VoiceRecordingService : Service() {
                             createdAt = System.currentTimeMillis()
                         )
                     )
+                    runCatching {
+                        com.example.util.DeviceMediaExporter.exportAudioToDevice(
+                            context = applicationContext,
+                            sourceFile = file
+                        )
+                    }
                 }
                 withContext(Dispatchers.Main) {
                     stopForegroundAndSelf()

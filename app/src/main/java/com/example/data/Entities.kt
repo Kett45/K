@@ -17,6 +17,19 @@ enum class AppLanguage(val code: String) {
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class AppFontStyle {
+    ARTISTIC,
+    CLASSIC;
+
+    companion object {
+        fun fromName(raw: String?): AppFontStyle {
+            return runCatching {
+                if (raw.isNullOrBlank()) ARTISTIC else valueOf(raw.trim().uppercase())
+            }.getOrDefault(ARTISTIC)
+        }
+    }
+}
+
 enum class FirstDayMode { AUTO, SATURDAY, MONDAY }
 
 enum class DayGoalsPosition { TOP, BOTTOM }
@@ -396,6 +409,7 @@ data class SleepSchedule(
 data class AppSettings(
     val language: AppLanguage = AppLanguage.DE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val fontStyle: AppFontStyle = AppFontStyle.ARTISTIC,
     val firstDayMode: FirstDayMode = FirstDayMode.MONDAY,
     val dayGoalsPosition: DayGoalsPosition = DayGoalsPosition.TOP,
     val defaultSleepMinutes: Int = 23 * 60,

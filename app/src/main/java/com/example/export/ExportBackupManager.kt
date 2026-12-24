@@ -8,6 +8,7 @@ import androidx.room.withTransaction
 import com.example.alarm.AlarmScheduler
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
+import com.example.data.AppFontStyle
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
 import com.example.data.ClockAlarmEntity
@@ -1174,6 +1175,7 @@ object ExportBackupManager {
     private fun settingsToJson(s: AppSettings): JSONObject = JSONObject().apply {
         put("language", s.language.code)
         put("themeMode", s.themeMode.name)
+        put("fontStyle", s.fontStyle.name)
         put("firstDayMode", s.firstDayMode.name)
         put("dayGoalsPosition", s.dayGoalsPosition.name)
         put("defaultSleepMinutes", s.defaultSleepMinutes)
@@ -1235,6 +1237,7 @@ object ExportBackupManager {
         return AppSettings(
             language = AppLanguage.fromCode(obj.optString("language", "ar")),
             themeMode = runCatching { ThemeMode.valueOf(obj.optString("themeMode")) }.getOrDefault(ThemeMode.SYSTEM),
+            fontStyle = AppFontStyle.fromName(obj.optString("fontStyle", AppFontStyle.ARTISTIC.name)),
             firstDayMode = runCatching { FirstDayMode.valueOf(obj.optString("firstDayMode")) }.getOrDefault(FirstDayMode.AUTO),
             dayGoalsPosition = runCatching { DayGoalsPosition.valueOf(obj.optString("dayGoalsPosition")) }.getOrDefault(DayGoalsPosition.TOP),
             defaultSleepMinutes = defaultSleep,

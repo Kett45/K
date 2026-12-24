@@ -24,6 +24,7 @@ class SettingsStore(private val context: Context) {
     companion object {
         private const val BOOT_PREFS = "adaty_fast_boot"
         private const val KEY_FAST_THEME_MODE = "fast_theme_mode"
+        private const val KEY_FAST_FONT_STYLE = "fast_font_style"
         private const val KEY_FAST_DEVICE_ID = "fast_device_id"
 
         fun readCachedThemeMode(context: Context): ThemeMode {
@@ -40,6 +41,19 @@ class SettingsStore(private val context: Context) {
                 .apply()
         }
 
+        fun readCachedFontStyle(context: Context): AppFontStyle {
+            val raw = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_FAST_FONT_STYLE, AppFontStyle.ARTISTIC.name)
+            return AppFontStyle.fromName(raw)
+        }
+
+        fun writeCachedFontStyle(context: Context, style: AppFontStyle) {
+            context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_FAST_FONT_STYLE, style.name)
+                .apply()
+        }
+
         fun getOrCreateDeviceId(context: Context): String {
             val prefs = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
             val existing = prefs.getString(KEY_FAST_DEVICE_ID, null)
@@ -53,6 +67,7 @@ class SettingsStore(private val context: Context) {
     private object Keys {
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val FONT_STYLE = stringPreferencesKey("font_style")
         val FIRST_DAY_MODE = stringPreferencesKey("first_day_mode")
         val DAY_GOALS_POSITION = stringPreferencesKey("day_goals_position")
         val DEFAULT_SLEEP_MIN = intPreferencesKey("default_sleep_min")
@@ -107,6 +122,7 @@ class SettingsStore(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
+            fontStyle = AppFontStyle.fromName(prefs[Keys.FONT_STYLE]),
             firstDayMode = runCatching {
                 FirstDayMode.valueOf(prefs[Keys.FIRST_DAY_MODE] ?: FirstDayMode.AUTO.name)
             }.getOrDefault(FirstDayMode.AUTO),
@@ -158,6 +174,11 @@ class SettingsStore(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         writeCachedThemeMode(context, mode)
         context.adatySettingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setFontStyle(style: AppFontStyle) {
+        writeCachedFontStyle(context, style)
+        context.adatySettingsDataStore.edit { it[Keys.FONT_STYLE] = style.name }
     }
 
     suspend fun setFirstDayMode(mode: FirstDayMode) {
@@ -312,9 +333,12 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun restoreAllSettings(settings: AppSettings) {
+        writeCachedThemeMode(context, settings.themeMode)
+        writeCachedFontStyle(context, settings.fontStyle)
         context.adatySettingsDataStore.edit { prefs ->
             prefs[Keys.LANGUAGE] = settings.language.code
             prefs[Keys.THEME_MODE] = settings.themeMode.name
+            prefs[Keys.FONT_STYLE] = settings.fontStyle.name
             prefs[Keys.FIRST_DAY_MODE] = settings.firstDayMode.name
             prefs[Keys.DAY_GOALS_POSITION] = settings.dayGoalsPosition.name
             prefs[Keys.DEFAULT_SLEEP_MIN] = settings.defaultSleepMinutes

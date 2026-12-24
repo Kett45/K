@@ -22,16 +22,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +56,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -107,7 +113,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.example.export.ExportBackupManager
 import com.example.export.ExportScope
-import com.example.ui.ChromeConfig
 import com.example.localization.GermanStrings
 import com.example.localization.LocalAppStrings
 import com.example.ui.AdatyViewModel
@@ -254,6 +259,7 @@ fun AdatyAppRoot(
     onDeepLinkConsumed: () -> Unit = {}
 ) {
     val themeMode by viewModel.themeModeFlow.collectAsStateWithLifecycle()
+    val fontStyle by viewModel.fontStyleFlow.collectAsStateWithLifecycle()
     val strings = GermanStrings
     val direction = LayoutDirection.Ltr
 
@@ -283,8 +289,25 @@ fun AdatyAppRoot(
         if (link.openAddAlarm) {
             modalState.openAddAlarmFromWidget = true
         }
-        navController.navigate(route) {
-            launchSingleTop = true
+        if (route == AdatyRoutes.DAY) {
+            val popped = navController.popBackStack(AdatyRoutes.DAY, inclusive = false)
+            if (!popped) {
+                navController.navigate(AdatyRoutes.DAY) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        inclusive = true
+                    }
+                    launchSingleTop = true
+                }
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = false
+                    inclusive = false
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
         }
         if (link.openAddHabit) {
             modalState.editingHabit = null
@@ -324,12 +347,25 @@ fun AdatyAppRoot(
         { targetRoute ->
             val curr = navController.currentBackStackEntry?.destination?.route
             if (curr != targetRoute) {
-                navController.navigate(targetRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
+                if (targetRoute == AdatyRoutes.DAY) {
+                    val popped = navController.popBackStack(AdatyRoutes.DAY, inclusive = false)
+                    if (!popped) {
+                        navController.navigate(AdatyRoutes.DAY) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
                     }
-                    launchSingleTop = true
-                    restoreState = true
+                } else {
+                    navController.navigate(targetRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = false
+                            inclusive = false
+                        }
+                        launchSingleTop = true
+                        restoreState = false
+                    }
                 }
             }
         }
@@ -337,6 +373,9 @@ fun AdatyAppRoot(
 
     val onOpenClockFromTopBar: () -> Unit = remember(navigateToTab) {
         { navigateToTab(AdatyRoutes.CLOCK) }
+    }
+    val onOpenSettingsFromTopBar: () -> Unit = remember(navigateToTab) {
+        { navigateToTab(AdatyRoutes.SETTINGS) }
     }
 
     val baseDensity = LocalDensity.current
@@ -349,7 +388,7 @@ fun AdatyAppRoot(
         LocalAppStrings provides strings,
         LocalLayoutDirection provides direction
     ) {
-        AdatyTheme(themeMode = themeMode) {
+        AdatyTheme(themeMode = themeMode, fontStyle = fontStyle) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
@@ -359,8 +398,31 @@ fun AdatyAppRoot(
                         val timelineConfig by viewModel.timelineConfigFlow.collectAsStateWithLifecycle()
                         PinnedDayTimelineBar(
                             config = timelineConfig,
-                            onOpenClock = onOpenClockFromTopBar
+                            onOpenClock = onOpenClockFromTopBar,
+                            onOpenSettings = onOpenSettingsFromTopBar
                         )
+                    } else if (currentRoute == AdatyRoutes.DAY) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onOpenSettingsFromTopBar,
+                                modifier = Modifier.testTag("top_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = strings.navSettings,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 },
                 bottomBar = {
@@ -405,7 +467,8 @@ fun AdatyAppRoot(
                             viewModel = viewModel,
                             snackbarHostState = snackbarHostState,
                             modalState = modalState,
-                            baseDensity = baseDensity
+                            baseDensity = baseDensity,
+                            navigateToTab = navigateToTab
                         )
                     }
                 }
@@ -425,7 +488,8 @@ private fun AdatyNavHostContent(
     viewModel: AdatyViewModel,
     snackbarHostState: SnackbarHostState,
     modalState: AdatyModalState,
-    baseDensity: Density
+    baseDensity: Density,
+    navigateToTab: (String) -> Unit
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -530,8 +594,8 @@ private fun AdatyNavHostContent(
     val onOpenStats: () -> Unit = remember(navController) {
         { navController.navigate(AdatyRoutes.STATS) { launchSingleTop = true } }
     }
-    val onOpenClock: () -> Unit = remember(navController) {
-        { navController.navigate(AdatyRoutes.CLOCK) { launchSingleTop = true } }
+    val onOpenClock: () -> Unit = remember(navigateToTab) {
+        { navigateToTab(AdatyRoutes.CLOCK) }
     }
     val onOpenAnalytics: () -> Unit = remember(navController) {
         { navController.navigate(AdatyRoutes.ANALYTICS) { launchSingleTop = true } }
@@ -809,7 +873,8 @@ private fun AdatyNavHostContent(
         composable(AdatyRoutes.CLOCK) {
             ClockHubScreen(
                 initialOpenAddAlarm = modalState.openAddAlarmFromWidget,
-                onAddAlarmConsumed = remember(modalState) { { modalState.openAddAlarmFromWidget = false } }
+                onAddAlarmConsumed = remember(modalState) { { modalState.openAddAlarmFromWidget = false } },
+                onBack = remember(navigateToTab) { { navigateToTab(AdatyRoutes.DAY) } }
             )
         }
 
@@ -851,7 +916,8 @@ private fun AdatyNavHostContent(
                         )
                     }
                 },
-                onOpenAnalytics = onOpenAnalytics
+                onOpenAnalytics = onOpenAnalytics,
+                onSetFontStyle = remember(viewModel) { { viewModel.setFontStyle(it) } }
             )
         }
 
@@ -897,6 +963,7 @@ private fun AdatyAddHabitFab(
             pressedElevation = 2.dp
         ),
         modifier = Modifier
+            .padding(bottom = 12.dp)
             .size(52.dp)
             .testTag("fab_add_habit")
     ) {
@@ -908,6 +975,7 @@ private fun AdatyAddHabitFab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdatyBottomBarContainer(
     currentRoute: String,
@@ -923,16 +991,11 @@ private fun AdatyBottomBarContainer(
     val haptic = LocalHapticFeedback.current
     val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
 
-    // Physically Left -> Right: [Settings | Clock | Habits | Calendar | Home | Mic (far right)]
+    // Symmetric 2 + Center + 2 (Physically Left -> Right):
+    // [Clock | Habits | (Raised Center Mic/Camera) | Calendar | Home]
+    // Settings is accessible via the persistent top-bar icon button.
     val tabs = remember(strings) {
         listOf(
-            BottomTab(
-                route = AdatyRoutes.SETTINGS,
-                label = strings.navSettings,
-                selectedIcon = Icons.Filled.Settings,
-                unselectedIcon = Icons.Outlined.Settings,
-                testTag = "nav_settings"
-            ),
             BottomTab(
                 route = AdatyRoutes.CLOCK,
                 label = strings.clockHubTitle,
@@ -968,10 +1031,9 @@ private fun AdatyBottomBarContainer(
         val resolvedRoute = when (currentRoute) {
             AdatyRoutes.WEEK -> AdatyRoutes.MONTH
             AdatyRoutes.STATS -> AdatyRoutes.DAY
-            AdatyRoutes.ANALYTICS -> AdatyRoutes.SETTINGS
             else -> currentRoute
         }
-        tabs.indexOfFirst { it.route == resolvedRoute }.coerceAtLeast(tabs.lastIndex)
+        tabs.indexOfFirst { it.route == resolvedRoute }
     }
 
     val micDragState = remember { MicDragState() }
@@ -986,17 +1048,26 @@ private fun AdatyBottomBarContainer(
     val currentTabsState by rememberUpdatedState(tabs)
     val currentNavigateToTab by rememberUpdatedState(navigateToTab)
 
-    val pillShape = remember { RoundedCornerShape(14.dp) }
+    val pillShape = remember { RoundedCornerShape(15.dp) }
+    val showCenterMic = showBottomMicButton || recordingState.isRecording
 
-    // Solid opaque stacked bottom bar — zero overlap and zero alpha blending over scrolled content
+    // In immersive full-screen mode WindowInsets.navigationBars collapses to 0dp,
+    // so read real physical bar/gesture insets ignoring visibility and enforce >=18dp lift.
+    val systemBottomInset = WindowInsets.navigationBarsIgnoringVisibility
+        .union(WindowInsets.mandatorySystemGestures)
+        .asPaddingValues()
+        .calculateBottomPadding()
+    val safeBottomPadding = maxOf(systemBottomInset, 18.dp)
+
+    // Solid opaque stacked bottom bar — lifted cleanly above gesture area
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .padding(bottom = safeBottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Transient recording bar isolated in its own scope so mic drag updates never recompose tabs
+        // Transient recording bar isolated cleanly above the raised center Mic button
         if (recordingState.isRecording) {
             MicRecordingOverlayHost(
                 recordingState = recordingState,
@@ -1022,28 +1093,34 @@ private fun AdatyBottomBarContainer(
                     }
                 }
             )
+            if (showCenterMic) {
+                Spacer(modifier = Modifier.height(14.dp))
+            }
         }
 
-        // Transient swipe preview pill isolated in its own scope so dragging never recomposes tabs
+        // Transient swipe preview pill isolated cleanly above the raised center Mic button
         BottomSwipePreviewHost(
             bottomSwipeState = bottomSwipeState,
             swipeThresholdPx = swipeThresholdPx,
             activeTabIndex = activeTabIndex,
             tabs = tabs
         )
+        if (showCenterMic) {
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         HorizontalDivider(
             thickness = 0.8.dp,
             color = MaterialTheme.colorScheme.outlineVariant
         )
 
-        // Lock physical horizontal order to LTR so Mic stays far-right, Home next to it, and Settings far-left
+        // Lock physical horizontal order to LTR so gestures and symmetry stay consistent across languages
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 4.dp)
+                    .height(74.dp)
+                    .padding(horizontal = 6.dp)
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
                             onDragStart = { bottomSwipeState.dragPx = 0f },
@@ -1056,11 +1133,12 @@ private fun AdatyBottomBarContainer(
                             onDragEnd = {
                                 val drag = bottomSwipeState.dragPx
                                 bottomSwipeState.dragPx = 0f
-                                if (abs(drag) >= swipeThresholdPx) {
+                                val currIdx = currentTabIndexState
+                                if (currIdx >= 0 && abs(drag) >= swipeThresholdPx) {
                                     val step = if (drag < 0f) 1 else -1
-                                    val targetIdx = (currentTabIndexState + step)
+                                    val targetIdx = (currIdx + step)
                                         .coerceIn(0, currentTabsState.lastIndex)
-                                    if (targetIdx != currentTabIndexState) {
+                                    if (targetIdx != currIdx) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         currentNavigateToTab(currentTabsState[targetIdx].route)
                                     }
@@ -1072,11 +1150,11 @@ private fun AdatyBottomBarContainer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                tabs.forEach { tab ->
+                @Composable
+                fun RenderTab(tab: BottomTab, modifier: Modifier) {
                     val selected = currentRoute == tab.route ||
                         (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                        (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY) ||
-                        (currentRoute == AdatyRoutes.ANALYTICS && tab.route == AdatyRoutes.SETTINGS)
+                        (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
 
                     val pillBg = if (selected) {
                         MaterialTheme.colorScheme.primaryContainer
@@ -1090,20 +1168,19 @@ private fun AdatyBottomBarContainer(
                     }
 
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
+                        modifier = modifier
+                            .heightIn(min = 56.dp)
                             .clip(pillShape)
                             .clickable(onClick = tabClickCallbacks.getValue(tab.route))
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 6.dp)
                             .testTag(tab.testTag),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(46.dp)
-                                .height(28.dp)
+                                .width(48.dp)
+                                .height(30.dp)
                                 .clip(pillShape)
                                 .background(pillBg),
                             contentAlignment = Alignment.Center
@@ -1112,10 +1189,10 @@ private fun AdatyBottomBarContainer(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                 contentDescription = tab.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
@@ -1132,7 +1209,12 @@ private fun AdatyBottomBarContainer(
                     }
                 }
 
-                if (showBottomMicButton || recordingState.isRecording) {
+                // Left pair: [Clock | Habits]
+                RenderTab(tabs[0], Modifier.weight(1f))
+                RenderTab(tabs[1], Modifier.weight(1f))
+
+                // Dead-center raised prominent Record / Camera button
+                if (showCenterMic) {
                     TelegramMicButton(
                         recordingState = recordingState,
                         onShowHint = { msg ->
@@ -1150,9 +1232,14 @@ private fun AdatyBottomBarContainer(
                         },
                         onOpenQuickCamera = onOpenQuickCamera,
                         interactive = true,
-                        modifier = Modifier.weight(1f)
+                        centeredProminent = true,
+                        modifier = Modifier.weight(1.08f)
                     )
                 }
+
+                // Right pair: [Calendar | Home]
+                RenderTab(tabs[2], Modifier.weight(1f))
+                RenderTab(tabs[3], Modifier.weight(1f))
             }
         }
     }
@@ -1201,7 +1288,7 @@ private fun BottomSwipePreviewHost(
         }
     }
     val swipePreviewTab = remember(swipeStep, activeTabIndex, tabs) {
-        if (swipeStep == 0) null
+        if (swipeStep == 0 || activeTabIndex < 0) null
         else tabs.getOrNull(activeTabIndex + swipeStep)
     }
     if (swipePreviewTab != null) {

@@ -153,4 +153,37 @@ object MediaShareHelper {
             true
         }.getOrDefault(false)
     }
+
+    /**
+     * Resolves the appropriate Android share Intent MIME type for photos, voice notes, or both.
+     */
+    fun resolveCombinedMimeType(photoCount: Int, voiceCount: Int): String {
+        val hasPhotos = photoCount > 0
+        val hasVoices = voiceCount > 0
+        return when {
+            hasPhotos && hasVoices -> "*/*"
+            hasPhotos -> "image/*"
+            hasVoices -> "audio/*"
+            else -> "*/*"
+        }
+    }
+
+    /**
+     * Shares any combination of photos and voice recordings via a single Android Sharesheet intent.
+     */
+    fun shareMixedMedia(
+        context: Context,
+        photoPaths: List<String>,
+        voicePaths: List<String>,
+        strings: AppStrings
+    ): Boolean {
+        val combined = photoPaths + voicePaths
+        val mimeType = resolveCombinedMimeType(photoPaths.size, voicePaths.size)
+        return shareMultipleFiles(
+            context = context,
+            filePaths = combined,
+            mimeType = mimeType,
+            strings = strings
+        )
+    }
 }

@@ -36,6 +36,9 @@ object AlarmScheduler {
     const val EXTRA_SNOOZE_USED_COUNT = "extra_snooze_used_count"
     const val EXTRA_IS_TEST = "extra_is_test"
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
+    const val EXTRA_RING_SESSION_ID = "extra_ring_session_id"
+
+    const val DEFAULT_HABIT_SNOOZE_MAX_COUNT = 3
 
     private const val CLOCK_ALARM_REQ_OFFSET = 100_000
     private const val TIMER_REQ_OFFSET = 200_000
@@ -81,7 +84,7 @@ object AlarmScheduler {
             putExtra(EXTRA_VIBRATE, true)
             putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, reminder.snoozeMinutes)
-            putExtra(EXTRA_SNOOZE_MAX_COUNT, 0)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, DEFAULT_HABIT_SNOOZE_MAX_COUNT)
             putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, false)
@@ -105,7 +108,9 @@ object AlarmScheduler {
         soundType: String,
         soundUri: String?,
         bgImageUri: String?,
-        snoozeMinutes: Int
+        snoozeMinutes: Int,
+        snoozeMaxCount: Int = DEFAULT_HABIT_SNOOZE_MAX_COUNT,
+        snoozeUsedCount: Int = 0
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
@@ -119,8 +124,8 @@ object AlarmScheduler {
             putExtra(EXTRA_VIBRATE, true)
             putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, snoozeMinutes)
-            putExtra(EXTRA_SNOOZE_MAX_COUNT, 0)
-            putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
+            putExtra(EXTRA_SNOOZE_MAX_COUNT, snoozeMaxCount)
+            putExtra(EXTRA_SNOOZE_USED_COUNT, snoozeUsedCount)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, true)
         }
@@ -135,7 +140,13 @@ object AlarmScheduler {
 
     fun cancelReminder(context: Context, reminderId: Long) {
         cancelBroadcast(context, reminderId.toInt())
-        cancelBroadcast(context, SNOOZE_REQ_OFFSET + reminderId.toInt())
+        cancelReminderSnooze(context, reminderId)
+    }
+
+    fun cancelReminderSnooze(context: Context, reminderId: Long) {
+        if (reminderId > 0L) {
+            cancelBroadcast(context, SNOOZE_REQ_OFFSET + reminderId.toInt())
+        }
     }
 
     // --- Standalone Clock Alarms ---
@@ -226,7 +237,13 @@ object AlarmScheduler {
 
     fun cancelClockAlarm(context: Context, alarmId: Long) {
         cancelBroadcast(context, CLOCK_ALARM_REQ_OFFSET + alarmId.toInt())
-        cancelBroadcast(context, CLOCK_SNOOZE_REQ_OFFSET + alarmId.toInt())
+        cancelClockAlarmSnooze(context, alarmId)
+    }
+
+    fun cancelClockAlarmSnooze(context: Context, alarmId: Long) {
+        if (alarmId > 0L) {
+            cancelBroadcast(context, CLOCK_SNOOZE_REQ_OFFSET + alarmId.toInt())
+        }
     }
 
     // --- Concurrent Countdown Timers ---
