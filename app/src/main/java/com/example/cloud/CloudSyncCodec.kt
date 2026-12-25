@@ -88,6 +88,10 @@ object CloudSyncCodec {
 
     fun decodeHabit(json: String, slotId: Long, existingId: Long = 0L): HabitEntity {
         val o = JSONObject(json)
+        val startMin = o.optIntOrNull("startMinutes")
+        val endMin = o.optIntOrNull("endMinutes")
+        val hasValidRange = startMin != null && endMin != null && endMin > startMin
+        val resolvedAllDay = if (hasValidRange) false else o.optBoolean("allDay", true)
         return HabitEntity(
             id = existingId,
             name = o.optString("name"),
@@ -103,9 +107,9 @@ object CloudSyncCodec {
             scope = o.optString("scope", "FROM_DATE"),
             startDate = o.optString("startDate", "2026-01-01"),
             endDate = o.optStringOrNull("endDate"),
-            allDay = o.optBoolean("allDay", true),
-            startMinutes = o.optIntOrNull("startMinutes"),
-            endMinutes = o.optIntOrNull("endMinutes"),
+            allDay = resolvedAllDay,
+            startMinutes = startMin,
+            endMinutes = endMin,
             repeatType = o.optStringOrNull("repeatType"),
             repeatInterval = o.optInt("repeatInterval", 1),
             repeatDaysMask = o.optInt("repeatDaysMask", 0),
@@ -191,6 +195,7 @@ object CloudSyncCodec {
         put("soundUri", e.soundUri ?: JSONObject.NULL)
         put("backgroundImageUri", e.backgroundImageUri ?: JSONObject.NULL)
         put("snoozeMinutes", e.snoozeMinutes)
+        put("vibrate", e.vibrate)
     }.toString()
 
     fun decodeReminder(json: String, habitId: Long, existingId: Long = 0L): ReminderEntity {
@@ -204,7 +209,8 @@ object CloudSyncCodec {
             soundType = o.optString("soundType", "SYSTEM"),
             soundUri = o.optStringOrNull("soundUri"),
             backgroundImageUri = o.optStringOrNull("backgroundImageUri"),
-            snoozeMinutes = o.optInt("snoozeMinutes", 10)
+            snoozeMinutes = o.optInt("snoozeMinutes", 10),
+            vibrate = o.optBoolean("vibrate", true)
         )
     }
 

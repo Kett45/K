@@ -1,6 +1,7 @@
 package com.example.ui.clock
 
 import android.Manifest
+import android.app.Activity
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.pm.PackageManager
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Stop
@@ -84,6 +86,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.alarm.AudioRecorderHelper
+import com.example.alarm.RingtonePickerHelper
+import com.example.alarm.RingtonePreviewPlayer
 import com.example.clock.ClockMath
 import com.example.data.AlarmSoundType
 import com.example.data.ClockAlarmEntity
@@ -152,12 +156,43 @@ fun ClockAlarmEditorSheet(
     var isTransformingImage by remember { mutableStateOf(false) }
 
     val recorderHelper = remember { AudioRecorderHelper(context) }
+    val ringtonePlayer = remember { RingtonePreviewPlayer(context) }
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var isPlayingPreview by remember { mutableStateOf(false) }
+    var isPlayingRingtone by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        onDispose { recorderHelper.releaseAll() }
+        onDispose {
+            recorderHelper.releaseAll()
+            ringtonePlayer.stop()
+        }
+    }
+
+    val ringtoneTitle = remember(soundType, soundUri, strings.defaultSystemRingtone) {
+        if (soundType == AlarmSoundType.SYSTEM) {
+            RingtonePickerHelper.resolveRingtoneTitle(
+                context = context,
+                uriString = soundUri,
+                fallbackTitle = strings.defaultSystemRingtone
+            )
+        } else {
+            strings.defaultSystemRingtone
+        }
+    }
+
+    val systemRingtonePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val picked = RingtonePickerHelper.extractPickedRingtoneUri(result.data)
+            if (picked != null) {
+                ringtonePlayer.stop()
+                isPlayingRingtone = false
+                soundType = AlarmSoundType.SYSTEM
+                soundUri = picked.toString()
+            }
+        }
     }
 
     LaunchedEffect(isRecording) {
@@ -408,7 +443,11 @@ fun ClockAlarmEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(strings.clockAlarmVibrate, style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = vibrate, onCheckedChange = { vibrate = it })
+                Switch(
+                    checked = vibrate,
+                    onCheckedChange = { vibrate = it },
+                    modifier = Modifier.testTag("clock_editor_vibrate_switch")
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -449,12 +488,32 @@ fun ClockAlarmEditorSheet(
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = soundType == AlarmSoundType.SYSTEM,
-                    onClick = { soundType = AlarmSoundType.SYSTEM },
+                    onClick = {
+                        recorderHelper.stopPlaying()
+                        isPlayingPreview = false
+                        val alreadySystem = soundType == AlarmSoundType.SYSTEM
+                        soundType = AlarmSoundType.SYSTEM
+                        if (soundUri != null && !soundUri!!.startsWith("content://")) {
+                            soundUri = null
+                        }
+                        if (alreadySystem) {
+                            runCatching {
+                                systemRingtonePicker.launch(
+                                    RingtonePickerHelper.buildRingtonePickerIntent(
+                                        currentUriString = soundUri,
+                                        title = strings.pickSystemRingtone
+                                    )
+                                )
+                            }
+                        }
+                    },
                     shape = SegmentedButtonDefaults.itemShape(0, 3)
                 ) { Text(strings.soundSystem, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                 SegmentedButton(
                     selected = soundType == AlarmSoundType.FILE,
                     onClick = {
+                        ringtonePlayer.stop()
+                        isPlayingRingtone = false
                         soundType = AlarmSoundType.FILE
                         audioFilePicker.launch(arrayOf("audio/*"))
                     },
@@ -462,12 +521,63 @@ fun ClockAlarmEditorSheet(
                 ) { Text(strings.soundFile, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                 SegmentedButton(
                     selected = soundType == AlarmSoundType.RECORDING,
-                    onClick = { soundType = AlarmSoundType.RECORDING },
+                    onClick = {
+                        ringtonePlayer.stop()
+                        isPlayingRingtone = false
+                        soundType = AlarmSoundType.RECORDING
+                    },
                     shape = SegmentedButtonDefaults.itemShape(2, 3)
                 ) { Text(strings.soundRecording, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
             }
 
-            if (soundType == AlarmSoundType.FILE) {
+            if (soundType == AlarmSoundType.SYSTEM) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            ringtonePlayer.stop()
+                            isPlayingRingtone = false
+                            runCatching {
+                                systemRingtonePicker.launch(
+                                    RingtonePickerHelper.buildRingtonePickerIntent(
+                                        currentUriString = soundUri,
+                                        title = strings.pickSystemRingtone
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("clock_editor_pick_ringtone_btn")
+                    ) {
+                        Icon(Icons.Filled.MusicNote, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = ringtoneTitle,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (isPlayingRingtone || ringtonePlayer.isPlaying()) {
+                                ringtonePlayer.stop()
+                                isPlayingRingtone = false
+                            } else {
+                                isPlayingRingtone = ringtonePlayer.start(soundUri)
+                            }
+                        },
+                        modifier = Modifier.testTag("clock_editor_preview_ringtone_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlayingRingtone) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlayingRingtone) strings.stopPreview else strings.playPreview
+                        )
+                    }
+                }
+            } else if (soundType == AlarmSoundType.FILE) {
                 OutlinedButton(
                     onClick = { audioFilePicker.launch(arrayOf("audio/*")) },
                     modifier = Modifier.fillMaxWidth()
@@ -693,6 +803,7 @@ fun ClockAlarmEditorSheet(
                 TextButton(
                     onClick = {
                         recorderHelper.releaseAll()
+                        ringtonePlayer.stop()
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f)
@@ -702,6 +813,7 @@ fun ClockAlarmEditorSheet(
                 Button(
                     onClick = {
                         recorderHelper.releaseAll()
+                        ringtonePlayer.stop()
                         onSave(
                             ClockAlarmEntity(
                                 id = existingAlarm?.id ?: 0L,

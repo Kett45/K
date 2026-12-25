@@ -753,6 +753,23 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun rescheduleHabitOnDate(
+        habit: HabitEntity,
+        occurrenceDateIso: String,
+        newStartMinutes: Int,
+        newEndMinutes: Int,
+        successMsg: String
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.rescheduleHabitOccurrence(habit, occurrenceDateIso, newStartMinutes, newEndMinutes)
+            _toastMessages.tryEmit(successMsg)
+        }
+    }
+
+    fun showToast(message: String) {
+        _toastMessages.tryEmit(message)
+    }
+
     fun moveHabitInSlot(slotHabits: List<HabitEntity>, fromIndex: Int, toIndex: Int) {
         if (fromIndex !in slotHabits.indices || toIndex !in slotHabits.indices || fromIndex == toIndex) return
         val mutable = slotHabits.toMutableList()

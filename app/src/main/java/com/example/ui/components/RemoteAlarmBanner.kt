@@ -47,7 +47,6 @@ import com.example.localization.LocalAppStrings
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**

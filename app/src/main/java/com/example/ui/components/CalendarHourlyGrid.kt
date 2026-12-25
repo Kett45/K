@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,12 +33,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.data.AppSettings
 import com.example.data.DayEntryEntity
 import com.example.data.HabitEntity
@@ -58,6 +72,7 @@ private val SleepGapHeight: Dp = 26.dp
 private val AxisWidth: Dp = 48.dp
 private val BlockShape = RoundedCornerShape(8.dp)
 private val AllDayChipShape = RoundedCornerShape(6.dp)
+private val BadgeShape = RoundedCornerShape(999.dp)
 
 private data class TimedPlacement(
     val habit: HabitEntity,
@@ -68,9 +83,25 @@ private data class TimedPlacement(
     val done: Boolean
 )
 
+private data class ActiveBlockDrag(
+    val habit: HabitEntity,
+    val date: DateKey,
+    val originalStartMin: Int,
+    val originalEndMin: Int,
+    val durationMin: Int,
+    val colIndex: Int,
+    val colCount: Int,
+    val currentTopPx: Float,
+    val candidateStartMin: Int,
+    val candidateEndMin: Int,
+    val blockedBySleep: Boolean
+)
+
 /**
  * Google Calendar-style Day / 3-Day / Week hourly timeline grid.
  * Completely hides and locks hours that fall inside the user's configured sleep window.
+ * Supports long-press vertical drag-and-drop rescheduling with 15-minute snapping,
+ * haptic feedback, a floating time badge, and sleep-window drop protection.
  */
 @Composable
 fun CalendarHourlyGrid(
@@ -81,11 +112,14 @@ fun CalendarHourlyGrid(
     onOpenDay: (DateKey) -> Unit,
     onHabitClick: (HabitEntity, DateKey) -> Unit,
     onEmptyHourClick: (DateKey, Int) -> Unit,
+    onRescheduleHabit: ((HabitEntity, DateKey, Int, Int) -> Unit)? = null,
+    onRescheduleBlockedBySleep: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val today = remember { DateKey.today() }
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
 
     val visibleHours = remember(settings, dates) {
         SleepWindowHelper.visibleHoursForDates(settings, dates)
@@ -130,6 +164,17 @@ fun CalendarHourlyGrid(
     val hourOffsets = hourTopDp.first
     val totalGridHeight = hourTopDp.second
 
+    val hourRowHeightPx = remember(density) { with(density) { HourRowHeight.toPx() } }
+    val sleepGapHeightPx = remember(density) { with(density) { SleepGapHeight.toPx() } }
+    val totalGridHeightPx = remember(density, totalGridHeight) { with(density) { totalGridHeight.toPx() } }
+
+    var activeDrag by remember { mutableStateOf<ActiveBlockDrag?>(null) }
+
+    val latestAwakeSegments by rememberUpdatedState(awakeSegments)
+    val latestOnReschedule by rememberUpdatedState(onRescheduleHabit)
+    val latestOnSleepBlocked by rememberUpdatedState(onRescheduleBlockedBySleep)
+    val latestTotalGridHeightPx by rememberUpdatedState(totalGridHeightPx)
+
     // Initialize scroll directly near current hour on first frame (no jarring post-render jump)
     val initialScrollPx = remember(dates.firstOrNull(), hourOffsets, visibleHours, density) {
         if (dates.contains(today)) {
@@ -146,7 +191,12 @@ fun CalendarHourlyGrid(
         daySchedules.maxOfOrNull { it.second.size } ?: 0
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .clipToBounds()
+    ) {
         // --- Sticky Day Headers ---
         Row(
             modifier = Modifier
@@ -285,7 +335,8 @@ fun CalendarHourlyGrid(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(scrollState)
+                    .clipToBounds()
+                    .verticalScroll(scrollState, enabled = activeDrag == null)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     awakeSegments.forEachIndexed { segIdx, segment ->
@@ -383,6 +434,8 @@ fun CalendarHourlyGrid(
                     daySchedules.forEach { (date, _, placements) ->
                         val isToday = date == today
                         val daySleep = SleepWindowHelper.scheduleForDate(settings, date)
+                        val latestDaySleep by rememberUpdatedState(daySleep)
+
                         BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
@@ -401,16 +454,114 @@ fun CalendarHourlyGrid(
                                     val itemW = colWidth / p.colCount.coerceAtLeast(1)
                                     val leftDp = itemW * p.colIndex
 
+                                    val isBeingDragged = activeDrag?.let {
+                                        it.habit.id == p.habit.id &&
+                                            it.date == date &&
+                                            it.originalStartMin == p.startMin
+                                    } == true
+
+                                    val originTopPx = with(density) { topDp.toPx() }
+                                    val latestOriginTopPx by rememberUpdatedState(originTopPx)
                                     val blockColor = Color(p.habit.colorHex)
+
+                                    val dragModifier = if (onRescheduleHabit != null) {
+                                        Modifier.pointerInput(p.habit.id, date, p.startMin, p.endMin) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    if (latestOnReschedule == null) return@detectDragGesturesAfterLongPress
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    activeDrag = ActiveBlockDrag(
+                                                        habit = p.habit,
+                                                        date = date,
+                                                        originalStartMin = p.startMin,
+                                                        originalEndMin = p.endMin,
+                                                        durationMin = durationMin,
+                                                        colIndex = p.colIndex,
+                                                        colCount = p.colCount,
+                                                        currentTopPx = latestOriginTopPx,
+                                                        candidateStartMin = p.startMin,
+                                                        candidateEndMin = p.endMin,
+                                                        blockedBySleep = false
+                                                    )
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    val current = activeDrag ?: return@detectDragGesturesAfterLongPress
+                                                    change.consume()
+                                                    val nextY = (current.currentTopPx + dragAmount.y)
+                                                        .coerceIn(0f, latestTotalGridHeightPx)
+                                                    val rawMinute = CalendarRescheduleHelper.minuteFromGridY(
+                                                        yPx = nextY,
+                                                        hourRowHeightPx = hourRowHeightPx,
+                                                        sleepGapHeightPx = sleepGapHeightPx,
+                                                        awakeSegments = latestAwakeSegments
+                                                    ) ?: return@detectDragGesturesAfterLongPress
+                                                    val resolved = CalendarRescheduleHelper.resolveDropRange(
+                                                        rawStartMinutes = rawMinute,
+                                                        durationMinutes = current.durationMin,
+                                                        schedule = latestDaySleep
+                                                    )
+                                                    if (resolved.startMinutes != current.candidateStartMin ||
+                                                        resolved.blockedBySleep != current.blockedBySleep
+                                                    ) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    activeDrag = current.copy(
+                                                        currentTopPx = nextY,
+                                                        candidateStartMin = resolved.startMinutes,
+                                                        candidateEndMin = resolved.endMinutes,
+                                                        blockedBySleep = resolved.blockedBySleep
+                                                    )
+                                                },
+                                                onDragEnd = {
+                                                    val finished = activeDrag
+                                                    activeDrag = null
+                                                    if (finished != null) {
+                                                        if (finished.blockedBySleep) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            latestOnSleepBlocked?.invoke()
+                                                        } else if (finished.candidateStartMin != finished.originalStartMin) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            latestOnReschedule?.invoke(
+                                                                finished.habit,
+                                                                finished.date,
+                                                                finished.candidateStartMin,
+                                                                finished.candidateEndMin
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    activeDrag = null
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+
                                     Box(
                                         modifier = Modifier
                                             .offset(x = leftDp + 1.dp, y = topDp + 1.dp)
                                             .width((itemW - 2.dp).coerceAtLeast(14.dp))
                                             .height((heightDp - 2.dp).coerceAtLeast(20.dp))
+                                            .alpha(if (isBeingDragged) 0.25f else 1f)
                                             .clip(BlockShape)
                                             .background(blockColor.copy(alpha = if (p.done) 0.55f else 0.90f))
+                                            .then(
+                                                if (isBeingDragged) {
+                                                    Modifier.border(
+                                                        width = 1.dp,
+                                                        color = blockColor,
+                                                        shape = BlockShape
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                             .clickable { onHabitClick(p.habit, date) }
+                                            .then(dragModifier)
                                             .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .testTag("cal_event_block_${p.habit.id}_${date.toIsoString()}")
                                     ) {
                                         Column {
                                             Row(
@@ -449,6 +600,113 @@ fun CalendarHourlyGrid(
                                                 )
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            // Elevated snapped preview + floating time badge for the actively dragged block
+                            val drag = activeDrag
+                            if (drag != null && drag.date == date) {
+                                val candStartHour = (drag.candidateStartMin / 60).coerceIn(0, 23)
+                                val candBaseOffset = hourOffsets[candStartHour]
+                                val previewTopDp = if (candBaseOffset != null) {
+                                    candBaseOffset + HourRowHeight * ((drag.candidateStartMin % 60) / 60f)
+                                } else {
+                                    with(density) { drag.currentTopPx.toDp() }
+                                }
+                                val previewHeightDp = (HourRowHeight * (drag.durationMin / 60f)).coerceAtLeast(24.dp)
+                                val itemW = colWidth / drag.colCount.coerceAtLeast(1)
+                                val leftDp = itemW * drag.colIndex
+                                val errorColor = MaterialTheme.colorScheme.error
+                                val previewBg = if (drag.blockedBySleep) {
+                                    errorColor.copy(alpha = 0.88f)
+                                } else {
+                                    Color(drag.habit.colorHex).copy(alpha = 0.96f)
+                                }
+                                val borderColor = if (drag.blockedBySleep) {
+                                    errorColor
+                                } else {
+                                    Color.White.copy(alpha = 0.92f)
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .zIndex(10f)
+                                        .offset(x = leftDp + 1.dp, y = previewTopDp + 1.dp)
+                                        .width((itemW - 2.dp).coerceAtLeast(14.dp))
+                                        .height((previewHeightDp - 2.dp).coerceAtLeast(22.dp))
+                                        .shadow(8.dp, BlockShape)
+                                        .clip(BlockShape)
+                                        .background(previewBg)
+                                        .border(2.dp, borderColor, BlockShape)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = drag.habit.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = if (dates.size >= 7) 9.sp else 11.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                // Floating time badge (flips below block if too close to top edge)
+                                val badgeAbove = previewTopDp >= 34.dp
+                                val badgeY = if (badgeAbove) {
+                                    previewTopDp - 30.dp
+                                } else {
+                                    previewTopDp + previewHeightDp + 4.dp
+                                }
+                                val badgeBg = if (drag.blockedBySleep) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.inverseSurface
+                                }
+                                val badgeFg = if (drag.blockedBySleep) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.inverseOnSurface
+                                }
+
+                                Surface(
+                                    shape = BadgeShape,
+                                    color = badgeBg,
+                                    shadowElevation = 6.dp,
+                                    border = if (drag.blockedBySleep) {
+                                        BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier
+                                        .zIndex(11f)
+                                        .align(Alignment.TopCenter)
+                                        .offset(y = badgeY)
+                                        .widthIn(min = 64.dp)
+                                        .testTag("cal_drag_time_badge")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        if (drag.blockedBySleep) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Bedtime,
+                                                contentDescription = strings.calDropSleepBlocked,
+                                                tint = badgeFg,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "${formatTimeMinutes(drag.candidateStartMin)}–${formatTimeMinutes(drag.candidateEndMin)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = badgeFg,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }

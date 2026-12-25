@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -58,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.alarm.AudioRecorderHelper
+import com.example.alarm.RingtonePickerHelper
+import com.example.alarm.RingtonePreviewPlayer
 import com.example.data.AlarmSoundType
 import com.example.data.AppSettings
 import com.example.data.HabitEntity
@@ -195,6 +198,9 @@ fun HabitEditorSheet(
     var alarmSnooze by remember(existingReminder) {
         mutableIntStateOf(existingReminder?.snoozeMinutes ?: 10)
     }
+    var alarmVibrate by remember(existingReminder) {
+        mutableStateOf(existingReminder?.vibrate ?: true)
+    }
     var soundType by remember(existingReminder) {
         mutableStateOf(existingReminder?.soundTypeEnum() ?: AlarmSoundType.SYSTEM)
     }
@@ -222,13 +228,44 @@ fun HabitEditorSheet(
             }
         }
     }
+    val ringtonePlayer = remember { RingtonePreviewPlayer(context) }
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var isPlayingPreview by remember { mutableStateOf(false) }
+    var isPlayingRingtone by remember { mutableStateOf(false) }
     var micNotice by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        onDispose { recorderHelperInstance?.releaseAll() }
+        onDispose {
+            recorderHelperInstance?.releaseAll()
+            ringtonePlayer.stop()
+        }
+    }
+
+    val systemRingtoneTitle = remember(soundType, soundUri, strings.defaultSystemRingtone) {
+        if (soundType == AlarmSoundType.SYSTEM) {
+            RingtonePickerHelper.resolveRingtoneTitle(
+                context = context,
+                uriString = soundUri,
+                fallbackTitle = strings.defaultSystemRingtone
+            )
+        } else {
+            strings.defaultSystemRingtone
+        }
+    }
+
+    val systemRingtonePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val picked = RingtonePickerHelper.extractPickedRingtoneUri(result.data)
+            if (picked != null) {
+                ringtonePlayer.stop()
+                isPlayingRingtone = false
+                soundType = AlarmSoundType.SYSTEM
+                soundUri = picked.toString()
+            }
+        }
     }
 
     LaunchedEffect(isRecording) {
@@ -303,6 +340,7 @@ fun HabitEditorSheet(
 
     val closeSafely = {
         recorderHelperInstance?.releaseAll()
+        ringtonePlayer.stop()
         onDismiss()
     }
 
@@ -432,13 +470,15 @@ fun HabitEditorSheet(
                                 soundType = soundType,
                                 soundUri = soundUri,
                                 backgroundImageUri = bgImageUri,
-                                snoozeMinutes = alarmSnooze
+                                snoozeMinutes = alarmSnooze,
+                                vibrate = alarmVibrate
                             )
 
                             if (existingHabit != null && RecurrenceEngine.isRecurring(existingHabit) && onSaveWithScope != null) {
                                 pendingSaveForScope = entity to reminderDraft
                             } else {
                                 recorderHelperInstance?.releaseAll()
+                                ringtonePlayer.stop()
                                 onSave(entity, reminderDraft)
                                 onDismiss()
                             }
@@ -762,8 +802,11 @@ fun HabitEditorSheet(
             alarmTimeMinutes = alarmTimeMinutes,
             alarmDaysMask = alarmDaysMask,
             alarmSnooze = alarmSnooze,
+            alarmVibrate = alarmVibrate,
             soundType = soundType,
             soundUri = soundUri,
+            systemRingtoneTitle = systemRingtoneTitle,
+            isPlayingRingtone = isPlayingRingtone,
             bgImageUri = bgImageUri,
             isRecording = isRecording,
             recordingSeconds = recordingSeconds,
@@ -773,8 +816,40 @@ fun HabitEditorSheet(
             onAlarmTimeChange = { alarmTimeMinutes = it },
             onAlarmDaysMaskChange = { alarmDaysMask = it },
             onAlarmSnoozeChange = { alarmSnooze = it },
-            onSoundTypeChange = { soundType = it },
-            onClearSoundUri = { soundUri = null },
+            onAlarmVibrateChange = { alarmVibrate = it },
+            onSoundTypeChange = { nextType ->
+                if (nextType != AlarmSoundType.SYSTEM) {
+                    ringtonePlayer.stop()
+                    isPlayingRingtone = false
+                } else {
+                    recorderHelperInstance?.stopPlaying()
+                    isPlayingPreview = false
+                    if (soundUri != null && !soundUri!!.startsWith("content://")) {
+                        soundUri = null
+                    }
+                }
+                soundType = nextType
+            },
+            onPickSystemRingtone = {
+                ringtonePlayer.stop()
+                isPlayingRingtone = false
+                runCatching {
+                    systemRingtonePicker.launch(
+                        RingtonePickerHelper.buildRingtonePickerIntent(
+                            currentUriString = soundUri,
+                            title = strings.pickSystemRingtone
+                        )
+                    )
+                }
+            },
+            onToggleRingtonePreview = {
+                if (isPlayingRingtone || ringtonePlayer.isPlaying()) {
+                    ringtonePlayer.stop()
+                    isPlayingRingtone = false
+                } else {
+                    isPlayingRingtone = ringtonePlayer.start(soundUri)
+                }
+            },
             onPickAudioFile = { audioFilePicker.launch(arrayOf("audio/*")) },
             onToggleRecording = { hasPerm ->
                 if (isRecording) {
@@ -802,7 +877,11 @@ fun HabitEditorSheet(
             },
             onPickImage = { req -> imagePicker.launch(req) },
             onClearBgImage = { bgImageUri = null },
-            onDismiss = { showAlarmDialog = false }
+            onDismiss = {
+                ringtonePlayer.stop()
+                isPlayingRingtone = false
+                showAlarmDialog = false
+            }
         )
     }
 

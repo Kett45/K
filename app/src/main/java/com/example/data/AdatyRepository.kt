@@ -171,7 +171,8 @@ class AdatyRepository(
                 soundType = reminderDraft.soundType.name,
                 soundUri = reminderDraft.soundUri,
                 backgroundImageUri = reminderDraft.backgroundImageUri,
-                snoozeMinutes = reminderDraft.snoozeMinutes
+                snoozeMinutes = reminderDraft.snoozeMinutes,
+                vibrate = reminderDraft.vibrate
             )
             val savedId = db.reminderDao().upsert(entity)
             val finalReminder = entity.copy(id = if (entity.id != 0L) entity.id else savedId)
@@ -292,6 +293,59 @@ class AdatyRepository(
                     reminderDraft
                 )
             }
+        }
+    }
+
+    /**
+     * Moves a single occurrence of [habit] on [occurrenceDateIso] to a new awake time range.
+     * Recurring series are split via [RecurrenceScope.THIS_ONLY] so other occurrences stay intact,
+     * while one-time habits are updated directly in place. Active reminders shift by the same delta.
+     */
+    suspend fun rescheduleHabitOccurrence(
+        habit: HabitEntity,
+        occurrenceDateIso: String,
+        newStartMinutes: Int,
+        newEndMinutes: Int
+    ): Long {
+        val safeStart = newStartMinutes.coerceIn(0, 1425)
+        val safeEnd = newEndMinutes.coerceIn(safeStart + 15, 1440)
+        val originalStart = habit.startMinutes ?: safeStart
+        val isRecurring = RecurrenceEngine.isRecurring(habit)
+
+        val editedHabit = habit.copy(
+            allDay = false,
+            startMinutes = safeStart,
+            endMinutes = safeEnd
+        )
+
+        val existingReminder = db.reminderDao().getForHabit(habit.id)
+        val shiftedDraft = if (existingReminder != null && existingReminder.enabled) {
+            val delta = safeStart - originalStart
+            val shiftedMinutes = (existingReminder.timeMinutes + delta).coerceIn(0, 1439)
+            ReminderDraft(
+                enabled = true,
+                timeMinutes = shiftedMinutes,
+                daysOfWeekMask = if (isRecurring) ReminderEntity.ALL_DAYS_MASK else existingReminder.daysOfWeekMask,
+                soundType = existingReminder.soundTypeEnum(),
+                soundUri = existingReminder.soundUri,
+                backgroundImageUri = existingReminder.backgroundImageUri,
+                snoozeMinutes = existingReminder.snoozeMinutes,
+                vibrate = existingReminder.vibrate
+            )
+        } else {
+            null
+        }
+
+        return if (isRecurring) {
+            saveHabitWithScope(
+                originalHabit = habit,
+                editedHabit = editedHabit,
+                reminderDraft = shiftedDraft,
+                occurrenceDateIso = occurrenceDateIso,
+                scope = RecurrenceScope.THIS_ONLY
+            )
+        } else {
+            saveHabitWithReminder(editedHabit, shiftedDraft)
         }
     }
 
@@ -836,5 +890,6 @@ data class ReminderDraft(
     val soundType: AlarmSoundType = AlarmSoundType.SYSTEM,
     val soundUri: String? = null,
     val backgroundImageUri: String? = null,
-    val snoozeMinutes: Int = 10
+    val snoozeMinutes: Int = 10,
+    val vibrate: Boolean = true
 )

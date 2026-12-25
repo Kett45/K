@@ -132,7 +132,8 @@ private fun detectLineLayoutDirection(text: String, fallbackRtl: Boolean): Layou
 fun RichNoteCard(
     rawNote: String,
     onNoteChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactMode: Boolean = false
 ) {
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
@@ -177,85 +178,177 @@ fun RichNoteCard(
 
     val (tasksDone, tasksTotal) = remember(blocks) { RichNoteCodec.countTasks(blocks) }
 
-    Surface(
-        shape = NoteCardShape,
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 0.dp,
-        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("day_note_rich_card")
-    ) {
-        Column(
-            modifier = Modifier
+    if (compactMode) {
+        val previewText = remember(rawNote) {
+            RichNoteCodec.toPlainReadableText(rawNote)
+                .lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+        }
+        Surface(
+            shape = NoteCardShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 0.dp,
+            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant),
+            onClick = { showFullScreen = true },
+            modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .testTag("day_note_compact_btn")
         ) {
-            // Card Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.EditNote,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Text(
-                        text = strings.dayNoteTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (tasksTotal > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (tasksDone == tasksTotal) adatyColors.emeraldSoft
-                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                        ) {
-                            Text(
-                                text = "$tasksDone/$tasksTotal ✓",
-                                fontFamily = DisplayFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (tasksDone == tasksTotal) adatyColors.emeraldAccent
-                                else MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = strings.dayNoteTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        if (tasksTotal > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (tasksDone == tasksTotal) adatyColors.emeraldSoft
+                                else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = "$tasksDone/$tasksTotal ✓",
+                                    fontFamily = DisplayFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tasksDone == tasksTotal) adatyColors.emeraldAccent
+                                    else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                )
+                            }
                         }
+                    }
+                    Text(
+                        text = previewText.ifBlank { strings.dayNotePlaceholder },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (previewText.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+
+                Icon(
+                    imageVector = Icons.Filled.OpenInFull,
+                    contentDescription = if (isArabic) "فتح المحرر" else "Editor öffnen",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    } else {
+        Surface(
+            shape = NoteCardShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 0.dp,
+            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("day_note_rich_card")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Card Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.EditNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = strings.dayNoteTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (tasksTotal > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (tasksDone == tasksTotal) adatyColors.emeraldSoft
+                                else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = "$tasksDone/$tasksTotal ✓",
+                                    fontFamily = DisplayFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tasksDone == tasksTotal) adatyColors.emeraldAccent
+                                    else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showFullScreen = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("rich_note_expand_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.OpenInFull,
+                            contentDescription = if (isArabic) "تكبير المحرر" else "Vollbild",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
-                IconButton(
-                    onClick = { showFullScreen = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("rich_note_expand_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.OpenInFull,
-                        contentDescription = if (isArabic) "تكبير المحرر" else "Vollbild",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                RichNoteEditorBody(
+                    blocks = blocks,
+                    selectedIndex = selectedBlockIndex,
+                    onSelectIndex = { selectedBlockIndex = it },
+                    onCommit = ::commit,
+                    isArabic = isArabic,
+                    isFullScreen = false
+                )
             }
-
-            RichNoteEditorBody(
-                blocks = blocks,
-                selectedIndex = selectedBlockIndex,
-                onSelectIndex = { selectedBlockIndex = it },
-                onCommit = ::commit,
-                isArabic = isArabic,
-                isFullScreen = false
-            )
         }
     }
 

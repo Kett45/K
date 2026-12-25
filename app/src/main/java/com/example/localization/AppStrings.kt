@@ -86,6 +86,12 @@ interface AppStrings {
     // Day Screen
     val dayNoteTitle: String
     val dayNotePlaceholder: String
+    val dayHubTitle: String
+    val dayHubSubtitle: String
+    val dayPhotosTitle: String
+    val dayAlarmsSectionTitle: String
+    val dayAlarmsEmptyHint: String
+    val openClockAlarmsButton: String
     val addHabitToDay: String
     val noHabitsForDayTitle: String
     val noHabitsForDaySubtitle: String
@@ -127,6 +133,8 @@ interface AppStrings {
     val minutesShort: String
     val soundOptionLabel: String
     val soundSystem: String
+    val pickSystemRingtone: String
+    val defaultSystemRingtone: String
     val soundFile: String
     val soundRecording: String
     val pickAudioFile: String
@@ -211,6 +219,8 @@ interface AppStrings {
     val calNoEventsUpcoming: String
     val calMenuTitle: String
     val calAddAtHourHint: String
+    val calRescheduledToast: String
+    val calDropSleepBlocked: String
     val habitAllDayLabel: String
     val habitStartTimeLabel: String
     val habitEndTimeLabel: String
@@ -559,6 +569,12 @@ object ArabicStrings : AppStrings {
     override val habitsDoneOf = "من"
     override val dayNoteTitle = "ملاحظة اليوم"
     override val dayNotePlaceholder = "اكتب ملاحظاتك أو ملخص يومك هنا..."
+    override val dayHubTitle = "الصور والتسجيلات والمنبهات"
+    override val dayHubSubtitle = "صور اليوم والتسجيلات الصوتية والتذكيرات"
+    override val dayPhotosTitle = "صور اليوم"
+    override val dayAlarmsSectionTitle = "المنبهات والتذكيرات"
+    override val dayAlarmsEmptyHint = "لا توجد تذكيرات مفعّلة لهذا اليوم."
+    override val openClockAlarmsButton = "إدارة جميع المنبهات"
     override val addHabitToDay = "إضافة عادة لهذا اليوم"
     override val noHabitsForDayTitle = "يومك فاضي لسه!"
     override val noHabitsForDaySubtitle = "ابدأ بإضافة أول عادة لك في أي فترة من اليوم."
@@ -596,6 +612,8 @@ object ArabicStrings : AppStrings {
     override val minutesShort = "د"
     override val soundOptionLabel = "صوت المنبه"
     override val soundSystem = "نغمة النظام"
+    override val pickSystemRingtone = "اختيار نغمة من النظام"
+    override val defaultSystemRingtone = "النغمة الافتراضية"
     override val soundFile = "ملف من الموبايل"
     override val soundRecording = "تسجيل صوتي"
     override val pickAudioFile = "اختيار ملف صوتي"
@@ -670,6 +688,8 @@ object ArabicStrings : AppStrings {
     override val calNoEventsUpcoming = "لا توجد عادات مجدولة في الأيام القادمة."
     override val calMenuTitle = "طريقة عرض التقويم"
     override val calAddAtHourHint = "اضغط على أي ساعة متاحة لإضافة عادة"
+    override val calRescheduledToast = "تم نقل المهمة إلى %s"
+    override val calDropSleepBlocked = "لا يمكن الإفلات داخل وقت النوم"
     override val habitAllDayLabel = "طوال اليوم"
     override val habitStartTimeLabel = "وقت البداية"
     override val habitEndTimeLabel = "وقت النهاية"
@@ -995,6 +1015,12 @@ object GermanStrings : AppStrings {
     override val habitsDoneOf = "von"
     override val dayNoteTitle = "Tagesnotiz"
     override val dayNotePlaceholder = "Notizen oder Gedanken zum Tag..."
+    override val dayHubTitle = "Fotos, Audio & Wecker"
+    override val dayHubSubtitle = "Tagesfotos, Aufnahmen und Erinnerungen"
+    override val dayPhotosTitle = "Tagesfotos"
+    override val dayAlarmsSectionTitle = "Wecker & Erinnerungen"
+    override val dayAlarmsEmptyHint = "Keine aktiven Erinnerungen für diesen Tag."
+    override val openClockAlarmsButton = "Alle Wecker verwalten"
     override val addHabitToDay = "Gewohnheit für diesen Tag"
     override val noHabitsForDayTitle = "Noch nichts geplant!"
     override val noHabitsForDaySubtitle = "Füge deine erste Gewohnheit für einen Tagesabschnitt hinzu."
@@ -1032,6 +1058,8 @@ object GermanStrings : AppStrings {
     override val minutesShort = "Min"
     override val soundOptionLabel = "Weckton"
     override val soundSystem = "Systemton"
+    override val pickSystemRingtone = "Systemton wählen"
+    override val defaultSystemRingtone = "Standard-Weckton"
     override val soundFile = "Audiodatei"
     override val soundRecording = "Aufnahme"
     override val pickAudioFile = "Audiodatei wählen"
@@ -1106,6 +1134,8 @@ object GermanStrings : AppStrings {
     override val calNoEventsUpcoming = "Keine Gewohnheiten in den nächsten Tagen geplant."
     override val calMenuTitle = "Kalenderansicht"
     override val calAddAtHourHint = "Tippe auf eine freie Stunde für eine neue Gewohnheit"
+    override val calRescheduledToast = "Verschoben auf %s"
+    override val calDropSleepBlocked = "Ablegen in der Schlafzeit gesperrt"
     override val habitAllDayLabel = "Ganztägig"
     override val habitStartTimeLabel = "Startzeit"
     override val habitEndTimeLabel = "Endzeit"

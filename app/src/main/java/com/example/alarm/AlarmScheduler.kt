@@ -81,7 +81,7 @@ object AlarmScheduler {
             putExtra(EXTRA_SOUND_TYPE, reminder.soundType)
             putExtra(EXTRA_SOUND_URI, reminder.soundUri)
             putExtra(EXTRA_BG_IMAGE_URI, reminder.backgroundImageUri)
-            putExtra(EXTRA_VIBRATE, true)
+            putExtra(EXTRA_VIBRATE, reminder.vibrate)
             putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, reminder.snoozeMinutes)
             putExtra(EXTRA_SNOOZE_MAX_COUNT, DEFAULT_HABIT_SNOOZE_MAX_COUNT)
@@ -110,7 +110,8 @@ object AlarmScheduler {
         bgImageUri: String?,
         snoozeMinutes: Int,
         snoozeMaxCount: Int = DEFAULT_HABIT_SNOOZE_MAX_COUNT,
-        snoozeUsedCount: Int = 0
+        snoozeUsedCount: Int = 0,
+        vibrate: Boolean = true
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
@@ -121,7 +122,7 @@ object AlarmScheduler {
             putExtra(EXTRA_SOUND_TYPE, soundType)
             putExtra(EXTRA_SOUND_URI, soundUri)
             putExtra(EXTRA_BG_IMAGE_URI, bgImageUri)
-            putExtra(EXTRA_VIBRATE, true)
+            putExtra(EXTRA_VIBRATE, vibrate)
             putExtra(EXTRA_GRADUAL_VOLUME, false)
             putExtra(EXTRA_SNOOZE_MINUTES, snoozeMinutes)
             putExtra(EXTRA_SNOOZE_MAX_COUNT, snoozeMaxCount)

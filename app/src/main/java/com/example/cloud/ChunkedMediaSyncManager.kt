@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -373,7 +374,7 @@ class ChunkedMediaSyncManager(
 
             if (partFile.exists()) partFile.delete()
 
-            FileOutputStream(partFile).use { output ->
+            BufferedOutputStream(FileOutputStream(partFile), 64 * 1024).use { output ->
                 for (i in 0 until totalChunks) {
                     val chunkSnap = doc.collection(AdatyFirestore.COLLECTION_CHUNKS)
                         .document(i.toString())

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -464,8 +465,11 @@ internal fun HabitAlarmMediaDialog(
     alarmTimeMinutes: Int,
     alarmDaysMask: Int,
     alarmSnooze: Int,
+    alarmVibrate: Boolean,
     soundType: AlarmSoundType,
     soundUri: String?,
+    systemRingtoneTitle: String,
+    isPlayingRingtone: Boolean,
     bgImageUri: String?,
     isRecording: Boolean,
     recordingSeconds: Int,
@@ -475,8 +479,10 @@ internal fun HabitAlarmMediaDialog(
     onAlarmTimeChange: (Int) -> Unit,
     onAlarmDaysMaskChange: (Int) -> Unit,
     onAlarmSnoozeChange: (Int) -> Unit,
+    onAlarmVibrateChange: (Boolean) -> Unit,
     onSoundTypeChange: (AlarmSoundType) -> Unit,
-    onClearSoundUri: () -> Unit,
+    onPickSystemRingtone: () -> Unit,
+    onToggleRingtonePreview: () -> Unit,
     onPickAudioFile: () -> Unit,
     onToggleRecording: (Boolean) -> Unit,
     onTogglePreview: () -> Unit,
@@ -580,13 +586,27 @@ internal fun HabitAlarmMediaDialog(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(strings.clockAlarmVibrate, style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = alarmVibrate,
+                            onCheckedChange = onAlarmVibrateChange,
+                            modifier = Modifier.testTag("habit_alarm_vibrate_switch")
+                        )
+                    }
+
                     Text(strings.soundOptionLabel, style = MaterialTheme.typography.labelMedium)
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
                             selected = soundType == AlarmSoundType.SYSTEM,
                             onClick = {
+                                val alreadySystem = soundType == AlarmSoundType.SYSTEM
                                 onSoundTypeChange(AlarmSoundType.SYSTEM)
-                                onClearSoundUri()
+                                if (alreadySystem) onPickSystemRingtone()
                             },
                             shape = SegmentedButtonDefaults.itemShape(0, 3)
                         ) { Text(strings.soundSystem, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
@@ -603,7 +623,36 @@ internal fun HabitAlarmMediaDialog(
                     }
 
                     when (soundType) {
-                        AlarmSoundType.SYSTEM -> Unit
+                        AlarmSoundType.SYSTEM -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = onPickSystemRingtone,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("habit_alarm_pick_ringtone_btn")
+                                ) {
+                                    Icon(Icons.Filled.MusicNote, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = systemRingtoneTitle,
+                                        maxLines = 1
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onToggleRingtonePreview,
+                                    modifier = Modifier.testTag("habit_alarm_preview_ringtone_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlayingRingtone) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isPlayingRingtone) strings.stopPreview else strings.playPreview
+                                    )
+                                }
+                            }
+                        }
                         AlarmSoundType.FILE -> {
                             OutlinedButton(
                                 onClick = onPickAudioFile,

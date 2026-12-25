@@ -12,6 +12,7 @@ import com.example.data.AppFontStyle
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
 import com.example.data.ClockAlarmEntity
+import com.example.data.ClockFaceStyle
 import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
 import com.example.data.DayNoteEntity
@@ -45,13 +46,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.CRC32
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -60,6 +66,49 @@ import kotlin.math.roundToInt
 enum class ExportScope { ALL, MONTH, LAST_30_DAYS }
 
 object ExportBackupManager {
+
+    private const val IO_BUFFER_SIZE = 64 * 1024
+    private const val MAX_ZIP_ENTRY_BYTES = 100L * 1024L * 1024L
+    private const val MAX_BACKUP_JSON_BYTES = 20L * 1024L * 1024L
+
+    private val ALREADY_COMPRESSED_EXTENSIONS = setOf(
+        "jpg", "jpeg", "png", "webp", "gif",
+        "m4a", "mp3", "aac", "ogg", "opus",
+        "mp4", "mov", "webm", "zip"
+    )
+
+    internal fun isAlreadyCompressedMedia(entryName: String): Boolean {
+        val ext = entryName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext in ALREADY_COMPRESSED_EXTENSIONS
+    }
+
+    internal fun resolveSafeRestoreFile(targetDir: File, rawEntryName: String): File? {
+        val fileName = rawEntryName.substringAfterLast('/').substringAfterLast('\\').trim()
+        if (fileName.isBlank() || fileName == "." || fileName == "..") return null
+        val dirCanonical = targetDir.canonicalPath
+        val dest = File(targetDir, fileName)
+        val destCanonical = dest.canonicalPath
+        return if (destCanonical.startsWith(dirCanonical + File.separator)) dest else null
+    }
+
+    private fun copyStreamWithLimit(
+        input: InputStream,
+        output: OutputStream,
+        buffer: ByteArray,
+        maxBytes: Long
+    ): Long {
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Backup entry exceeds safety limit ($maxBytes bytes)")
+            }
+            output.write(buffer, 0, read)
+        }
+        return total
+    }
 
     private data class SnapshotData(
         val settings: AppSettings,
@@ -373,7 +422,9 @@ object ExportBackupManager {
 
         val allExportDates = collectExportDates(snap, startDate, endDate, isAllTime, filteredEntries, filteredNotes, filteredPhotos, filteredVoices, filteredFreezes)
 
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), IO_BUFFER_SIZE)).use { zos ->
+            zos.setLevel(Deflater.DEFAULT_COMPRESSION)
+            val ioBuffer = ByteArray(IO_BUFFER_SIZE)
             // 1. README.txt
             writeZipText(
                 zos,
@@ -448,23 +499,23 @@ object ExportBackupManager {
                 rangeEnd = endIso,
                 isAllTime = isAllTime
             )
-            writeZipText(zos, "data.json", jsonObj.toString(2))
+            writeZipText(zos, "data.json", jsonObj.toString())
 
-            // 6. photos/ folder with actual image files
+            // 6. photos/ folder with actual image files (STORED for speed on JPEGs)
             for (p in filteredPhotos) {
                 val entryName = photoArchiveMap[p.id] ?: continue
                 val src = File(p.filePath)
                 if (src.exists() && src.isFile) {
-                    writeZipFile(zos, entryName, src)
+                    writeZipFile(zos, entryName, src, ioBuffer)
                 }
             }
 
-            // 7. audio/ folder with actual voice recording files
+            // 7. audio/ folder with actual voice recording files (STORED for speed on M4As)
             for (v in filteredVoices) {
                 val entryName = voiceArchiveMap[v.id] ?: continue
                 val src = File(v.filePath)
                 if (src.exists() && src.isFile) {
-                    writeZipFile(zos, entryName, src)
+                    writeZipFile(zos, entryName, src, ioBuffer)
                 }
             }
         }
@@ -565,12 +616,14 @@ object ExportBackupManager {
         val outStream = context.contentResolver.openOutputStream(destUri)
             ?: throw IllegalStateException("Unable to open backup destination")
 
-        ZipOutputStream(BufferedOutputStream(outStream)).use { zos ->
-            writeZipText(zos, "backup.json", backupJson.toString(2))
+        ZipOutputStream(BufferedOutputStream(outStream, IO_BUFFER_SIZE)).use { zos ->
+            zos.setLevel(Deflater.DEFAULT_COMPRESSION)
+            val ioBuffer = ByteArray(IO_BUFFER_SIZE)
+            writeZipText(zos, "backup.json", backupJson.toString())
             val packedEntries = mutableSetOf<String>()
             for ((rel, file) in filesToPack) {
                 if (packedEntries.add(rel)) {
-                    writeZipFile(zos, rel, file)
+                    writeZipFile(zos, rel, file, ioBuffer)
                 }
             }
         }
@@ -597,38 +650,42 @@ object ExportBackupManager {
         var backupJsonText: String? = null
         val restoredFiles = mutableMapOf<String, String>() // zipRelPath -> new absPath
 
-        ZipInputStream(inStream).use { zis ->
+        ZipInputStream(BufferedInputStream(inStream, IO_BUFFER_SIZE)).use { zis ->
+            val ioBuffer = ByteArray(IO_BUFFER_SIZE)
             var entry = zis.nextEntry
             while (entry != null) {
                 val name = entry.name
-                if (!entry.isDirectory && !name.contains("..")) {
+                if (!entry.isDirectory) {
                     when {
                         name == "backup.json" -> {
-                            val baos = ByteArrayOutputStream()
-                            zis.copyTo(baos)
+                            val baos = ByteArrayOutputStream(8192)
+                            copyStreamWithLimit(zis, baos, ioBuffer, MAX_BACKUP_JSON_BYTES)
                             backupJsonText = baos.toString(Charsets.UTF_8.name())
                         }
                         name.startsWith("audio/") -> {
-                            val fileName = File(name).name
-                            if (fileName.isNotBlank()) {
-                                val dest = File(voiceDir, fileName)
-                                FileOutputStream(dest).use { zis.copyTo(it) }
+                            val dest = resolveSafeRestoreFile(voiceDir, name)
+                            if (dest != null) {
+                                BufferedOutputStream(FileOutputStream(dest), IO_BUFFER_SIZE).use { out ->
+                                    copyStreamWithLimit(zis, out, ioBuffer, MAX_ZIP_ENTRY_BYTES)
+                                }
                                 restoredFiles[name] = dest.absolutePath
                             }
                         }
                         name.startsWith("photos/") -> {
-                            val fileName = File(name).name
-                            if (fileName.isNotBlank()) {
-                                val dest = File(photoDir, fileName)
-                                FileOutputStream(dest).use { zis.copyTo(it) }
+                            val dest = resolveSafeRestoreFile(photoDir, name)
+                            if (dest != null) {
+                                BufferedOutputStream(FileOutputStream(dest), IO_BUFFER_SIZE).use { out ->
+                                    copyStreamWithLimit(zis, out, ioBuffer, MAX_ZIP_ENTRY_BYTES)
+                                }
                                 restoredFiles[name] = dest.absolutePath
                             }
                         }
                         name.startsWith("alarm_media/") -> {
-                            val fileName = File(name).name
-                            if (fileName.isNotBlank()) {
-                                val dest = File(alarmMediaDir, fileName)
-                                FileOutputStream(dest).use { zis.copyTo(it) }
+                            val dest = resolveSafeRestoreFile(alarmMediaDir, name)
+                            if (dest != null) {
+                                BufferedOutputStream(FileOutputStream(dest), IO_BUFFER_SIZE).use { out ->
+                                    copyStreamWithLimit(zis, out, ioBuffer, MAX_ZIP_ENTRY_BYTES)
+                                }
                                 restoredFiles[name] = dest.absolutePath
                             }
                         }
@@ -1187,6 +1244,7 @@ object ExportBackupManager {
         put("displayScalePreset", s.displayScalePreset.name)
         put("customUiScale", s.customUiScale.toDouble())
         put("customFontScale", s.customFontScale.toDouble())
+        put("clockFaceStyle", s.clockFaceStyle.name)
         put("visibility", JSONObject().apply {
             put("showTopTimelineBar", s.visibility.showTopTimelineBar)
             put("showDayHeroCard", s.visibility.showDayHeroCard)
@@ -1253,6 +1311,9 @@ object ExportBackupManager {
             }.getOrDefault(DisplayScalePreset.AUTO),
             customUiScale = DisplayScaleResolver.clampUiScale(obj.optDouble("customUiScale", 1.0).toFloat()),
             customFontScale = DisplayScaleResolver.clampFontScale(obj.optDouble("customFontScale", 1.0).toFloat()),
+            clockFaceStyle = runCatching {
+                ClockFaceStyle.valueOf(obj.optString("clockFaceStyle"))
+            }.getOrDefault(ClockFaceStyle.DIGITAL_MODERN),
             visibility = visibility
         )
     }
@@ -1283,7 +1344,7 @@ object ExportBackupManager {
         }
     }
 
-    private fun habitsToJson(list: List<HabitEntity>) = JSONArray().apply {
+    internal fun habitsToJson(list: List<HabitEntity>) = JSONArray().apply {
         list.forEach { h ->
             put(JSONObject().apply {
                 put("id", h.id)
@@ -1300,14 +1361,28 @@ object ExportBackupManager {
                 put("scope", h.scope)
                 put("startDate", h.startDate)
                 if (h.endDate != null) put("endDate", h.endDate)
+                put("allDay", h.allDay)
+                if (h.startMinutes != null) put("startMinutes", h.startMinutes)
+                if (h.endMinutes != null) put("endMinutes", h.endMinutes)
+                if (h.repeatType != null) put("repeatType", h.repeatType)
+                put("repeatInterval", h.repeatInterval)
+                put("repeatDaysMask", h.repeatDaysMask)
+                put("repeatMonthlyMode", h.repeatMonthlyMode)
+                put("repeatEndType", h.repeatEndType)
+                if (h.repeatEndCount != null) put("repeatEndCount", h.repeatEndCount)
+                put("excludedDatesCsv", h.excludedDatesCsv)
             })
         }
     }
 
-    private fun parseHabits(arr: JSONArray?): List<HabitEntity> {
+    internal fun parseHabits(arr: JSONArray?): List<HabitEntity> {
         if (arr == null) return emptyList()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
+            val startMin = if (o.has("startMinutes") && !o.isNull("startMinutes")) o.getInt("startMinutes") else null
+            val endMin = if (o.has("endMinutes") && !o.isNull("endMinutes")) o.getInt("endMinutes") else null
+            val hasValidRange = startMin != null && endMin != null && endMin > startMin
+            val resolvedAllDay = if (hasValidRange) false else o.optBoolean("allDay", true)
             HabitEntity(
                 id = o.getLong("id"),
                 name = o.getString("name"),
@@ -1322,24 +1397,35 @@ object ExportBackupManager {
                 numberPresetsCsv = o.optString("numberPresetsCsv", "5,10,15,20,30"),
                 scope = o.optString("scope", "FROM_DATE"),
                 startDate = o.getString("startDate"),
-                endDate = if (o.has("endDate") && !o.isNull("endDate")) o.getString("endDate") else null
+                endDate = if (o.has("endDate") && !o.isNull("endDate")) o.getString("endDate") else null,
+                allDay = resolvedAllDay,
+                startMinutes = startMin,
+                endMinutes = endMin,
+                repeatType = if (o.has("repeatType") && !o.isNull("repeatType")) o.getString("repeatType") else null,
+                repeatInterval = o.optInt("repeatInterval", 1),
+                repeatDaysMask = o.optInt("repeatDaysMask", 0),
+                repeatMonthlyMode = o.optString("repeatMonthlyMode", "DAY_OF_MONTH"),
+                repeatEndType = o.optString("repeatEndType", "NEVER"),
+                repeatEndCount = if (o.has("repeatEndCount") && !o.isNull("repeatEndCount")) o.getInt("repeatEndCount") else null,
+                excludedDatesCsv = o.optString("excludedDatesCsv", "")
             )
         }
     }
 
-    private fun entriesToJson(list: List<DayEntryEntity>) = JSONArray().apply {
+    internal fun entriesToJson(list: List<DayEntryEntity>) = JSONArray().apply {
         list.forEach { e ->
             put(JSONObject().apply {
                 put("date", e.date)
                 put("habitId", e.habitId)
                 put("done", e.done)
                 if (e.numberValue != null) put("numberValue", e.numberValue)
+                put("missed", e.missed)
                 put("updatedAt", e.updatedAt)
             })
         }
     }
 
-    private fun parseEntries(arr: JSONArray?): List<DayEntryEntity> {
+    internal fun parseEntries(arr: JSONArray?): List<DayEntryEntity> {
         if (arr == null) return emptyList()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
@@ -1348,6 +1434,7 @@ object ExportBackupManager {
                 habitId = o.getLong("habitId"),
                 done = o.optBoolean("done", false),
                 numberValue = if (o.has("numberValue") && !o.isNull("numberValue")) o.getDouble("numberValue") else null,
+                missed = o.optBoolean("missed", false),
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
             )
         }
@@ -1413,7 +1500,7 @@ object ExportBackupManager {
         }
     }
 
-    private fun remindersToJson(list: List<ReminderEntity>, mediaMap: Map<String, String>) = JSONArray().apply {
+    internal fun remindersToJson(list: List<ReminderEntity>, mediaMap: Map<String, String>) = JSONArray().apply {
         list.forEach { r ->
             put(JSONObject().apply {
                 put("id", r.id)
@@ -1425,11 +1512,12 @@ object ExportBackupManager {
                 r.soundUri?.let { put("soundUri", mediaMap[it] ?: it) }
                 r.backgroundImageUri?.let { put("backgroundImageUri", mediaMap[it] ?: it) }
                 put("snoozeMinutes", r.snoozeMinutes)
+                put("vibrate", r.vibrate)
             })
         }
     }
 
-    private fun parseReminders(arr: JSONArray?, restoredFiles: Map<String, String>): List<ReminderEntity> {
+    internal fun parseReminders(arr: JSONArray?, restoredFiles: Map<String, String>): List<ReminderEntity> {
         if (arr == null) return emptyList()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
@@ -1444,7 +1532,8 @@ object ExportBackupManager {
                 soundType = o.optString("soundType", "SYSTEM"),
                 soundUri = rawSound?.let { restoredFiles[it] ?: it },
                 backgroundImageUri = rawBg?.let { restoredFiles[it] ?: it },
-                snoozeMinutes = o.optInt("snoozeMinutes", 10)
+                snoozeMinutes = o.optInt("snoozeMinutes", 10),
+                vibrate = o.optBoolean("vibrate", true)
             )
         }
     }
@@ -1634,14 +1723,46 @@ object ExportBackupManager {
     }
 
     private fun writeZipText(zos: ZipOutputStream, entryName: String, content: String) {
-        zos.putNextEntry(ZipEntry(entryName))
+        val entry = ZipEntry(entryName).apply { method = ZipEntry.DEFLATED }
+        zos.putNextEntry(entry)
         zos.write(content.toByteArray(Charsets.UTF_8))
         zos.closeEntry()
     }
 
-    private fun writeZipFile(zos: ZipOutputStream, entryName: String, file: File) {
-        zos.putNextEntry(ZipEntry(entryName))
-        file.inputStream().use { it.copyTo(zos) }
+    internal fun writeZipFile(
+        zos: ZipOutputStream,
+        entryName: String,
+        file: File,
+        buffer: ByteArray = ByteArray(IO_BUFFER_SIZE)
+    ) {
+        val useStored = isAlreadyCompressedMedia(entryName)
+        val entry = ZipEntry(entryName)
+        if (useStored) {
+            val crc = CRC32()
+            var size = 0L
+            BufferedInputStream(file.inputStream(), IO_BUFFER_SIZE).use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    crc.update(buffer, 0, read)
+                    size += read
+                }
+            }
+            entry.method = ZipEntry.STORED
+            entry.size = size
+            entry.compressedSize = size
+            entry.crc = crc.value
+        } else {
+            entry.method = ZipEntry.DEFLATED
+        }
+        zos.putNextEntry(entry)
+        BufferedInputStream(file.inputStream(), IO_BUFFER_SIZE).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                zos.write(buffer, 0, read)
+            }
+        }
         zos.closeEntry()
     }
 

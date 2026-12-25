@@ -12,15 +12,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -79,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -135,6 +132,7 @@ import com.example.ui.screens.WeekScreen
 import com.example.ui.theme.AdatyTheme
 import com.example.util.DateKey
 import com.example.util.MonthKey
+import com.example.util.formatTimeMinutes
 import com.example.voice.VoiceRecordingService
 import com.example.widget.WidgetDeepLink
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,6 +142,7 @@ object AdatyRoutes {
     const val MONTH = "month"
     const val WEEK = "week"
     const val DAY = "day"
+    const val DAY_HUB = "day_hub"
     const val HABITS = "habits"
     const val CLOCK = "clock"
     const val SETTINGS = "settings"
@@ -289,25 +288,13 @@ fun AdatyAppRoot(
         if (link.openAddAlarm) {
             modalState.openAddAlarmFromWidget = true
         }
-        if (route == AdatyRoutes.DAY) {
-            val popped = navController.popBackStack(AdatyRoutes.DAY, inclusive = false)
-            if (!popped) {
-                navController.navigate(AdatyRoutes.DAY) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        inclusive = true
-                    }
-                    launchSingleTop = true
-                }
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+                inclusive = false
             }
-        } else {
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = false
-                    inclusive = false
-                }
-                launchSingleTop = true
-                restoreState = false
-            }
+            launchSingleTop = true
+            restoreState = route != AdatyRoutes.DAY
         }
         if (link.openAddHabit) {
             modalState.editingHabit = null
@@ -347,24 +334,28 @@ fun AdatyAppRoot(
         { targetRoute ->
             val curr = navController.currentBackStackEntry?.destination?.route
             if (curr != targetRoute) {
+                val startId = navController.graph.findStartDestination().id
+                val shouldSaveCurrent = curr == AdatyRoutes.MONTH ||
+                    curr == AdatyRoutes.HABITS ||
+                    curr == AdatyRoutes.CLOCK ||
+                    curr == AdatyRoutes.SETTINGS
                 if (targetRoute == AdatyRoutes.DAY) {
-                    val popped = navController.popBackStack(AdatyRoutes.DAY, inclusive = false)
-                    if (!popped) {
-                        navController.navigate(AdatyRoutes.DAY) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                inclusive = true
-                            }
-                            launchSingleTop = true
-                        }
-                    }
-                } else {
-                    navController.navigate(targetRoute) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = false
+                    navController.navigate(AdatyRoutes.DAY) {
+                        popUpTo(startId) {
+                            saveState = shouldSaveCurrent
                             inclusive = false
                         }
                         launchSingleTop = true
                         restoreState = false
+                    }
+                } else {
+                    navController.navigate(targetRoute) {
+                        popUpTo(startId) {
+                            saveState = shouldSaveCurrent
+                            inclusive = false
+                        }
+                        launchSingleTop = true
+                        restoreState = true
                     }
                 }
             }
@@ -461,7 +452,13 @@ fun AdatyAppRoot(
                         deviceId = chromeConfig.settings.deviceId,
                         enabled = chromeConfig.settings.cloudRemoteAlarmEnabled
                     )
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
                         AdatyNavHostContent(
                             navController = navController,
                             viewModel = viewModel,
@@ -579,10 +576,10 @@ private fun AdatyNavHostContent(
         }
     }
 
-    val onOpenDay: (DateKey) -> Unit = remember(viewModel, navController) {
+    val onOpenDay: (DateKey) -> Unit = remember(viewModel, navigateToTab) {
         { dateKey ->
             viewModel.selectDate(dateKey)
-            navController.navigate(AdatyRoutes.DAY) { launchSingleTop = true }
+            navigateToTab(AdatyRoutes.DAY)
         }
     }
     val onOpenWeek: (String) -> Unit = remember(viewModel, navController) {
@@ -596,6 +593,9 @@ private fun AdatyNavHostContent(
     }
     val onOpenClock: () -> Unit = remember(navigateToTab) {
         { navigateToTab(AdatyRoutes.CLOCK) }
+    }
+    val onOpenDayHub: () -> Unit = remember(navController) {
+        { navController.navigate(AdatyRoutes.DAY_HUB) { launchSingleTop = true } }
     }
     val onOpenAnalytics: () -> Unit = remember(navController) {
         { navController.navigate(AdatyRoutes.ANALYTICS) { launchSingleTop = true } }
@@ -712,7 +712,22 @@ private fun AdatyNavHostContent(
                 externalViewMode = modalState.calendarViewMode,
                 onExternalViewModeChange = { modalState.calendarViewMode = it },
                 externalAnchorDate = modalState.calendarAnchorDate,
-                onExternalAnchorDateChange = { modalState.calendarAnchorDate = it }
+                onExternalAnchorDateChange = { modalState.calendarAnchorDate = it },
+                onRescheduleHabit = remember(viewModel, strings) {
+                    { habit, date, newStart, newEnd ->
+                        val rangeLabel = "${formatTimeMinutes(newStart)}–${formatTimeMinutes(newEnd)}"
+                        viewModel.rescheduleHabitOnDate(
+                            habit = habit,
+                            occurrenceDateIso = date.toIsoString(),
+                            newStartMinutes = newStart,
+                            newEndMinutes = newEnd,
+                            successMsg = strings.calRescheduledToast.format(rangeLabel)
+                        )
+                    }
+                },
+                onRescheduleBlockedBySleep = remember(viewModel, strings) {
+                    { viewModel.showToast(strings.calDropSleepBlocked) }
+                }
             )
         }
 
@@ -791,8 +806,6 @@ private fun AdatyNavHostContent(
                 onOpenAddHabitForDay = onOpenAddHabitForSlot,
                 onEditHabit = onEditHabit,
                 onSaveNote = remember(viewModel) { { dateIso, text -> viewModel.saveDayNote(dateIso, text) } },
-                onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
-                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
                 onAddGoal = remember(viewModel) {
                     { scope, periodKey, text, parentId, category, targetDate ->
                         viewModel.addGoal(
@@ -824,6 +837,7 @@ private fun AdatyNavHostContent(
                 onOpenWeek = onOpenWeek,
                 onOpenStats = onOpenStats,
                 onOpenClock = onOpenClock,
+                onOpenDayHub = onOpenDayHub,
                 onManualFreeze = remember(viewModel, strings) {
                     { dateIso, habitId ->
                         viewModel.applyManualFreeze(
@@ -833,7 +847,17 @@ private fun AdatyNavHostContent(
                             noFreezesMsg = strings.streakNoFreezesLeft
                         )
                     }
-                },
+                }
+            )
+        }
+
+        composable(AdatyRoutes.DAY_HUB) {
+            val uiState by viewModel.dayUiStateFlow.collectAsStateWithLifecycle()
+            com.example.ui.screens.DayMediaAndAlarmsScreen(
+                uiState = uiState,
+                onBack = onBack,
+                onShiftDate = remember(viewModel) { { viewModel.shiftDate(it) } },
+                onJumpToday = remember(viewModel) { { viewModel.jumpToToday() } },
                 onCreateCameraPhotoFile = remember(viewModel) {
                     { dateIso -> viewModel.createNewDayPhotoFile(dateIso) }
                 },
@@ -843,7 +867,11 @@ private fun AdatyNavHostContent(
                 onAddGalleryPhoto = remember(viewModel) {
                     { dateIso, uri -> viewModel.addDayPhotoFromGalleryUri(dateIso, uri) }
                 },
-                onDeletePhoto = remember(viewModel) { { photo -> viewModel.deleteDayPhoto(photo) } }
+                onDeletePhoto = remember(viewModel) { { photo -> viewModel.deleteDayPhoto(photo) } },
+                onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
+                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
+                onEditHabit = onEditHabit,
+                onOpenClock = onOpenClock
             )
         }
 
@@ -1030,7 +1058,7 @@ private fun AdatyBottomBarContainer(
     val activeTabIndex = remember(currentRoute, tabs) {
         val resolvedRoute = when (currentRoute) {
             AdatyRoutes.WEEK -> AdatyRoutes.MONTH
-            AdatyRoutes.STATS -> AdatyRoutes.DAY
+            AdatyRoutes.STATS, AdatyRoutes.DAY_HUB -> AdatyRoutes.DAY
             else -> currentRoute
         }
         tabs.indexOfFirst { it.route == resolvedRoute }
@@ -1154,7 +1182,7 @@ private fun AdatyBottomBarContainer(
                 fun RenderTab(tab: BottomTab, modifier: Modifier) {
                     val selected = currentRoute == tab.route ||
                         (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                        (currentRoute == AdatyRoutes.STATS && tab.route == AdatyRoutes.DAY)
+                        ((currentRoute == AdatyRoutes.STATS || currentRoute == AdatyRoutes.DAY_HUB) && tab.route == AdatyRoutes.DAY)
 
                     val pillBg = if (selected) {
                         MaterialTheme.colorScheme.primaryContainer

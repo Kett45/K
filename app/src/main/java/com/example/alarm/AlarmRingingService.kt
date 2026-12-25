@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -229,7 +230,8 @@ class AlarmRingingService : Service() {
                             bgImageUri = bgUri,
                             snoozeMinutes = snooze,
                             snoozeMaxCount = maxCnt,
-                            snoozeUsedCount = AlarmRepeatPolicy.nextUsedCount(usedCnt)
+                            snoozeUsedCount = AlarmRepeatPolicy.nextUsedCount(usedCnt),
+                            vibrate = vib
                         )
                     }
                 }
@@ -377,7 +379,8 @@ class AlarmRingingService : Service() {
                             bgImageUri = currentBgImageUri,
                             snoozeMinutes = currentSnoozeMinutes,
                             snoozeMaxCount = currentSnoozeMaxCount,
-                            snoozeUsedCount = nextUsed
+                            snoozeUsedCount = nextUsed,
+                            vibrate = currentVibrate
                         )
                     }
                 }
@@ -722,7 +725,20 @@ class AlarmRingingService : Service() {
         val pattern = longArrayOf(0, 500, 400, 500, 800)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                val effect = VibrationEffect.createWaveform(pattern, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_ALARM)
+                        .build()
+                    vib.vibrate(effect, attrs)
+                } else {
+                    val audioAttrs = AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .build()
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(effect, audioAttrs)
+                }
             } else {
                 @Suppress("DEPRECATION")
                 vib.vibrate(pattern, 0)

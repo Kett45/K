@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,7 +99,9 @@ fun CalendarHubScreen(
     externalViewMode: CalendarViewMode? = null,
     onExternalViewModeChange: ((CalendarViewMode) -> Unit)? = null,
     externalAnchorDate: DateKey? = null,
-    onExternalAnchorDateChange: ((DateKey) -> Unit)? = null
+    onExternalAnchorDateChange: ((DateKey) -> Unit)? = null,
+    onRescheduleHabit: ((HabitEntity, DateKey, Int, Int) -> Unit)? = null,
+    onRescheduleBlockedBySleep: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
@@ -401,7 +402,9 @@ fun CalendarHubScreen(
                             settings = uiState.settings,
                             onOpenDay = onOpenDay,
                             onHabitClick = onEditHabit,
-                            onEmptyHourClick = onOpenAddHabitAtHour
+                            onEmptyHourClick = onOpenAddHabitAtHour,
+                            onRescheduleHabit = onRescheduleHabit,
+                            onRescheduleBlockedBySleep = onRescheduleBlockedBySleep
                         )
                     }
                 }

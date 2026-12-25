@@ -334,7 +334,8 @@ data class ReminderEntity(
     val soundType: String = AlarmSoundType.SYSTEM.name, // SYSTEM | FILE | RECORDING
     val soundUri: String? = null,
     val backgroundImageUri: String? = null,
-    val snoozeMinutes: Int = 10
+    val snoozeMinutes: Int = 10,
+    val vibrate: Boolean = true
 ) {
     fun soundTypeEnum(): AlarmSoundType = when (soundType) {
         "FILE" -> AlarmSoundType.FILE

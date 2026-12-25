@@ -74,8 +74,27 @@ class AdatyApplication : Application() {
                 )
             }
             WidgetUpdater.scheduleMidnightRefresh(this@AdatyApplication)
+            cleanStaleCacheFiles()
             if (runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)) {
                 cloudSyncEngine.triggerFullSync()
+            }
+        }
+    }
+
+    private fun cleanStaleCacheFiles() {
+        runCatching {
+            val cutoffMs = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            listOf(
+                java.io.File(cacheDir, "exports") to ".zip",
+                java.io.File(cacheDir, "sync_tmp") to ".part"
+            ).forEach { (dir, ext) ->
+                if (dir.isDirectory) {
+                    dir.listFiles()?.forEach { file ->
+                        if (file.isFile && file.name.endsWith(ext) && file.lastModified() < cutoffMs) {
+                            file.delete()
+                        }
+                    }
+                }
             }
         }
     }
