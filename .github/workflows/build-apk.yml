@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build-apk:
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: "github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
 
     steps:
@@ -183,6 +183,7 @@ jobs:
           VERIFY_OUT="$("$BT/apksigner" verify --verbose --print-certs Adaty.apk)"
           echo "$VERIFY_OUT"
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$VERIFY_OUT"
+          CERT_SHA1="$(grep -m1 'SHA-1 digest:' <<< "$VERIFY_OUT" | awk '{print $NF}' | tr '[:lower:]' '[:upper:]' || true)"
 
           "$BT/zipalign" -c -P 16 4 Adaty.apk
 
@@ -207,32 +208,133 @@ jobs:
           VERSION_NAME="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)"
           VERSION_CODE="$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)"
           APK_SIZE="$(du -h Adaty.apk | cut -f1)"
-          echo "VERSION_NAME=${VERSION_NAME:-unknown}" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=${VERSION_CODE:-unknown}" >> "$GITHUB_ENV"
-          echo "Release verified: v${VERSION_NAME} (build ${VERSION_CODE}), size ${APK_SIZE}"
+          APK_SHA256="$(sha256sum Adaty.apk | awk '{print $1}')"
+          VERSIONED_APK="Adaty-v${VERSION_NAME}-b${VERSION_CODE}.apk"
+          cp -f Adaty.apk "$VERSIONED_APK"
+          BUILD_COMMIT="$(git rev-parse --short HEAD)"
+
+          {
+            echo "VERSION_NAME=${VERSION_NAME:-unknown}"
+            echo "VERSION_CODE=${VERSION_CODE:-unknown}"
+            echo "VERSIONED_APK=${VERSIONED_APK}"
+            echo "APK_SIZE=${APK_SIZE}"
+            echo "APK_SHA256=${APK_SHA256}"
+            echo "CERT_SHA1=${CERT_SHA1:-unknown}"
+            echo "BUILD_COMMIT=${BUILD_COMMIT}"
+          } >> "$GITHUB_ENV"
+
+          echo "Release verified: v${VERSION_NAME} (build ${VERSION_CODE}), size ${APK_SIZE}, sha256 ${APK_SHA256}, commit ${BUILD_COMMIT}"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Adaty-v${{ env.VERSION_NAME }}-b${{ env.VERSION_CODE }}
+          path: |
+            Adaty.apk
+            ${{ env.VERSIONED_APK }}
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Update releases/Adaty.apk on branch (conflict-safe)
+        run: |
+          set -euo pipefail
+          BRANCH="${{ github.ref_name }}"
+          cp -f Adaty.apk /tmp/Adaty-built.apk
+          cp -f "${VERSIONED_APK}" "/tmp/${VERSIONED_APK}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          PUSHED=0
+          for attempt in 1 2 3; do
+            git fetch origin "$BRANCH"
+            git reset --hard "origin/$BRANCH"
+            mkdir -p releases
+            cp -f /tmp/Adaty-built.apk releases/Adaty.apk
+            rm -f releases/Adaty.apk.idsig
+            git rm -f --ignore-unmatch releases/Adaty.apk.idsig || true
+
+            if git diff --quiet -- releases/Adaty.apk && [ -z "$(git status --porcelain -- releases/)" ]; then
+              echo "releases/Adaty.apk is already up to date."
+              PUSHED=1
+              break
+            fi
+
+            git add -f releases/Adaty.apk
+            git commit -m "chore: update releases/Adaty.apk v${VERSION_NAME} (${VERSION_CODE}) [skip ci]"
+            if git push origin "HEAD:$BRANCH"; then
+              echo "Successfully pushed releases/Adaty.apk v${VERSION_NAME} (${VERSION_CODE}) on attempt $attempt."
+              PUSHED=1
+              break
+            fi
+            echo "::warning::Push attempt $attempt failed (branch moved); retrying with fresh rebase..."
+            sleep 2
+          done
+
+          if [ "$PUSHED" -ne 1 ]; then
+            echo "::error::Failed to push updated releases/Adaty.apk after 3 attempts."
+            exit 1
+          fi
+
+          cp -f /tmp/Adaty-built.apk Adaty.apk
+          cp -f "/tmp/${VERSIONED_APK}" "${VERSIONED_APK}"
+
+      - name: Publish fresh GitHub Release (no raw CDN cache)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TARGET_COMMIT="$(git rev-parse HEAD)"
+          NOTES="$(cat <<EOF
+          **Adaty v${VERSION_NAME} (Build ${VERSION_CODE})**
+
+          - **Source commit:** \`${BUILD_COMMIT}\`
+          - **APK Size:** ${APK_SIZE}
+          - **SHA-256:** \`${APK_SHA256}\`
+          - **Signer SHA-1:** \`${CERT_SHA1}\`
+          - **Signing Mode:** \`${SIGNING_MODE:-unknown}\`
+          - **Firebase Config:** \`${FIREBASE_CONFIG_MODE:-unknown}\`
+
+          Download \`${VERSIONED_APK}\` (unique filename prevents browser/CDN caching) or \`Adaty.apk\`.
+          EOF
+          )"
+
+          # Point the rolling 'latest' tag to the current commit
+          git tag -fa latest -m "Adaty v${VERSION_NAME} (Build ${VERSION_CODE})" "$TARGET_COMMIT"
+          git push origin refs/tags/latest --force
+
+          if gh release view latest >/dev/null 2>&1; then
+            # Delete stale versioned APK assets so only the newest build remains
+            for old_asset in $(gh release view latest --json assets --jq '.assets[].name' | grep -E '^Adaty-v.*\.apk$' || true); do
+              if [ "$old_asset" != "$VERSIONED_APK" ]; then
+                gh release delete-asset latest "$old_asset" -y || true
+              fi
+            done
+            gh release upload latest Adaty.apk "$VERSIONED_APK" --clobber
+            gh release edit latest \
+              --title "Adaty v${VERSION_NAME} (Build ${VERSION_CODE})" \
+              --notes "$NOTES" \
+              --latest
+          else
+            gh release create latest Adaty.apk "$VERSIONED_APK" \
+              --title "Adaty v${VERSION_NAME} (Build ${VERSION_CODE})" \
+              --notes "$NOTES" \
+              --latest
+          fi
 
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {
               echo "### Adaty Release Build Verified"
-              echo "- **Version:** v${VERSION_NAME:-unknown} (build ${VERSION_CODE:-unknown})"
+              echo "- **Version:** v${VERSION_NAME} (build ${VERSION_CODE})"
+              echo "- **Source Commit:** \`${BUILD_COMMIT}\`"
               echo "- **APK Size:** ${APK_SIZE}"
+              echo "- **SHA-256:** \`${APK_SHA256}\`"
+              echo "- **Signer SHA-1:** \`${CERT_SHA1}\`"
               echo "- **Signing Mode:** \`${SIGNING_MODE:-unknown}\`"
               echo "- **Firebase Config:** \`${FIREBASE_CONFIG_MODE:-unknown}\`"
+              echo ""
+              echo "#### Direct Downloads (No Cache)"
+              echo "- [Latest Release Page](https://github.com/${{ github.repository }}/releases/latest)"
+              echo "- [\`${VERSIONED_APK}\`](https://github.com/${{ github.repository }}/releases/latest/download/${VERSIONED_APK})"
+              echo "- [\`Adaty.apk\`](https://github.com/${{ github.repository }}/releases/latest/download/Adaty.apk)"
             } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Update releases/Adaty.apk on branch
-        run: |
-          set -euo pipefail
-          mkdir -p releases
-          cp -f Adaty.apk releases/Adaty.apk
-          rm -f releases/Adaty.apk.idsig
-          git rm -f --ignore-unmatch releases/Adaty.apk.idsig || true
-          if ! git diff --quiet -- releases/Adaty.apk || [ -n "$(git status --porcelain -- releases/)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -f releases/Adaty.apk
-            git commit -m "chore: update releases/Adaty.apk v${VERSION_NAME} (${VERSION_CODE}) [skip ci]"
-            git pull --rebase --autostash origin "${{ github.ref_name }}" || true
-            git push origin "HEAD:${{ github.ref_name }}"
           fi

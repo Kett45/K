@@ -1,10 +1,13 @@
 # عاداتي | Adaty
 
-**أحدث نسخة APK (يُحدَّث تلقائياً بعد نجاح GitHub Actions):**
-https://github.com/Kett45/K/raw/main/releases/Adaty.apk
+**أحدث نسخة APK مباشرة (بدون تخزين مؤقت — يُحدَّث تلقائياً من GitHub Releases):**
+https://github.com/Kett45/K/releases/latest/download/Adaty-v3.3-b23.apk
 
-**الإصدار الحالي في الشفرة:** `v3.0` (Build `20`) — لتجاوز التخزين المؤقت عند التحميل استخدم:
-`https://github.com/Kett45/K/raw/main/releases/Adaty.apk?v=3.0`
+**صفحة الإصدارات (لتحميل آخر نسخة دائماً):**
+https://github.com/Kett45/K/releases/latest
+
+**الإصدار الحالي في الشفرة:** `v3.3` (Build `23`) — رابط بديل من الفرع:
+`https://github.com/Kett45/K/raw/main/releases/Adaty.apk?v=3.3-b23`
 
 ## حل تعليق «جارٍ التثبيت» ثم الفشل (أندرويد 12–15)
 1. **تأكد من عدم وجود نسخة مخفية بتوقيع مختلف:** افحص **المجلد الآمن (Secure Folder)** أو **ملف العمل (Work Profile)** أو **المرسل المزدوج** واحذف أي نسخة قديمة من «عاداتي» (بدون تفعيل خيار الاحتفاظ ببيانات التطبيق).
@@ -48,10 +51,10 @@ base64 -w 0 debug.keystore
 ```
 
 ### بعد إضافة الأسرار (خطوة مهمة)
-اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء `releases/Adaty.apk` (`v3.0 · 20`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
+اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء `Adaty-v3.3-b23.apk` و `releases/Adaty.apk` (`v3.3 · 23`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
 
 - **ملاحظة `SHA-1`:** إذا استخدمت مفتاح إصدار جديد (`my-upload-key.jks`) بدلاً من `debug.keystore`، استخرج بصمته بأمر `keytool -list -v -keystore my-upload-key.jks` وأضفها في **Firebase Console → Project Settings → Your apps → Android (`com.aistudio.adaty.k9m4vx`) → Add fingerprint**.
 
 ## التحقق من التفعيل
-- **داخل التطبيق:** افتح **الإعدادات**؛ ستجد شارة **`v3.0 · 20`** أعلى الصفحة، وداخل بطاقة الحساب ستظهر **`Firebase bereit`** (أو **`Verbunden`** بعد تسجيل الدخول) بدلاً من **`Firebase fehlt`**.
-- **في GitHub Actions:** افتح ملخص آخر تشغيل وتأكد أن `Firebase Config` ليست `missing_local_only` وأن `Version` هي **`v3.0 (build 20)`**.
+- **داخل التطبيق:** افتح **الإعدادات**؛ ستجد شارة **`v3.3 · 23`** أعلى الصفحة، وداخل بطاقة الحساب ستظهر **`Firebase bereit`** (أو **`Verbunden`** بعد تسجيل الدخول) بدلاً من **`Firebase fehlt`**.
+- **في GitHub Actions:** افتح ملخص آخر تشغيل وتأكد أن `Firebase Config` ليست `missing_local_only` وأن `Version` هي **`v3.3 (build 23)`**، ثم حمّل النسخة من رابط **Direct Downloads (No Cache)** في ملخص التشغيل أو من **Releases → Latest**.
