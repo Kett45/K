@@ -19,6 +19,7 @@ import com.example.data.DayNoteEntity
 import com.example.data.DayPhotoEntity
 import com.example.data.DisplayScalePreset
 import com.example.data.DisplayScaleResolver
+import com.example.data.DocumentEntity
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
@@ -30,11 +31,13 @@ import com.example.data.SleepSchedule
 import com.example.data.SlotEntity
 import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
+import com.example.data.TimerEntity
 import com.example.data.TimerPresetEntity
 import com.example.data.UiVisibilitySettings
 import com.example.data.VoiceNoteEntity
 import com.example.data.WorldCityEntity
 import com.example.localization.stringsFor
+import com.example.ui.components.RichNoteCodec
 import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
@@ -122,8 +125,10 @@ object ExportBackupManager {
         val dayPhotos: List<DayPhotoEntity>,
         val freezes: List<StreakFreezeEntity>,
         val clockAlarms: List<ClockAlarmEntity>,
+        val timers: List<TimerEntity>,
         val timerPresets: List<TimerPresetEntity>,
-        val worldCities: List<WorldCityEntity>
+        val worldCities: List<WorldCityEntity>,
+        val documents: List<DocumentEntity>
     )
 
     private suspend fun readSnapshot(db: AdatyDatabase, settingsStore: SettingsStore): SnapshotData {
@@ -139,8 +144,10 @@ object ExportBackupManager {
             dayPhotos = db.dayPhotoDao().getAll(),
             freezes = db.streakFreezeDao().getAll(),
             clockAlarms = db.clockAlarmDao().getAll(),
+            timers = db.timerDao().getAll(),
             timerPresets = db.timerPresetDao().getAll(),
-            worldCities = db.worldCityDao().getAll()
+            worldCities = db.worldCityDao().getAll(),
+            documents = db.documentDao().getAll()
         )
     }
 
@@ -206,32 +213,27 @@ object ExportBackupManager {
         }
     }
 
-    private fun buildAiPromptHeader(language: AppLanguage, rangeLabel: String, photoCount: Int, voiceCount: Int): String {
-        return if (language == AppLanguage.AR) {
-            """
-            |أنت مدرب عادات شخصي عملي ومتعاطف. حلّل بيانات عاداتي وأهدافي وملاحظاتي وملفات الوسائط التالية للفترة ($rangeLabel) بدقة، ثم قدّم لي:
-            |1. أهم 3 أنماط (نقاط قوتي وأوقات التراجع).
-            |2. تحليل أسباب الأيام الضعيفة بناءً على الملاحظات والفترات.
-            |3. خطة عملية بسيطة من 3 خطوات للأسبوع القادم.
-            |ملاحظة: يشمل الأرشيف ($photoCount صور، $voiceCount تسجيلات صوتية) بأسمائها وتواريخها.
-            |تكلّم معي بعربية بسيطة وواضحة ومباشرة.
-            |
-            |---
-            |
-            """.trimMargin()
-        } else {
-            """
-            |Du bist ein pragmatischer, motivierender Gewohnheits-Coach. Analysiere meine vollständigen Daten, Gewohnheiten, Ziele, Tagebuch-Notizen und Medien-Metadaten für den Zeitraum ($rangeLabel) und gib mir:
-            |1. Die 3 wichtigsten Muster (Stärken & schwache Phasen).
-            |2. Mögliche Ursachen für schwache Tage anhand der Notizen, Tagesabschnitte und Wochentage.
-            |3. Einen einfachen, konkreten 3-Schritte-Plan für die nächste Woche.
-            |Hinweis: Im gewählten Zeitraum sind $photoCount Foto(s) und $voiceCount Sprachaufnahme(n) mit Titel, Datum und Dateiname dokumentiert.
-            |Antworte klar, freundlich und auf Deutsch.
-            |
-            |---
-            |
-            """.trimMargin()
+    private fun buildArchiveFileMapForDocMedia(docs: List<DocumentEntity>): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        val usedNames = mutableSetOf<String>()
+        for (doc in docs.sortedBy { it.id }) {
+            for (rawPath in RichNoteCodec.extractMediaPaths(doc.content)) {
+                if (rawPath in map) continue
+                val src = File(rawPath)
+                if (!src.exists() || !src.isFile) continue
+                val baseName = sanitizeFileName(src.nameWithoutExtension).ifBlank { "media" }
+                val ext = src.extension.lowercase(Locale.US).ifBlank { "bin" }
+                var candidate = "doc_media/${baseName}.$ext"
+                var suffix = 2
+                while (candidate in usedNames) {
+                    candidate = "doc_media/${baseName}_$suffix.$ext"
+                    suffix++
+                }
+                usedNames.add(candidate)
+                map[rawPath] = candidate
+            }
         }
+        return map
     }
 
     private fun buildArchiveFileMapForPhotos(photos: List<DayPhotoEntity>): Map<Long, String> {
@@ -298,7 +300,7 @@ object ExportBackupManager {
         "${d.day.toString().padStart(2, '0')}.${d.month.toString().padStart(2, '0')}.${d.year}"
 
     /**
-     * Builds the ready-to-paste "Copy for AI" prompt + markdown report (100% offline) for a legacy ExportScope.
+     * Builds the raw structured Markdown data report (no embedded AI prompts) for a legacy ExportScope.
      */
     suspend fun buildCopyForAiText(
         db: AdatyDatabase,
@@ -312,7 +314,7 @@ object ExportBackupManager {
     }
 
     /**
-     * Builds the ready-to-paste "Copy for AI" prompt + complete markdown report for an exact date range.
+     * Builds the raw structured Markdown data report (no embedded AI prompts) for an exact date range.
      */
     suspend fun buildCopyForAiTextForRange(
         db: AdatyDatabase,
@@ -339,22 +341,17 @@ object ExportBackupManager {
         val filteredVoices = snap.voiceNotes.filter { dateMatchesRange(it.date, startIso, endIso, isAllTime) }
         val photoMap = buildArchiveFileMapForPhotos(filteredPhotos)
         val voiceMap = buildArchiveFileMapForVoices(filteredVoices)
-        val rangeLabel = formatRangeDisplayLabel(startDate, endDate, isAllTime, snap.settings.language)
-        val reportMd = buildMarkdownReport(
+        val docMediaMap = buildArchiveFileMapForDocMedia(snap.documents)
+        return buildMarkdownReport(
             snap = snap,
             startDate = startDate,
             endDate = endDate,
             isAllTime = isAllTime,
             photoArchiveMap = photoMap,
             voiceArchiveMap = voiceMap,
+            docMediaArchiveMap = docMediaMap,
             language = snap.settings.language
         )
-        return buildAiPromptHeader(
-            language = snap.settings.language,
-            rangeLabel = rangeLabel,
-            photoCount = filteredPhotos.size,
-            voiceCount = filteredVoices.size
-        ) + reportMd
     }
 
     /**
@@ -411,6 +408,7 @@ object ExportBackupManager {
 
         val photoArchiveMap = buildArchiveFileMapForPhotos(filteredPhotos)
         val voiceArchiveMap = buildArchiveFileMapForVoices(filteredVoices)
+        val docMediaArchiveMap = buildArchiveFileMapForDocMedia(snap.documents)
 
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         exportDir.listFiles()?.forEach { if (it.name.endsWith(".zip")) it.delete() }
@@ -421,6 +419,8 @@ object ExportBackupManager {
         val zipFile = File(exportDir, "adaty_export_${scopeFileTag}_$stamp.zip")
 
         val allExportDates = collectExportDates(snap, startDate, endDate, isAllTime, filteredEntries, filteredNotes, filteredPhotos, filteredVoices, filteredFreezes)
+
+        val totalDocMediaRefs = snap.documents.flatMap { RichNoteCodec.extractMediaPaths(it.content) }.distinct().size
 
         ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), IO_BUFFER_SIZE)).use { zos ->
             zos.setLevel(Deflater.DEFAULT_COMPRESSION)
@@ -437,26 +437,28 @@ object ExportBackupManager {
                     entryCount = filteredEntries.size,
                     noteCount = filteredNotes.size,
                     goalCount = filteredGoals.size,
+                    docCount = snap.documents.size,
                     photoCount = filteredPhotos.size,
                     packedPhotoCount = photoArchiveMap.size,
                     voiceCount = filteredVoices.size,
-                    packedVoiceCount = voiceArchiveMap.size
+                    packedVoiceCount = voiceArchiveMap.size,
+                    docMediaCount = totalDocMediaRefs,
+                    packedDocMediaCount = docMediaArchiveMap.size,
+                    reminderCount = snap.reminders.size,
+                    alarmCount = snap.clockAlarms.size,
+                    timerCount = snap.timers.size
                 )
             )
 
-            // 2. report.md (ChatGPT / Claude ready with full details)
-            val reportMd = buildAiPromptHeader(
-                language = snap.settings.language,
-                rangeLabel = rangeLabel,
-                photoCount = filteredPhotos.size,
-                voiceCount = filteredVoices.size
-            ) + buildMarkdownReport(
+            // 2. report.md (pure raw structured data — zero AI prompt instructions)
+            val reportMd = buildMarkdownReport(
                 snap = snap,
                 startDate = startDate,
                 endDate = endDate,
                 isAllTime = isAllTime,
                 photoArchiveMap = photoArchiveMap,
                 voiceArchiveMap = voiceArchiveMap,
+                docMediaArchiveMap = docMediaArchiveMap,
                 language = snap.settings.language
             )
             writeZipText(zos, "report.md", reportMd)
@@ -468,7 +470,7 @@ object ExportBackupManager {
                 buildEntriesCsv(snap, filteredEntries, filteredNotes, filteredPhotos, filteredVoices)
             )
 
-            // 4. days_summary.csv (one row per day with habits, notes, media counts & titles)
+            // 4. days_summary.csv (one row per day with habits, missed, notes, media counts & titles)
             writeZipText(
                 zos,
                 "days_summary.csv",
@@ -483,7 +485,7 @@ object ExportBackupManager {
                 )
             )
 
-            // 5. data.json (complete structured snapshot of everything in scope)
+            // 5. data.json (complete raw structured snapshot — v3)
             val jsonObj = buildExportJson(
                 snap = snap,
                 entries = filteredEntries,
@@ -494,6 +496,7 @@ object ExportBackupManager {
                 freezes = filteredFreezes,
                 photoArchiveMap = photoArchiveMap,
                 voiceArchiveMap = voiceArchiveMap,
+                docMediaArchiveMap = docMediaArchiveMap,
                 scopeLabel = scopeFileTag,
                 rangeStart = startIso,
                 rangeEnd = endIso,
@@ -514,6 +517,16 @@ object ExportBackupManager {
             for (v in filteredVoices) {
                 val entryName = voiceArchiveMap[v.id] ?: continue
                 val src = File(v.filePath)
+                if (src.exists() && src.isFile) {
+                    writeZipFile(zos, entryName, src, ioBuffer)
+                }
+            }
+
+            // 8. doc_media/ folder with embedded document images & audio recordings
+            val packedDocEntries = mutableSetOf<String>()
+            for ((absPath, entryName) in docMediaArchiveMap) {
+                if (!packedDocEntries.add(entryName)) continue
+                val src = File(absPath)
                 if (src.exists() && src.isFile) {
                     writeZipFile(zos, entryName, src, ioBuffer)
                 }
@@ -610,6 +623,28 @@ object ExportBackupManager {
                 }
             }
         }
+        for (t in snap.timers) {
+            t.soundUri?.let { path ->
+                val f = File(path)
+                if (f.exists() && f.isFile && path.startsWith(context.filesDir.absolutePath)) {
+                    val rel = "alarm_media/${f.name}"
+                    if (path !in mediaMap) {
+                        mediaMap[path] = rel
+                        filesToPack.add(rel to f)
+                    }
+                }
+            }
+        }
+
+        // Document embedded images & audio recordings
+        val docMediaMap = buildArchiveFileMapForDocMedia(snap.documents)
+        for ((absPath, rel) in docMediaMap) {
+            val f = File(absPath)
+            if (f.exists() && f.isFile && absPath !in mediaMap) {
+                mediaMap[absPath] = rel
+                filesToPack.add(rel to f)
+            }
+        }
 
         val backupJson = buildFullBackupJson(snap, mediaMap)
 
@@ -646,6 +681,7 @@ object ExportBackupManager {
         val voiceDir = File(context.filesDir, "voice_notes").apply { mkdirs() }
         val photoDir = File(context.filesDir, "day_photos").apply { mkdirs() }
         val alarmMediaDir = File(context.filesDir, "alarm_media").apply { mkdirs() }
+        val docMediaDir = File(context.filesDir, "doc_media").apply { mkdirs() }
 
         var backupJsonText: String? = null
         val restoredFiles = mutableMapOf<String, String>() // zipRelPath -> new absPath
@@ -689,6 +725,15 @@ object ExportBackupManager {
                                 restoredFiles[name] = dest.absolutePath
                             }
                         }
+                        name.startsWith("doc_media/") -> {
+                            val dest = resolveSafeRestoreFile(docMediaDir, name)
+                            if (dest != null) {
+                                BufferedOutputStream(FileOutputStream(dest), IO_BUFFER_SIZE).use { out ->
+                                    copyStreamWithLimit(zis, out, ioBuffer, MAX_ZIP_ENTRY_BYTES)
+                                }
+                                restoredFiles[name] = dest.absolutePath
+                            }
+                        }
                     }
                 }
                 zis.closeEntry()
@@ -722,8 +767,10 @@ object ExportBackupManager {
         val dayPhotos = parseDayPhotos(root.optJSONArray("dayPhotos"), restoredFiles)
         val freezes = parseFreezes(root.optJSONArray("freezes"))
         val clockAlarms = parseClockAlarms(root.optJSONArray("clockAlarms"), restoredFiles)
+        val timers = parseTimers(root.optJSONArray("timers"), restoredFiles)
         val timerPresets = parseTimerPresets(root.optJSONArray("timerPresets"))
         val worldCities = parseWorldCities(root.optJSONArray("worldCities"))
+        val documents = parseDocuments(root.optJSONArray("documents"), restoredFiles)
         val settings = parseSettings(root.optJSONObject("settings"))
 
         // Replace Room data atomically in foreign-key-safe order
@@ -738,8 +785,10 @@ object ExportBackupManager {
             db.habitDao().deleteAll()
             db.slotDao().deleteAll()
             db.clockAlarmDao().deleteAll()
+            db.timerDao().deleteAll()
             db.timerPresetDao().deleteAll()
             db.worldCityDao().deleteAll()
+            db.documentDao().deleteAll()
 
             if (slots.isNotEmpty()) db.slotDao().insertAll(slots)
             if (habits.isNotEmpty()) db.habitDao().insertAll(habits)
@@ -751,8 +800,10 @@ object ExportBackupManager {
             if (dayPhotos.isNotEmpty()) db.dayPhotoDao().insertAll(dayPhotos)
             if (freezes.isNotEmpty()) db.streakFreezeDao().insertAll(freezes)
             if (clockAlarms.isNotEmpty()) db.clockAlarmDao().insertAll(clockAlarms)
+            if (timers.isNotEmpty()) db.timerDao().insertAll(timers)
             if (timerPresets.isNotEmpty()) db.timerPresetDao().insertAll(timerPresets)
             if (worldCities.isNotEmpty()) db.worldCityDao().insertAll(worldCities)
+            if (documents.isNotEmpty()) db.documentDao().insertAll(documents)
         }
 
         // Ensure at least default slots & timer presets exist if backup was empty or older
@@ -802,6 +853,25 @@ object ExportBackupManager {
         return merged.filter { it.length == 10 }.sorted()
     }
 
+    private fun appendGoalSubtree(
+        sb: StringBuilder,
+        parentId: Long?,
+        childrenByParent: Map<Long?, List<GoalEntity>>,
+        depth: Int,
+        visited: MutableSet<Long>
+    ) {
+        val children = childrenByParent[parentId].orEmpty().sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        for (g in children) {
+            if (!visited.add(g.id)) continue
+            val indent = "  ".repeat(depth)
+            val catPart = g.category?.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
+            val duePart = g.targetDate?.takeIf { it.isNotBlank() }?.let { " (target:$it)" }.orEmpty()
+            val carryPart = g.carriedOverFrom?.takeIf { it.isNotBlank() }?.let { " (carriedFrom:$it)" }.orEmpty()
+            sb.appendLine("$indent- [${if (g.done) "x" else " "}] #${g.id} ${g.scope} (${g.periodKey}): ${g.text}$catPart$duePart$carryPart")
+            appendGoalSubtree(sb, g.id, childrenByParent, depth + 1, visited)
+        }
+    }
+
     private fun buildMarkdownReport(
         snap: SnapshotData,
         startDate: DateKey,
@@ -809,6 +879,7 @@ object ExportBackupManager {
         isAllTime: Boolean,
         photoArchiveMap: Map<Long, String>,
         voiceArchiveMap: Map<Long, String>,
+        docMediaArchiveMap: Map<String, String>,
         language: AppLanguage
     ): String {
         val strings = stringsFor(language)
@@ -845,6 +916,7 @@ object ExportBackupManager {
 
         var totalScheduled = 0
         var totalCompleted = 0
+        var totalMissed = 0
         val weekdayTotals = IntArray(8)
         val weekdayCompleted = IntArray(8)
         val slotTotals = mutableMapOf<Long, Int>()
@@ -859,7 +931,8 @@ object ExportBackupManager {
             if (!countForStats) continue
             for (h in snap.habits) {
                 if (!h.appliesToDate(iso)) continue
-                val done = AdatyRepository.isEntryCompleted(h, dayEntries[h.id])
+                val entry = dayEntries[h.id]
+                val done = AdatyRepository.isEntryCompleted(h, entry)
                 totalScheduled++
                 weekdayTotals[dow]++
                 slotTotals[h.slotId] = (slotTotals[h.slotId] ?: 0) + 1
@@ -867,34 +940,71 @@ object ExportBackupManager {
                     totalCompleted++
                     weekdayCompleted[dow]++
                     slotCompleted[h.slotId] = (slotCompleted[h.slotId] ?: 0) + 1
+                } else if (entry?.missed == true) {
+                    totalMissed++
                 }
             }
         }
         val overallRate = if (totalScheduled > 0) totalCompleted.toFloat() / totalScheduled.toFloat() else 0f
         val rangeLabel = formatRangeDisplayLabel(startDate, endDate, isAllTime, language)
+        val exportedAtIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
         val sb = StringBuilder()
+
+        // 1. Metadata & Totals (Pure Raw Data — No AI Prompts)
         sb.appendLine("# ${strings.appName} — $rangeLabel")
         sb.appendLine()
-        if (isAr) {
-            sb.appendLine("- إجمالي الأيام في التقرير: **${allDates.size}**")
-            sb.appendLine("- نسبة الالتزام الإجمالية: **${(overallRate * 100f).roundToInt()}%** ($totalCompleted/$totalScheduled)")
-            sb.appendLine("- العادات المسجلة: **${snap.habits.size}** | الأهداف: **${filteredGoals.size}** | الملاحظات: **${filteredNotes.size}**")
-            sb.appendLine("- الصور المرفقة: **${filteredPhotos.size}** | التسجيلات الصوتية: **${filteredVoices.size}** | التجميدات: **${filteredFreezes.size}**")
+        sb.appendLine(if (isAr) "## 1. البيانات الوصفية والإحصاءات العامة" else "## 1. Metadaten & Gesamtstatistik")
+        sb.appendLine("- app: Adaty")
+        sb.appendLine("- exportVersion: 3")
+        sb.appendLine("- exportedAt: $exportedAtIso")
+        sb.appendLine("- rangeStart: $startIso")
+        sb.appendLine("- rangeEnd: $endIso")
+        sb.appendLine("- isAllTime: $isAllTime")
+        sb.appendLine("- days: ${allDates.size}")
+        sb.appendLine("- completionRate: ${(overallRate * 100f).roundToInt()}% ($totalCompleted/$totalScheduled)")
+        sb.appendLine("- missedCount: $totalMissed")
+        sb.appendLine("- slots: ${snap.slots.size}")
+        sb.appendLine("- habits: ${snap.habits.size}")
+        sb.appendLine("- entries: ${filteredEntries.size}")
+        sb.appendLine("- goals: ${filteredGoals.size}")
+        sb.appendLine("- dayNotes: ${filteredNotes.size}")
+        sb.appendLine("- documents: ${snap.documents.size}")
+        sb.appendLine("- dayPhotos: ${filteredPhotos.size}")
+        sb.appendLine("- voiceNotes: ${filteredVoices.size}")
+        sb.appendLine("- docMediaFiles: ${docMediaArchiveMap.size}")
+        sb.appendLine("- streakFreezes: ${filteredFreezes.size}")
+        sb.appendLine("- reminders: ${snap.reminders.size}")
+        sb.appendLine("- clockAlarms: ${snap.clockAlarms.size}")
+        sb.appendLine("- timers: ${snap.timers.size}")
+        sb.appendLine("- timerPresets: ${snap.timerPresets.size}")
+        sb.appendLine("- worldCities: ${snap.worldCities.size}")
+        sb.appendLine()
+
+        // 2. Slots
+        sb.appendLine(if (isAr) "## 2. الفترات اليومية" else "## 2. Tagesabschnitte (Slots)")
+        if (snap.slots.isEmpty()) {
+            sb.appendLine("-")
         } else {
-            sb.appendLine("- Tage im Zeitraum: **${allDates.size}**")
-            sb.appendLine("- Gesamtquote: **${(overallRate * 100f).roundToInt()}%** ($totalCompleted/$totalScheduled)")
-            sb.appendLine("- Gewohnheiten: **${snap.habits.size}** | Ziele: **${filteredGoals.size}** | Tagesnotizen: **${filteredNotes.size}**")
-            sb.appendLine("- Fotos: **${filteredPhotos.size}** | Sprachaufnahmen: **${filteredVoices.size}** | Eis-Schutz: **${filteredFreezes.size}**")
+            for (slot in snap.slots.sortedBy { it.sortOrder }) {
+                val tot = slotTotals[slot.id] ?: 0
+                val comp = slotCompleted[slot.id] ?: 0
+                val pct = if (tot > 0) "${(comp * 100f / tot).roundToInt()}% ($comp/$tot)" else "-"
+                val defKey = slot.defaultKey?.let { " | defaultKey=$it" }.orEmpty()
+                sb.appendLine("- #${slot.id} ${slot.name} | time=${formatTimeMinutes(slot.timeMinutes)} | sort=${slot.sortOrder} | rate=$pct$defKey")
+            }
         }
         sb.appendLine()
 
-        // Habit Breakdown
-        if (snap.habits.isNotEmpty()) {
-            sb.appendLine(if (isAr) "## أداء العادات" else "## Gewohnheiten im Zeitraum")
+        // 3. Habits & Recurrence Rules
+        sb.appendLine(if (isAr) "## 3. العادات وقواعد التكرار" else "## 3. Gewohnheiten & Wiederholungsregeln")
+        if (snap.habits.isEmpty()) {
+            sb.appendLine("-")
+        } else {
             for (h in snap.habits.sortedBy { it.sortOrder }) {
                 var applicable = 0
                 var completed = 0
+                var missed = 0
                 var currentRun = 0
                 var longestRun = 0
                 var numSum = 0.0
@@ -909,61 +1019,47 @@ object ExportBackupManager {
                         completed++
                         currentRun++
                         if (currentRun > longestRun) longestRun = currentRun
-                    } else if (!isFrozen) {
-                        currentRun = 0
+                    } else {
+                        if (entry?.missed == true) missed++
+                        if (!isFrozen) currentRun = 0
                     }
                     entry?.numberValue?.let { numSum += it }
                 }
                 val pct = if (applicable > 0) (completed * 100f / applicable).roundToInt() else 0
                 val slotName = slotsById[h.slotId]?.name.orEmpty()
-                val statusTag = if (h.active) "" else if (isAr) " [مؤرشفة]" else " [archiviert]"
-                val numPart = if (h.habitTypeEnum() == HabitType.NUMBER && numSum > 0.0) {
-                    val targetStr = h.targetValue?.let { " / Ziel ${formatNumberClean(it)}" }.orEmpty()
-                    " | Summe: ${formatNumberClean(numSum)}$targetStr"
+                val numPart = if (h.habitTypeEnum() == HabitType.NUMBER) {
+                    val targetStr = h.targetValue?.let { formatNumberClean(it) } ?: "-"
+                    " | sum=${formatNumberClean(numSum)} | target=$targetStr"
                 } else ""
-                sb.appendLine("- **${h.name}**$statusTag ($slotName): **$pct%** ($completed/$applicable) | Längste Serie: $longestRun$numPart")
+                val timePart = if (!h.allDay && h.startMinutes != null && h.endMinutes != null) {
+                    "${formatTimeMinutes(h.startMinutes)}-${formatTimeMinutes(h.endMinutes)}"
+                } else "allDay"
+                val repeatPart = buildString {
+                    append(h.repeatType ?: "NONE")
+                    append("/x${h.repeatInterval}")
+                    if (h.repeatDaysMask != 0) append("/mask=${h.repeatDaysMask}")
+                    append("/monthly=${h.repeatMonthlyMode}")
+                    append("/end=${h.repeatEndType}")
+                    h.repeatEndCount?.let { append("($it)") }
+                    if (!h.endDate.isNullOrBlank()) append("/until=${h.endDate}")
+                    if (h.excludedDatesCsv.isNotBlank()) append("/excl=${h.excludedDatesCsv}")
+                }
+                sb.appendLine("- #${h.id} **${h.name}** | active=${h.active} | type=${h.type} | slot=$slotName | scope=${h.scope} | start=${h.startDate} | time=$timePart | repeat=$repeatPart | rate=$pct% ($completed/$applicable) | missed=$missed | longestStreak=$longestRun$numPart")
             }
-            sb.appendLine()
         }
+        sb.appendLine()
 
-        // Slot Breakdown
-        if (slotTotals.values.any { it > 0 }) {
-            sb.appendLine("## ${strings.statsWeakPeriods}")
-            for (slot in snap.slots.sortedBy { it.sortOrder }) {
-                val tot = slotTotals[slot.id] ?: 0
-                if (tot <= 0) continue
-                val comp = slotCompleted[slot.id] ?: 0
-                val pct = (comp * 100f / tot).roundToInt()
-                sb.appendLine("- ${slot.name} (${formatTimeMinutes(slot.timeMinutes)}): $pct% ($comp/$tot)")
-            }
-            sb.appendLine()
-        }
-
-        // Weekday Breakdown
+        // 4. Period Breakdown & Daily Log
+        sb.appendLine(if (isAr) "## 4. سجل الأيام والأداء اليومي" else "## 4. Wochentags- & Tagesverlauf")
         if (weekdayTotals.any { it > 0 }) {
-            sb.appendLine("## ${strings.statsWeekdaysTitle}")
-            for (isoDay in listOf(1, 2, 3, 4, 5, 6, 7)) {
+            val wdLine = listOf(1, 2, 3, 4, 5, 6, 7).filter { weekdayTotals[it] > 0 }.joinToString(" | ") { isoDay ->
                 val tot = weekdayTotals[isoDay]
-                if (tot <= 0) continue
                 val comp = weekdayCompleted[isoDay]
-                val pct = (comp * 100f / tot).roundToInt()
-                sb.appendLine("- ${strings.weekdayFull(isoDay)}: $pct% ($comp/$tot)")
+                "${strings.weekdayFull(isoDay)}: ${(comp * 100f / tot).roundToInt()}% ($comp/$tot)"
             }
+            sb.appendLine("- $wdLine")
             sb.appendLine()
         }
-
-        // Goals
-        if (filteredGoals.isNotEmpty()) {
-            sb.appendLine(if (isAr) "## الأهداف" else "## Ziele")
-            for (g in filteredGoals.sortedWith(compareBy({ it.scope }, { it.periodKey }, { it.sortOrder }))) {
-                val catPart = g.category?.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
-                val duePart = g.targetDate?.takeIf { it.isNotBlank() }?.let { " (bis $it)" }.orEmpty()
-                sb.appendLine("- [${if (g.done) "x" else " "}] ${g.scope} (${g.periodKey}): ${g.text}$catPart$duePart")
-            }
-            sb.appendLine()
-        }
-
-        // Daily Log (complete: habits, values, notes, photos, voice recordings, freezes)
         val activeDates = allDates.filter { iso ->
             entriesByDate[iso]?.isNotEmpty() == true ||
                 !notesByDate[iso].isNullOrBlank() ||
@@ -973,9 +1069,8 @@ object ExportBackupManager {
                 iso == todayIso
         }
         if (activeDates.isNotEmpty()) {
-            sb.appendLine(if (isAr) "## سجل الأيام الكامل (العادات والملاحظات والصور والتسجيلات)" else "## Vollständiger Tagesverlauf (Gewohnheiten, Notizen, Fotos & Aufnahmen)")
-            sb.appendLine("| Datum | Tag | Quote | Erledigt | Gewohnheiten | Notiz | Fotos | Aufnahmen | Schutz |")
-            sb.appendLine("|---|---|---|---|---|---|---|---|---|")
+            sb.appendLine("| date | weekday | rate | count | completed | missed | freezes | photos | audio | note |")
+            sb.appendLine("|---|---|---|---|---|---|---|---|---|---|")
             for (iso in activeDates) {
                 val dk = runCatching { DateKey.parse(iso) }.getOrNull() ?: continue
                 val wd = strings.weekdayFull(dk.isoDayOfWeek())
@@ -990,10 +1085,15 @@ object ExportBackupManager {
                         else h.name
                     }
                     .replace("|", "/")
-                val note = notesByDate[iso].orEmpty().replace("\r\n", " ").replace("\n", " ").replace("|", "/")
+                val missedNames = snap.habits
+                    .filter { h -> h.appliesToDate(iso) && dayEntries[h.id]?.missed == true && !AdatyRepository.isEntryCompleted(h, dayEntries[h.id]) }
+                    .joinToString(", ") { it.name }
+                    .replace("|", "/")
+                val notePlain = RichNoteCodec.toPlainReadableText(notesByDate[iso].orEmpty())
+                    .replace("\r\n", " ").replace("\n", " ").replace("|", "/")
                 val photoList = photosByDate[iso].orEmpty()
                 val photoSummary = if (photoList.isEmpty()) "-" else photoList.joinToString("; ") { p ->
-                    val title = p.title.ifBlank { "Foto" }
+                    val title = p.title.ifBlank { "photo" }
                     val path = photoArchiveMap[p.id]
                     if (path != null) "$title ($path)" else title
                 }.replace("|", "/")
@@ -1008,24 +1108,154 @@ object ExportBackupManager {
                 val freezeSummary = if (freezeList.isEmpty()) "-" else freezeList.joinToString(", ") {
                     habitsById[it.habitId]?.name ?: "#${it.habitId}"
                 }.replace("|", "/")
-                sb.appendLine("| $iso | $wd | $pct | ${summary.completedHabits}/${summary.totalHabits} | ${doneNames.ifBlank { "-" }} | ${note.ifBlank { "-" }} | $photoSummary | $voiceSummary | $freezeSummary |")
+                sb.appendLine("| $iso | $wd | $pct | ${summary.completedHabits}/${summary.totalHabits} | ${doneNames.ifBlank { "-" }} | ${missedNames.ifBlank { "-" }} | $freezeSummary | $photoSummary | $voiceSummary | ${notePlain.ifBlank { "-" }} |")
             }
             sb.appendLine()
         }
 
-        // Media File Index
-        if (filteredPhotos.isNotEmpty() || filteredVoices.isNotEmpty()) {
-            sb.appendLine(if (isAr) "## فهرس ملفات الوسائط" else "## Medienarchiv-Verzeichnis")
+        // 5. Hierarchical Goals Tree
+        sb.appendLine(if (isAr) "## 5. شجرة الأهداف" else "## 5. Ziele (Hierarchie)")
+        if (filteredGoals.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            val goalIds = filteredGoals.map { it.id }.toSet()
+            val byParent = filteredGoals.groupBy { g -> g.parentGoalId?.takeIf { it in goalIds } }
+            val visited = mutableSetOf<Long>()
+            appendGoalSubtree(sb, null, byParent, 0, visited)
+            // Safety pass in case of cyclic/orphaned parent references
+            for (g in filteredGoals) {
+                if (g.id !in visited) {
+                    appendGoalSubtree(sb, g.parentGoalId, byParent, 0, visited)
+                }
+            }
+        }
+        sb.appendLine()
+
+        // 6. Day Notes (Full readable text)
+        sb.appendLine(if (isAr) "## 6. الملاحظات اليومية" else "## 6. Tagesnotizen")
+        val nonEmptyNotes = filteredNotes.filter { it.text.isNotBlank() }.sortedBy { it.date }
+        if (nonEmptyNotes.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (n in nonEmptyNotes) {
+                sb.appendLine("### ${n.date}")
+                sb.appendLine(RichNoteCodec.toPlainReadableText(n.text))
+                sb.appendLine()
+            }
+        }
+        sb.appendLine()
+
+        // 7. Documents Library
+        sb.appendLine(if (isAr) "## 7. المستندات (Docs)" else "## 7. Dokumente (Docs)")
+        if (snap.documents.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (doc in snap.documents.sortedWith(compareByDescending<DocumentEntity> { it.pinned }.thenByDescending { it.updatedAt })) {
+                val (imgCount, audCount) = RichNoteCodec.countMedia(doc.content)
+                val meta = buildList {
+                    add("id=${doc.id}")
+                    if (doc.category.isNotBlank()) add("category=${doc.category}")
+                    if (doc.pinned) add("pinned=true")
+                    add("schedule=${doc.recurrenceSummary(isAr)}")
+                    if (doc.startDate != null) add("start=${doc.startDate}")
+                    if (doc.endDate != null) add("end=${doc.endDate}")
+                    if (imgCount > 0) add("images=$imgCount")
+                    if (audCount > 0) add("audio=$audCount")
+                }.joinToString(" | ")
+                sb.appendLine("### ${doc.title.ifBlank { "(Untitled)" }}")
+                sb.appendLine("- $meta")
+                val plainBody = RichNoteCodec.toPlainReadableText(doc.content, docMediaArchiveMap)
+                if (plainBody.isNotBlank()) {
+                    sb.appendLine()
+                    sb.appendLine(plainBody)
+                }
+                sb.appendLine()
+            }
+        }
+        sb.appendLine()
+
+        // 8. Alarms, Habit Reminders, Timers, Timer Presets & World Cities
+        sb.appendLine(if (isAr) "## 8. المنبهات والتذكيرات والمؤقتات والمدن العالمية" else "## 8. Wecker, Erinnerungen, Timer & Weltuhr")
+        sb.appendLine("### Habit Reminders (${snap.reminders.size})")
+        if (snap.reminders.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (r in snap.reminders.sortedBy { it.timeMinutes }) {
+                val hName = habitsById[r.habitId]?.name ?: "#${r.habitId}"
+                sb.appendLine("- #${r.id} habit=$hName (#${r.habitId}) | time=${formatTimeMinutes(r.timeMinutes)} | mask=${r.daysOfWeekMask} | enabled=${r.enabled} | snooze=${r.snoozeMinutes}m | vibrate=${r.vibrate} | sound=${r.soundType}")
+            }
+        }
+        sb.appendLine("### Clock Alarms (${snap.clockAlarms.size})")
+        if (snap.clockAlarms.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (a in snap.clockAlarms.sortedBy { it.timeMinutes }) {
+                val linked = a.linkedHabitId?.let { " | linkedHabit=${habitsById[it]?.name ?: "#$it"}" }.orEmpty()
+                sb.appendLine("- #${a.id} ${a.label.ifBlank { "(Alarm)" }} | time=${formatTimeMinutes(a.timeMinutes)} | mask=${a.daysOfWeekMask} | enabled=${a.enabled} | skipNext=${a.skipNext} | snooze=${a.snoozeMinutes}m x${a.snoozeMaxCount} | gradual=${a.gradualVolume} | sound=${a.soundType}$linked")
+            }
+        }
+        sb.appendLine("### Timers (${snap.timers.size})")
+        if (snap.timers.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (t in snap.timers.sortedBy { it.createdAt }) {
+                val totalSec = t.totalDurationMs / 1000L
+                val remSec = t.remainingMs / 1000L
+                sb.appendLine("- #${t.id} ${t.label.ifBlank { "(Timer)" }} | total=${totalSec}s | remaining=${remSec}s | running=${t.isRunning} | sound=${t.soundType}")
+            }
+        }
+        sb.appendLine("### Timer Presets (${snap.timerPresets.size})")
+        if (snap.timerPresets.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (p in snap.timerPresets.sortedBy { it.sortOrder }) {
+                sb.appendLine("- #${p.id} ${p.label} | duration=${p.durationSeconds}s")
+            }
+        }
+        sb.appendLine("### World Cities (${snap.worldCities.size})")
+        if (snap.worldCities.isEmpty()) {
+            sb.appendLine("-")
+        } else {
+            for (c in snap.worldCities.sortedBy { it.sortOrder }) {
+                val name = if (isAr) c.nameAr.ifBlank { c.nameDe } else c.nameDe.ifBlank { c.nameAr }
+                val country = if (isAr) c.countryAr.ifBlank { c.countryDe } else c.countryDe.ifBlank { c.countryAr }
+                sb.appendLine("- ${c.cityKey}: $name ($country) | tz=${c.timeZoneId}")
+            }
+        }
+        sb.appendLine()
+
+        // 9. Media File Index
+        sb.appendLine(if (isAr) "## 9. فهرس ملفات الوسائط" else "## 9. Medienarchiv-Verzeichnis")
+        if (filteredPhotos.isEmpty() && filteredVoices.isEmpty() && docMediaArchiveMap.isEmpty()) {
+            sb.appendLine("-")
+        } else {
             for (p in filteredPhotos.sortedWith(compareBy({ it.date }, { it.createdAt }))) {
                 val arch = photoArchiveMap[p.id] ?: "missing"
-                sb.appendLine("- 📷 ${p.date} — ${p.title.ifBlank { "Tagesfoto" }} → `$arch`")
+                sb.appendLine("- [photo] ${p.date} — ${p.title.ifBlank { "photo" }} -> `$arch`")
             }
             for (v in filteredVoices.sortedWith(compareBy({ it.date }, { it.createdAt }))) {
                 val arch = voiceArchiveMap[v.id] ?: "missing"
                 val durSec = (v.durationMs / 1000L).coerceAtLeast(1L)
-                sb.appendLine("- 🎙️ ${v.date} — ${v.title} (${durSec}s) → `$arch`")
+                sb.appendLine("- [voice] ${v.date} — ${v.title} (${durSec}s) -> `$arch`")
+            }
+            for ((absPath, arch) in docMediaArchiveMap) {
+                sb.appendLine("- [doc_media] ${File(absPath).name} -> `$arch`")
             }
         }
+        sb.appendLine()
+
+        // 10. Settings Snapshot
+        val s = snap.settings
+        sb.appendLine(if (isAr) "## 10. إعدادات التطبيق" else "## 10. App-Einstellungen")
+        sb.appendLine("- language: ${s.language.code}")
+        sb.appendLine("- themeMode: ${s.themeMode.name}")
+        sb.appendLine("- firstDayMode: ${s.firstDayMode.name}")
+        sb.appendLine("- dayGoalsPosition: ${s.dayGoalsPosition.name}")
+        sb.appendLine("- defaultSleep: ${formatTimeMinutes(s.defaultSleepMinutes)} | defaultWake: ${formatTimeMinutes(s.defaultWakeMinutes)} | perDay=${s.differentSleepPerDay}")
+        sb.appendLine("- freezeMode: ${s.freezeMode.name}")
+        sb.appendLine("- nightlySummary: enabled=${s.nightlySummaryEnabled} | time=${formatTimeMinutes(s.nightlySummaryMinutes)}")
+        sb.appendLine("- displayScale: preset=${s.displayScalePreset.name} | ui=${s.customUiScale} | font=${s.customFontScale}")
+        sb.appendLine("- clockFaceStyle: ${s.clockFaceStyle.name}")
         return sb.toString()
     }
 
@@ -1038,12 +1268,12 @@ object ExportBackupManager {
     ): String {
         val habitsById = snap.habits.associateBy { it.id }
         val slotsById = snap.slots.associateBy { it.id }
-        val notesByDate = notes.associate { it.date to it.text }
+        val notesByDate = notes.associate { it.date to RichNoteCodec.toPlainReadableText(it.text) }
         val photoCounts = photos.groupingBy { it.date }.eachCount()
         val voiceCounts = voices.groupingBy { it.date }.eachCount()
         val sb = StringBuilder()
         sb.append('\uFEFF') // UTF-8 BOM for proper Arabic/German display in Excel
-        sb.appendLine("date,habit_id,habit_name,habit_type,slot_name,done,number_value,target_value,day_note,photo_count,voice_count")
+        sb.appendLine("date,habit_id,habit_name,habit_type,slot_name,done,missed,number_value,target_value,day_note,photo_count,voice_count")
         for (e in entries.sortedWith(compareBy({ it.date }, { it.habitId }))) {
             val h = habitsById[e.habitId]
             val slot = h?.let { slotsById[it.slotId] }
@@ -1053,6 +1283,7 @@ object ExportBackupManager {
             sb.append(csvEsc(h?.type.orEmpty())).append(',')
             sb.append(csvEsc(slot?.name.orEmpty())).append(',')
             sb.append(if (e.done) "1" else "0").append(',')
+            sb.append(if (e.missed) "1" else "0").append(',')
             sb.append(e.numberValue?.let { formatNumberClean(it) }.orEmpty()).append(',')
             sb.append(h?.targetValue?.let { formatNumberClean(it) }.orEmpty()).append(',')
             sb.append(csvEsc(notesByDate[e.date].orEmpty())).append(',')
@@ -1073,14 +1304,14 @@ object ExportBackupManager {
     ): String {
         val strings = stringsFor(snap.settings.language)
         val entriesByDate = filteredEntries.groupBy { it.date }.mapValues { (_, l) -> l.associateBy { it.habitId } }
-        val notesByDate = filteredNotes.associate { it.date to it.text }
+        val notesByDate = filteredNotes.associate { it.date to RichNoteCodec.toPlainReadableText(it.text) }
         val photosByDate = filteredPhotos.groupBy { it.date }
         val voicesByDate = filteredVoices.groupBy { it.date }
         val freezesByDate = filteredFreezes.groupBy { it.date }
 
         val sb = StringBuilder()
         sb.append('\uFEFF')
-        sb.appendLine("date,weekday,score_pct,completed_habits,total_habits,completed_names,day_note,photo_count,photo_titles,voice_count,voice_titles,freeze_count")
+        sb.appendLine("date,weekday,score_pct,completed_habits,total_habits,completed_names,missed_names,day_note,photo_count,photo_titles,voice_count,voice_titles,freeze_count")
         for (iso in dates) {
             val dk = runCatching { DateKey.parse(iso) }.getOrNull() ?: continue
             val dayEntries = entriesByDate[iso].orEmpty()
@@ -1092,6 +1323,9 @@ object ExportBackupManager {
                     val v = dayEntries[h.id]?.numberValue
                     if (h.habitTypeEnum() == HabitType.NUMBER && v != null) "${h.name} (${formatNumberClean(v)})" else h.name
                 }
+            val missedNames = snap.habits
+                .filter { h -> h.appliesToDate(iso) && dayEntries[h.id]?.missed == true && !AdatyRepository.isEntryCompleted(h, dayEntries[h.id]) }
+                .joinToString("; ") { it.name }
             val dayPhotos = photosByDate[iso].orEmpty()
             val dayVoices = voicesByDate[iso].orEmpty()
             val dayFreezes = freezesByDate[iso].orEmpty()
@@ -1101,6 +1335,7 @@ object ExportBackupManager {
             sb.append(summary.completedHabits).append(',')
             sb.append(summary.totalHabits).append(',')
             sb.append(csvEsc(doneNames)).append(',')
+            sb.append(csvEsc(missedNames)).append(',')
             sb.append(csvEsc(notesByDate[iso].orEmpty())).append(',')
             sb.append(dayPhotos.size).append(',')
             sb.append(csvEsc(dayPhotos.joinToString("; ") { it.title.ifBlank { "Foto" } })).append(',')
@@ -1126,44 +1361,54 @@ object ExportBackupManager {
         entryCount: Int,
         noteCount: Int,
         goalCount: Int,
+        docCount: Int,
         photoCount: Int,
         packedPhotoCount: Int,
         voiceCount: Int,
-        packedVoiceCount: Int
+        packedVoiceCount: Int,
+        docMediaCount: Int,
+        packedDocMediaCount: Int,
+        reminderCount: Int,
+        alarmCount: Int,
+        timerCount: Int
     ): String {
         return if (language == AppLanguage.AR) {
             """
-            |حزمة تصدير تطبيق عاداتي (Adaty) — الفترة: $scopeLabel
+            |حزمة بيانات خام لتطبيق عاداتي (Adaty) — الإصدار 3 — الفترة: $scopeLabel
             |
             |الإحصاءات:
             |- الأيام: $dayCount | العادات: $habitCount | السجلات: $entryCount
-            |- الملاحظات: $noteCount | الأهداف: $goalCount
-            |- الصور: $packedPhotoCount/$photoCount | التسجيلات الصوتية: $packedVoiceCount/$voiceCount
+            |- الملاحظات: $noteCount | الأهداف: $goalCount | المستندات: $docCount
+            |- التذكيرات: $reminderCount | المنبهات: $alarmCount | المؤقتات: $timerCount
+            |- الصور: $packedPhotoCount/$photoCount | التسجيلات الصوتية: $packedVoiceCount/$voiceCount | وسائط المستندات: $packedDocMediaCount/$docMediaCount
             |
-            |محتويات هذا الملف المضغوط:
-            |1. report.md        : تقرير كامل جاهز للقراءة أو الإرسال إلى ChatGPT / Claude.
-            |2. days_summary.csv : ملخص يومي شامل (العادات، النسبة، الملاحظات، الصور، التسجيلات).
-            |3. entries.csv      : جدول بيانات العادات اليومي لـ Excel أو Google Sheets.
-            |4. data.json        : كل البيانات المنظمة بصيغة JSON (كاملة مع مسارات الصور والصوت).
-            |5. photos/          : جميع الصور المرفقة بجودتها الأصلية مرتبة بالتاريخ والوقت والاسم.
-            |6. audio/           : جميع التسجيلات الصوتية مرتبة بالتاريخ والوقت والاسم.
+            |محتويات الملف المضغوط (بيانات خام بدون أي برومبت):
+            |1. report.md        : بيانات خام منظمة في 10 أقسام واضحة.
+            |2. days_summary.csv : ملخص يومي شامل (العادات، الفائتة، النسبة، الملاحظات، الوسائط).
+            |3. entries.csv      : جدول بيانات العادات اليومي (يتضمن حقل missed).
+            |4. data.json        : كامل البيانات المنظمة بصيغة JSON (v3) مع مسارات الوسائط.
+            |5. photos/          : الصور اليومية.
+            |6. audio/           : التسجيلات الصوتية اليومية.
+            |7. doc_media/       : الصور والتسجيلات الصوتية المدمجة داخل المستندات.
             """.trimMargin()
         } else {
             """
-            |Adaty Export-Paket — Zeitraum: $scopeLabel
+            |Adaty Rohdaten-Export (v3) — Zeitraum: $scopeLabel
             |
             |Übersicht:
             |- Tage: $dayCount | Gewohnheiten: $habitCount | Einträge: $entryCount
-            |- Notizen: $noteCount | Ziele: $goalCount
-            |- Fotos: $packedPhotoCount/$photoCount | Sprachaufnahmen: $packedVoiceCount/$voiceCount
+            |- Notizen: $noteCount | Ziele: $goalCount | Dokumente: $docCount
+            |- Erinnerungen: $reminderCount | Wecker: $alarmCount | Timer: $timerCount
+            |- Fotos: $packedPhotoCount/$photoCount | Sprachaufnahmen: $packedVoiceCount/$voiceCount | Dokument-Medien: $packedDocMediaCount/$docMediaCount
             |
-            |Inhalt dieses ZIP-Archivs:
-            |1. report.md        : Vollständiger KI-Bericht für ChatGPT / Claude.
-            |2. days_summary.csv : Tagesübersicht mit Gewohnheiten, Notizen, Fotos & Aufnahmen.
-            |3. entries.csv      : Tägliche Gewohnheitstabelle für Excel oder Google Sheets.
-            |4. data.json        : Vollständige strukturierte Daten im JSON-Format inkl. Medienpfade.
-            |5. photos/          : Alle aufgenommenen/hinzugefügten Fotos sortiert nach Datum & Uhrzeit.
-            |6. audio/           : Alle Sprachnotizen sortiert nach Datum, Uhrzeit und Titel.
+            |Inhalt dieses ZIP-Archivs (reine Rohdaten ohne Prompts):
+            |1. report.md        : Strukturierter Rohdatenbericht in 10 Abschnitten.
+            |2. days_summary.csv : Tagesübersicht inkl. verpasster Gewohnheiten, Notizen & Medien.
+            |3. entries.csv      : Tägliche Gewohnheitstabelle (inkl. missed).
+            |4. data.json        : Vollständige strukturierte Daten im JSON-Format (v3).
+            |5. photos/          : Tagesfotos.
+            |6. audio/           : Sprachnotizen.
+            |7. doc_media/       : Eingebettete Bilder & Audioaufnahmen aus Dokumenten.
             """.trimMargin()
         }
     }
@@ -1178,6 +1423,7 @@ object ExportBackupManager {
         freezes: List<StreakFreezeEntity>,
         photoArchiveMap: Map<Long, String>,
         voiceArchiveMap: Map<Long, String>,
+        docMediaArchiveMap: Map<String, String>,
         scopeLabel: String,
         rangeStart: String,
         rangeEnd: String,
@@ -1186,7 +1432,7 @@ object ExportBackupManager {
         val photoPathMap = photos.mapNotNull { p -> photoArchiveMap[p.id]?.let { p.filePath to it } }.toMap()
         val voicePathMap = voices.mapNotNull { v -> voiceArchiveMap[v.id]?.let { v.filePath to it } }.toMap()
         put("app", "Adaty")
-        put("exportVersion", 2)
+        put("exportVersion", 3)
         put("exportedAt", System.currentTimeMillis())
         put("scope", scopeLabel)
         put("rangeStart", rangeStart)
@@ -1198,11 +1444,13 @@ object ExportBackupManager {
         put("entries", entriesToJson(entries))
         put("notes", notesToJson(notes))
         put("goals", goalsToJson(goals))
+        put("documents", documentsToJson(snap.documents, docMediaArchiveMap))
         put("dayPhotos", dayPhotosToJson(photos, photoPathMap))
         put("voiceNotes", voicesToJson(voices, voicePathMap))
         put("freezes", freezesToJson(freezes))
         put("reminders", remindersToJson(snap.reminders, emptyMap()))
         put("clockAlarms", clockAlarmsToJson(snap.clockAlarms, emptyMap()))
+        put("timers", timersToJson(snap.timers, emptyMap()))
         put("timerPresets", timerPresetsToJson(snap.timerPresets))
         put("worldCities", worldCitiesToJson(snap.worldCities))
     }
@@ -1212,7 +1460,7 @@ object ExportBackupManager {
         mediaMap: Map<String, String>
     ): JSONObject = JSONObject().apply {
         put("app", "Adaty")
-        put("backupVersion", 2)
+        put("backupVersion", 3)
         put("createdAt", System.currentTimeMillis())
         put("settings", settingsToJson(snap.settings))
         put("slots", slotsToJson(snap.slots))
@@ -1220,11 +1468,13 @@ object ExportBackupManager {
         put("entries", entriesToJson(snap.entries))
         put("notes", notesToJson(snap.notes))
         put("goals", goalsToJson(snap.goals))
+        put("documents", documentsToJson(snap.documents, mediaMap))
         put("reminders", remindersToJson(snap.reminders, mediaMap))
         put("voiceNotes", voicesToJson(snap.voiceNotes, mediaMap))
         put("dayPhotos", dayPhotosToJson(snap.dayPhotos, mediaMap))
         put("freezes", freezesToJson(snap.freezes))
         put("clockAlarms", clockAlarmsToJson(snap.clockAlarms, mediaMap))
+        put("timers", timersToJson(snap.timers, mediaMap))
         put("timerPresets", timerPresetsToJson(snap.timerPresets))
         put("worldCities", worldCitiesToJson(snap.worldCities))
     }
@@ -1718,6 +1968,84 @@ object ExportBackupManager {
                 countryDe = o.optString("countryDe", ""),
                 timeZoneId = o.getString("timeZoneId"),
                 sortOrder = o.optInt("sortOrder", i)
+            )
+        }
+    }
+
+    private fun timersToJson(list: List<TimerEntity>, mediaMap: Map<String, String>) = JSONArray().apply {
+        list.forEach { t ->
+            put(JSONObject().apply {
+                put("id", t.id)
+                put("label", t.label)
+                put("totalDurationMs", t.totalDurationMs)
+                put("remainingMs", t.remainingMs)
+                if (t.endAtEpochMs != null) put("endAtEpochMs", t.endAtEpochMs)
+                put("isRunning", t.isRunning)
+                put("soundType", t.soundType)
+                t.soundUri?.let { put("soundUri", mediaMap[it] ?: it) }
+                put("createdAt", t.createdAt)
+            })
+        }
+    }
+
+    private fun parseTimers(arr: JSONArray?, restoredFiles: Map<String, String>): List<TimerEntity> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val rawSound = if (o.has("soundUri") && !o.isNull("soundUri")) o.getString("soundUri") else null
+            TimerEntity(
+                id = o.getLong("id"),
+                label = o.optString("label", ""),
+                totalDurationMs = o.optLong("totalDurationMs", 60_000L),
+                remainingMs = o.optLong("remainingMs", o.optLong("totalDurationMs", 60_000L)),
+                endAtEpochMs = if (o.has("endAtEpochMs") && !o.isNull("endAtEpochMs")) o.getLong("endAtEpochMs") else null,
+                isRunning = false, // Restored timers stay paused to prevent stale immediate triggers
+                soundType = o.optString("soundType", "SYSTEM"),
+                soundUri = rawSound?.let { restoredFiles[it] ?: it },
+                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            )
+        }
+    }
+
+    private fun documentsToJson(list: List<DocumentEntity>, mediaMap: Map<String, String>) = JSONArray().apply {
+        list.forEach { d ->
+            put(JSONObject().apply {
+                put("id", d.id)
+                put("title", d.title)
+                put("content", RichNoteCodec.remapMediaPaths(d.content, mediaMap))
+                put("category", d.category)
+                put("createdAt", d.createdAt)
+                put("updatedAt", d.updatedAt)
+                put("pinned", d.pinned)
+                put("repeatType", d.repeatType)
+                put("repeatInterval", d.repeatInterval)
+                put("repeatDaysMask", d.repeatDaysMask)
+                if (d.startDate != null) put("startDate", d.startDate)
+                if (d.endDate != null) put("endDate", d.endDate)
+                put("excludedDatesCsv", d.excludedDatesCsv)
+            })
+        }
+    }
+
+    private fun parseDocuments(arr: JSONArray?, restoredFiles: Map<String, String>): List<DocumentEntity> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val rawContent = o.optString("content", "")
+            DocumentEntity(
+                id = o.getLong("id"),
+                title = o.optString("title", ""),
+                content = RichNoteCodec.remapMediaPaths(rawContent, restoredFiles),
+                category = o.optString("category", ""),
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                pinned = o.optBoolean("pinned", false),
+                repeatType = o.optString("repeatType", "NONE"),
+                repeatInterval = o.optInt("repeatInterval", 1),
+                repeatDaysMask = o.optInt("repeatDaysMask", 0),
+                startDate = if (o.has("startDate") && !o.isNull("startDate")) o.getString("startDate") else null,
+                endDate = if (o.has("endDate") && !o.isNull("endDate")) o.getString("endDate") else null,
+                excludedDatesCsv = o.optString("excludedDatesCsv", "")
             )
         }
     }

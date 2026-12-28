@@ -63,8 +63,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,7 +96,7 @@ fun CompactGoalsSection(
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
     var expanded by remember(collapsible) { mutableStateOf(initiallyExpanded) }
-    var quickInput by remember { mutableStateOf("") }
+    var quickInput by remember { mutableStateOf(TextFieldValue("")) }
     var menuGoal by remember { mutableStateOf<GoalEntity?>(null) }
     var editingGoal by remember { mutableStateOf<GoalEntity?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -282,7 +284,7 @@ fun CompactGoalsSection(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(modifier = Modifier.weight(1f)) {
-                            if (quickInput.isEmpty()) {
+                            if (quickInput.text.isEmpty()) {
                                 Text(
                                     text = strings.addGoalPlaceholder,
                                     style = MaterialTheme.typography.bodySmall,
@@ -300,9 +302,10 @@ fun CompactGoalsSection(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
-                                        if (quickInput.isNotBlank()) {
-                                            onAddGoal(quickInput.trim())
-                                            quickInput = ""
+                                        val cleaned = quickInput.text.trim()
+                                        if (cleaned.isNotEmpty()) {
+                                            quickInput = TextFieldValue("", TextRange.Zero)
+                                            onAddGoal(cleaned)
                                         }
                                     }
                                 ),
@@ -311,14 +314,15 @@ fun CompactGoalsSection(
                                     .testTag("${sectionTag}_quick_input")
                             )
                         }
-                        if (quickInput.isNotBlank()) {
+                        if (quickInput.text.isNotBlank()) {
                             IconButton(
                                 onClick = {
-                                    onAddGoal(quickInput.trim())
-                                    quickInput = ""
+                                    val cleaned = quickInput.text.trim()
+                                    quickInput = TextFieldValue("", TextRange.Zero)
+                                    onAddGoal(cleaned)
                                 },
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(48.dp)
                                     .testTag("${sectionTag}_quick_add_btn")
                             ) {
                                 Icon(

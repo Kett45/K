@@ -307,6 +307,9 @@ interface TimerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(timer: TimerEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(timers: List<TimerEntity>)
+
     @Update
     suspend fun update(timer: TimerEntity)
 

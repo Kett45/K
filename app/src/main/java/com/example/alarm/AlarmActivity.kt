@@ -170,6 +170,8 @@ class AlarmActivity : ComponentActivity() {
                 putExtra(AlarmScheduler.EXTRA_TIMER_ID, payload.timerId)
                 putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, payload.clockAlarmId)
                 putExtra(AlarmScheduler.EXTRA_REMINDER_ID, payload.reminderId)
+                putExtra(AlarmScheduler.EXTRA_HABIT_ID, payload.habitId)
+                putExtra(AlarmScheduler.EXTRA_IS_TEST, payload.isTest)
             })
         }
         closeAndClearScreen()
@@ -244,7 +246,7 @@ class AlarmActivity : ComponentActivity() {
                             }
                             closeAndClearScreen()
                         },
-                        onSnooze = {
+                        onSnooze = { minutes ->
                             runCatching {
                                 startService(Intent(this, AlarmRingingService::class.java).apply {
                                     action = AlarmRingingService.ACTION_SNOOZE
@@ -259,7 +261,7 @@ class AlarmActivity : ComponentActivity() {
                                     putExtra(AlarmScheduler.EXTRA_BG_IMAGE_URI, payload.bgImageUri)
                                     putExtra(AlarmScheduler.EXTRA_VIBRATE, payload.vibrate)
                                     putExtra(AlarmScheduler.EXTRA_GRADUAL_VOLUME, payload.gradualVolume)
-                                    putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, payload.snoozeMinutes)
+                                    putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, minutes)
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, payload.snoozeMaxCount)
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, payload.snoozeUsedCount)
                                 })
@@ -299,7 +301,7 @@ private fun AlarmFullScreenContent(
     canSnooze: Boolean,
     showHabitDone: Boolean,
     onDone: () -> Unit,
-    onSnooze: () -> Unit,
+    onSnooze: (Int) -> Unit,
     onTimerPlusOne: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -519,36 +521,47 @@ private fun AlarmFullScreenContent(
                         }
                     }
 
+                    if (canSnooze) {
+                        val snoozeChoices = remember(snoozeMinutes) {
+                            listOf(5, 10, snoozeMinutes).filter { it > 0 }.distinct().sorted()
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            snoozeChoices.forEach { mins ->
+                                FilledTonalButton(
+                                    onClick = { onSnooze(mins) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("alarm_snooze_${mins}_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = Color.White.copy(alpha = 0.22f),
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Snooze,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.size(5.dp))
+                                    Text(
+                                        text = "${mins}${strings.minutesShort}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (canSnooze) {
-                            FilledTonalButton(
-                                onClick = onSnooze,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(54.dp)
-                                    .testTag("alarm_snooze_button"),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = Color.White.copy(alpha = 0.22f),
-                                    contentColor = Color.White
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Snooze,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text(
-                                    text = "${strings.alarmActionSnooze} (${snoozeMinutes}${strings.minutesShort})",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-
                         if (showHabitDone) {
                             OutlinedButton(
                                 onClick = onDismiss,

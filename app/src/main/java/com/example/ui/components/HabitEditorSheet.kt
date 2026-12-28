@@ -608,7 +608,14 @@ fun HabitEditorSheet(
 
                 // --- Row 3: Alarm & Media (Full Width) ---
                 val alarmSummary = if (alarmEnabled) {
-                    "${strings.habitAlarmOnLabel} · ${formatTimeMinutes(alarmTimeMinutes)}"
+                    buildString {
+                        append("${strings.habitAlarmOnLabel} · ${formatTimeMinutes(alarmTimeMinutes)}")
+                        append(" · ${alarmSnooze}${strings.minutesShort}")
+                        if (soundType == AlarmSoundType.RECORDING) append(" · 🎙")
+                        else if (soundType == AlarmSoundType.FILE) append(" · 🎵")
+                        if (!bgImageUri.isNullOrBlank()) append(" · 🖼")
+                        if (alarmVibrate) append(" · 📳")
+                    }
                 } else {
                     strings.habitAlarmOffLabel
                 }

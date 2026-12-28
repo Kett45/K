@@ -18,6 +18,7 @@ import com.example.data.AppLanguage
 import com.example.data.AppSettings
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
+import com.example.data.GoalTreeEngine
 import com.example.data.SettingsStore
 import com.example.localization.stringsFor
 import com.example.util.DateGridHelper
@@ -154,8 +155,9 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
                         widgetId * 70 + 3,
                         WidgetDeepLink.buildOpenMainIntent(
                             context = context,
-                            target = WidgetDeepLink.TARGET_MONTH,
-                            monthIso = monthIso
+                            target = WidgetDeepLink.TARGET_GOALS,
+                            monthIso = monthIso,
+                            goalScope = GoalScope.MONTH.name
                         ),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
@@ -321,8 +323,9 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
                         widgetId * 90 + 3,
                         WidgetDeepLink.buildOpenMainIntent(
                             context = context,
-                            target = WidgetDeepLink.TARGET_WEEK,
-                            weekKey = weekKey
+                            target = WidgetDeepLink.TARGET_GOALS,
+                            weekKey = weekKey,
+                            goalScope = GoalScope.WEEK.name
                         ),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
@@ -370,7 +373,7 @@ private class GoalsRemoteViewsFactory(
     private val appWidgetId: Int
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var goals: List<GoalEntity> = emptyList()
+    private var goalRows: List<Pair<GoalEntity, Int>> = emptyList()
 
     override fun onCreate() {}
 
@@ -390,21 +393,24 @@ private class GoalsRemoteViewsFactory(
                 GoalScope.YEAR -> DateKey.today().toYearKey()
                 GoalScope.CUSTOM -> "custom"
             }
-            goals = db.goalDao().getForPeriod(scope.name, periodKey)
+            val rawGoals = db.goalDao().getForPeriod(scope.name, periodKey)
+            goalRows = GoalTreeEngine.buildWidgetTree(rawGoals)
         }
     }
 
     override fun onDestroy() {
-        goals = emptyList()
+        goalRows = emptyList()
     }
 
-    override fun getCount(): Int = goals.size
+    override fun getCount(): Int = goalRows.size
 
     override fun getViewAt(position: Int): RemoteViews {
-        val goal = goals.getOrNull(position) ?: return RemoteViews(context.packageName, R.layout.widget_item_goal)
+        val (goal, depth) = goalRows.getOrNull(position)
+            ?: return RemoteViews(context.packageName, R.layout.widget_item_goal)
+        val prefix = if (depth > 0) "  ".repeat(depth) + "↳ " else ""
         return RemoteViews(context.packageName, R.layout.widget_item_goal).apply {
             setTextViewText(R.id.txt_goal_checkbox, if (goal.done) "☑" else "☐")
-            setTextViewText(R.id.txt_goal_text, goal.text)
+            setTextViewText(R.id.txt_goal_text, "$prefix${goal.text}")
 
             val textColor = ContextCompat.getColor(
                 context,
@@ -427,6 +433,6 @@ private class GoalsRemoteViewsFactory(
 
     override fun getLoadingView(): RemoteViews? = null
     override fun getViewTypeCount(): Int = 1
-    override fun getItemId(position: Int): Long = goals.getOrNull(position)?.id ?: position.toLong()
+    override fun getItemId(position: Int): Long = goalRows.getOrNull(position)?.first?.id ?: position.toLong()
     override fun hasStableIds(): Boolean = true
 }

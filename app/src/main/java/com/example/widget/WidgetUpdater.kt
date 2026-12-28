@@ -21,6 +21,7 @@ object WidgetDeepLink {
     const val EXTRA_NAV_DATE = "adaty_nav_date"
     const val EXTRA_NAV_WEEK = "adaty_nav_week"
     const val EXTRA_NAV_MONTH = "adaty_nav_month"
+    const val EXTRA_NAV_GOAL_SCOPE = "adaty_nav_goal_scope"
     const val EXTRA_OPEN_ADD_HABIT = "adaty_open_add_habit"
     const val EXTRA_OPEN_ADD_ALARM = "adaty_open_add_alarm"
 
@@ -28,6 +29,7 @@ object WidgetDeepLink {
     const val TARGET_WEEK = "week"
     const val TARGET_DAY = "day"
     const val TARGET_CLOCK = "clock"
+    const val TARGET_GOALS = "goals"
 
     fun buildOpenMainIntent(
         context: Context,
@@ -35,6 +37,7 @@ object WidgetDeepLink {
         dateIso: String? = null,
         weekKey: String? = null,
         monthIso: String? = null,
+        goalScope: String? = null,
         openAddHabit: Boolean = false,
         openAddAlarm: Boolean = false
     ): Intent = Intent(context, MainActivity::class.java).apply {
@@ -43,6 +46,7 @@ object WidgetDeepLink {
         if (dateIso != null) putExtra(EXTRA_NAV_DATE, dateIso)
         if (weekKey != null) putExtra(EXTRA_NAV_WEEK, weekKey)
         if (monthIso != null) putExtra(EXTRA_NAV_MONTH, monthIso)
+        if (goalScope != null) putExtra(EXTRA_NAV_GOAL_SCOPE, goalScope)
         if (openAddHabit) putExtra(EXTRA_OPEN_ADD_HABIT, true)
         if (openAddAlarm) putExtra(EXTRA_OPEN_ADD_ALARM, true)
     }

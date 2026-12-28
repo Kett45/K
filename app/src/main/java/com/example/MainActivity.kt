@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.ActionMode
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -76,14 +77,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,6 +131,8 @@ import com.example.ui.screens.AnalyticsArchiveScreen
 import com.example.ui.screens.CalendarHubScreen
 import com.example.ui.screens.CalendarViewMode
 import com.example.ui.screens.DayScreen
+import com.example.ui.screens.DocumentsScreen
+import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HabitsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
@@ -148,6 +156,8 @@ object AdatyRoutes {
     const val SETTINGS = "settings"
     const val STATS = "stats"
     const val ANALYTICS = "analytics"
+    const val GOALS = "goals"
+    const val DOCUMENTS = "documents"
 }
 
 data class PendingDeepLink(
@@ -155,6 +165,7 @@ data class PendingDeepLink(
     val dateIso: String? = null,
     val weekKey: String? = null,
     val monthIso: String? = null,
+    val goalScope: String? = null,
     val openAddHabit: Boolean = false,
     val openAddAlarm: Boolean = false,
     val id: Long = System.nanoTime()
@@ -163,6 +174,7 @@ data class PendingDeepLink(
 class MainActivity : ComponentActivity() {
 
     private val deepLinkFlow = MutableStateFlow<PendingDeepLink?>(null)
+    private var activeFloatingActionMode: ActionMode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,9 +215,49 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        finishActiveFloatingActionMode()
         super.onNewIntent(intent)
         setIntent(intent)
         parseIntentDeepLink(intent)
+    }
+
+    override fun onActionModeStarted(mode: ActionMode?) {
+        if (mode?.type == ActionMode.TYPE_FLOATING) {
+            val previous = activeFloatingActionMode
+            activeFloatingActionMode = mode
+            if (previous != null && previous !== mode) {
+                runCatching { previous.finish() }
+            }
+        }
+        super.onActionModeStarted(mode)
+    }
+
+    override fun onActionModeFinished(mode: ActionMode?) {
+        if (mode != null && activeFloatingActionMode === mode) {
+            activeFloatingActionMode = null
+        }
+        super.onActionModeFinished(mode)
+    }
+
+    override fun onPause() {
+        finishActiveFloatingActionMode()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        finishActiveFloatingActionMode()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        finishActiveFloatingActionMode()
+        super.onDestroy()
+    }
+
+    private fun finishActiveFloatingActionMode() {
+        val mode = activeFloatingActionMode ?: return
+        activeFloatingActionMode = null
+        runCatching { mode.finish() }
     }
 
     private fun applyImmersiveFullScreen() {
@@ -222,9 +274,44 @@ class MainActivity : ComponentActivity() {
             dateIso = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_DATE),
             weekKey = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_WEEK),
             monthIso = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_MONTH),
+            goalScope = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_GOAL_SCOPE),
             openAddHabit = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_HABIT, false),
             openAddAlarm = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_ALARM, false)
         )
+    }
+}
+
+private class SafeTextToolbar(
+    private val delegate: TextToolbar
+) : TextToolbar {
+    override val status: TextToolbarStatus
+        get() = delegate.status
+
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?
+    ) {
+        if (delegate.status == TextToolbarStatus.Shown) {
+            runCatching { delegate.hide() }
+        }
+        runCatching {
+            delegate.showMenu(
+                rect = rect,
+                onCopyRequested = onCopyRequested,
+                onPasteRequested = onPasteRequested,
+                onCutRequested = onCutRequested,
+                onSelectAllRequested = onSelectAllRequested
+            )
+        }
+    }
+
+    override fun hide() {
+        if (delegate.status == TextToolbarStatus.Shown) {
+            runCatching { delegate.hide() }
+        }
     }
 }
 
@@ -249,6 +336,8 @@ private class AdatyModalState {
     var showQuickCamera by mutableStateOf(false)
     var calendarViewMode by mutableStateOf(CalendarViewMode.WEEK)
     var calendarAnchorDate by mutableStateOf(DateKey.today())
+    var pendingGoalScope by mutableStateOf<GoalScope?>(null)
+    var pendingOpenDocId by mutableStateOf<Long?>(null)
 }
 
 @Composable
@@ -272,6 +361,18 @@ fun AdatyAppRoot(
     val currentRoute = backStackEntry?.destination?.route ?: AdatyRoutes.DAY
     val visibility = chromeConfig.settings.visibility
 
+    val focusManager = LocalFocusManager.current
+    val rawTextToolbar = LocalTextToolbar.current
+    val safeTextToolbar = remember(rawTextToolbar) { SafeTextToolbar(rawTextToolbar) }
+    var lastRoute by remember { mutableStateOf(currentRoute) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != lastRoute) {
+            lastRoute = currentRoute
+            safeTextToolbar.hide()
+            focusManager.clearFocus(force = true)
+        }
+    }
+
     // Handle deep links from Home-Screen Widgets
     LaunchedEffect(pendingDeepLink?.id) {
         val link = pendingDeepLink ?: return@LaunchedEffect
@@ -283,7 +384,13 @@ fun AdatyAppRoot(
             WidgetDeepLink.TARGET_DAY -> AdatyRoutes.DAY
             WidgetDeepLink.TARGET_WEEK -> AdatyRoutes.WEEK
             WidgetDeepLink.TARGET_CLOCK -> AdatyRoutes.CLOCK
+            WidgetDeepLink.TARGET_GOALS -> AdatyRoutes.GOALS
             else -> AdatyRoutes.MONTH
+        }
+        if (link.target == WidgetDeepLink.TARGET_GOALS) {
+            modalState.pendingGoalScope = link.goalScope?.let { raw ->
+                GoalScope.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            }
         }
         if (link.openAddAlarm) {
             modalState.openAddAlarmFromWidget = true
@@ -377,7 +484,8 @@ fun AdatyAppRoot(
     CompositionLocalProvider(
         LocalDensity provides baseDensity,
         LocalAppStrings provides strings,
-        LocalLayoutDirection provides direction
+        LocalLayoutDirection provides direction,
+        LocalTextToolbar provides safeTextToolbar
     ) {
         AdatyTheme(themeMode = themeMode, fontStyle = fontStyle) {
             Scaffold(
@@ -387,8 +495,13 @@ fun AdatyAppRoot(
                 topBar = {
                     if (showTopTimeline) {
                         val timelineConfig by viewModel.timelineConfigFlow.collectAsStateWithLifecycle()
+                        val dayUiState by viewModel.dayUiStateFlow.collectAsStateWithLifecycle()
                         PinnedDayTimelineBar(
                             config = timelineConfig,
+                            selectedDate = dayUiState.selectedDate,
+                            onShiftDate = remember(viewModel) { { viewModel.shiftDate(it) } },
+                            onSelectDate = remember(viewModel) { { viewModel.selectDate(it) } },
+                            onJumpToday = remember(viewModel) { { viewModel.jumpToToday() } },
                             onOpenClock = onOpenClockFromTopBar,
                             onOpenSettings = onOpenSettingsFromTopBar
                         )
@@ -417,18 +530,20 @@ fun AdatyAppRoot(
                     }
                 },
                 bottomBar = {
-                    val onOpenQuickCamera = remember(modalState) {
-                        { modalState.showQuickCamera = true }
+                    if (currentRoute != AdatyRoutes.DOCUMENTS) {
+                        val onOpenQuickCamera = remember(modalState) {
+                            { modalState.showQuickCamera = true }
+                        }
+                        AdatyBottomBarContainer(
+                            currentRoute = currentRoute,
+                            showBottomMicButton = visibility.showBottomMicButton,
+                            baseDensity = baseDensity,
+                            coroutineScope = coroutineScope,
+                            snackbarHostState = snackbarHostState,
+                            navigateToTab = navigateToTab,
+                            onOpenQuickCamera = onOpenQuickCamera
+                        )
                     }
-                    AdatyBottomBarContainer(
-                        currentRoute = currentRoute,
-                        showBottomMicButton = visibility.showBottomMicButton,
-                        baseDensity = baseDensity,
-                        coroutineScope = coroutineScope,
-                        snackbarHostState = snackbarHostState,
-                        navigateToTab = navigateToTab,
-                        onOpenQuickCamera = onOpenQuickCamera
-                    )
                 },
                 floatingActionButton = {
                     if (showFab) {
@@ -599,6 +714,21 @@ private fun AdatyNavHostContent(
     }
     val onOpenAnalytics: () -> Unit = remember(navController) {
         { navController.navigate(AdatyRoutes.ANALYTICS) { launchSingleTop = true } }
+    }
+    val onOpenGoals: () -> Unit = remember(navController) {
+        { navController.navigate(AdatyRoutes.GOALS) { launchSingleTop = true } }
+    }
+    val onOpenDocuments: () -> Unit = remember(navController, modalState) {
+        {
+            modalState.pendingOpenDocId = null
+            navController.navigate(AdatyRoutes.DOCUMENTS) { launchSingleTop = true }
+        }
+    }
+    val onOpenDocument: (Long) -> Unit = remember(navController, modalState) {
+        { docId ->
+            modalState.pendingOpenDocId = docId
+            navController.navigate(AdatyRoutes.DOCUMENTS) { launchSingleTop = true }
+        }
     }
     val onBack: () -> Unit = remember(navController) {
         { navController.popBackStack() }
@@ -838,6 +968,9 @@ private fun AdatyNavHostContent(
                 onOpenStats = onOpenStats,
                 onOpenClock = onOpenClock,
                 onOpenDayHub = onOpenDayHub,
+                onOpenGoals = onOpenGoals,
+                onOpenDocuments = onOpenDocuments,
+                onOpenDocument = onOpenDocument,
                 onManualFreeze = remember(viewModel, strings) {
                     { dateIso, habitId ->
                         viewModel.applyManualFreeze(
@@ -963,6 +1096,75 @@ private fun AdatyNavHostContent(
                 onCopyForAiRange = handleCopyForAiRange
             )
         }
+
+        composable(AdatyRoutes.GOALS) {
+            val uiState by viewModel.goalsUiStateFlow.collectAsStateWithLifecycle()
+            GoalsScreen(
+                uiState = uiState,
+                initialScope = modalState.pendingGoalScope,
+                onInitialScopeConsumed = remember(modalState) { { modalState.pendingGoalScope = null } },
+                onBack = onBack,
+                onAddGoal = remember(viewModel) {
+                    { scope, periodKey, text, parentId, category, targetDate ->
+                        viewModel.addGoal(
+                            scope = scope,
+                            periodKey = periodKey,
+                            text = text,
+                            parentGoalId = parentId,
+                            category = category,
+                            targetDate = targetDate
+                        )
+                    }
+                },
+                onToggleGoal = remember(viewModel) { { viewModel.toggleGoal(it) } },
+                onUpdateGoal = remember(viewModel) { { viewModel.updateGoal(it) } },
+                onDeleteGoal = remember(viewModel, strings) {
+                    { goal ->
+                        viewModel.deleteGoalWithUndo(
+                            goal = goal,
+                            deletedMsg = strings.goalDeletedUndo,
+                            undoLabel = strings.undo
+                        )
+                    }
+                },
+                onMoveGoal = remember(viewModel) { { list, from, to -> viewModel.moveGoal(list, from, to) } },
+                onLinkGoal = remember(viewModel) { { goal, parentId -> viewModel.linkGoalToParent(goal, parentId) } },
+                onCarryOverGoals = remember(viewModel) {
+                    { scope, fromKey, toKey -> viewModel.carryOverGoals(scope, fromKey, toKey) }
+                },
+                onCopyGoalToPeriod = remember(viewModel, strings) {
+                    { goal, targetScope, targetPeriodKey, includeChildren ->
+                        viewModel.copyGoalToPeriod(
+                            goal = goal,
+                            targetScope = targetScope,
+                            targetPeriodKey = targetPeriodKey,
+                            includeChildren = includeChildren,
+                            successMsg = "${strings.save}: ${goal.text}"
+                        )
+                    }
+                }
+            )
+        }
+
+        composable(AdatyRoutes.DOCUMENTS) {
+            val uiState by viewModel.documentsUiStateFlow.collectAsStateWithLifecycle()
+            DocumentsScreen(
+                uiState = uiState,
+                initialDocId = modalState.pendingOpenDocId,
+                onInitialDocConsumed = remember(modalState) { { modalState.pendingOpenDocId = null } },
+                onBack = onBack,
+                onSaveDocument = remember(viewModel) { { doc, onSaved -> viewModel.saveDocument(doc, onSaved) } },
+                onDeleteDocument = remember(viewModel, strings) {
+                    { doc ->
+                        viewModel.deleteDocument(
+                            doc = doc,
+                            deletedMsg = strings.delete
+                        )
+                    }
+                },
+                onShowMessage = remember(viewModel) { { msg -> viewModel.showToast(msg) } }
+            )
+        }
     }
 }
 
@@ -1058,7 +1260,7 @@ private fun AdatyBottomBarContainer(
     val activeTabIndex = remember(currentRoute, tabs) {
         val resolvedRoute = when (currentRoute) {
             AdatyRoutes.WEEK -> AdatyRoutes.MONTH
-            AdatyRoutes.STATS, AdatyRoutes.DAY_HUB -> AdatyRoutes.DAY
+            AdatyRoutes.STATS, AdatyRoutes.DAY_HUB, AdatyRoutes.GOALS, AdatyRoutes.DOCUMENTS -> AdatyRoutes.DAY
             else -> currentRoute
         }
         tabs.indexOfFirst { it.route == resolvedRoute }
@@ -1182,7 +1384,10 @@ private fun AdatyBottomBarContainer(
                 fun RenderTab(tab: BottomTab, modifier: Modifier) {
                     val selected = currentRoute == tab.route ||
                         (currentRoute == AdatyRoutes.WEEK && tab.route == AdatyRoutes.MONTH) ||
-                        ((currentRoute == AdatyRoutes.STATS || currentRoute == AdatyRoutes.DAY_HUB) && tab.route == AdatyRoutes.DAY)
+                        ((currentRoute == AdatyRoutes.STATS ||
+                            currentRoute == AdatyRoutes.DAY_HUB ||
+                            currentRoute == AdatyRoutes.GOALS ||
+                            currentRoute == AdatyRoutes.DOCUMENTS) && tab.route == AdatyRoutes.DAY)
 
                     val pillBg = if (selected) {
                         MaterialTheme.colorScheme.primaryContainer

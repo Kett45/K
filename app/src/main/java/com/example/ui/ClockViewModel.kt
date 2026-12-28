@@ -99,6 +99,10 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { clockRepo.setHabitReminderEnabled(reminder, habitName, enabled) }
     }
 
+    fun saveHabitReminder(reminder: ReminderEntity, habitName: String) {
+        viewModelScope.launch { clockRepo.saveHabitReminder(reminder, habitName) }
+    }
+
     // --- Timers ---
     fun startNewTimer(
         durationMs: Long,

@@ -1,10 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
@@ -27,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -69,8 +73,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val AccountCardShape = RoundedCornerShape(22.dp)
-private val AccountButtonShape = RoundedCornerShape(14.dp)
+private val AccountCardShape = RoundedCornerShape(16.dp)
+private val AccountButtonShape = RoundedCornerShape(10.dp)
 private val AccountBadgeShape = RoundedCornerShape(999.dp)
 
 @Composable
@@ -90,6 +94,7 @@ fun AccountSyncCard(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
 
     val syncState by (app?.cloudSyncEngine?.uiState ?: flowOf(CloudSyncUiState()))
         .collectAsStateWithLifecycle(initialValue = CloudSyncUiState())
@@ -124,7 +129,7 @@ fun AccountSyncCard(
         border = BorderStroke(
             width = 1.dp,
             color = if (user != null) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant
             }
@@ -136,337 +141,273 @@ fun AccountSyncCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Compact single-row header for both signed-out and signed-in states
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = user != null) { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = if (user != null) Icons.Filled.CloudDone else Icons.Filled.Cloud,
-                        contentDescription = null,
-                        tint = if (user != null) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = strings.cloudAccountSection,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Surface(
-                    shape = AccountBadgeShape,
-                    color = when {
-                        user != null -> MaterialTheme.colorScheme.primaryContainer
-                        firebaseReady -> MaterialTheme.colorScheme.secondaryContainer
-                        else -> MaterialTheme.colorScheme.errorContainer
-                    },
-                    modifier = Modifier.testTag("settings_firebase_status_badge")
-                ) {
-                    Text(
-                        text = when {
-                            user != null -> strings.cloudStatusConnected
-                            firebaseReady -> "Firebase bereit"
-                            else -> "Firebase fehlt"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = when {
-                            user != null -> MaterialTheme.colorScheme.onPrimaryContainer
-                            firebaseReady -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onErrorContainer
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            if (user == null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.CloudOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = strings.cloudSignInDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (!firebaseReady) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(
-                            width = 0.8.dp,
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-                        ),
+                if (user != null && user.photoUrl != null) {
+                    AsyncImage(
+                        model = user.photoUrl,
+                        contentDescription = user.displayName ?: strings.cloudAccountSection,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_firebase_missing_notice")
+                            .size(34.dp)
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (user != null) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Nur Offline-Modus (Firebase fehlt)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
+                        if (user != null) {
                             Text(
-                                text = "Dieser Build wurde ohne Firebase-Konfiguration erstellt. Füge GOOGLE_SERVICES_JSON_BASE64 und KEYSTORE_BASE64 in GitHub Secrets hinzu und starte den Build neu.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                text = "Google Sign-In: ${if (authConfigured) "Bereit" else "Fehlt"} · Firestore: ${if (firestoreConfigured) "Bereit" else "Fehlt"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        isLoading = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            onAuthSuccess = {
-                                isLoading = false
-                                errorMessage = null
-                                app?.cloudSyncEngine?.triggerFullSync()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            onAuthCancelled = {
-                                isLoading = false
-                            }
-                        )
-                    },
-                    enabled = !isLoading && authConfigured,
-                    shape = AccountButtonShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_google_signin_btn")
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.cloudSigningIn, fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.cloudSignInGoogleButton, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                Text(
-                    text = strings.cloudFreePlanNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val photoUrl = user.photoUrl
-                    if (photoUrl != null) {
-                        AsyncImage(
-                            model = photoUrl,
-                            contentDescription = user.displayName ?: strings.cloudAccountSection,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                        )
-                    } else {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                        ) {
-                            Text(
-                                text = (user.displayName ?: user.email ?: "?")
-                                    .take(1)
-                                    .uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
+                                text = (user.displayName ?: user.email ?: "?").take(1).uppercase(),
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Cloud,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
+                }
 
-                    Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
-                            text = user.displayName?.takeIf { it.isNotBlank() } ?: strings.cloudAccountSection,
+                            text = user?.displayName?.takeIf { it.isNotBlank() } ?: strings.cloudAccountSection,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        user.email?.takeIf { it.isNotBlank() }?.let { email ->
+                        Surface(
+                            shape = AccountBadgeShape,
+                            color = when {
+                                user != null -> MaterialTheme.colorScheme.primaryContainer
+                                firebaseReady -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.errorContainer
+                            },
+                            modifier = Modifier.testTag("settings_firebase_status_badge")
+                        ) {
                             Text(
-                                text = email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = when {
+                                    user != null -> strings.cloudStatusConnected
+                                    firebaseReady -> "OK"
+                                    else -> "Offline"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    user != null -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    firebaseReady -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    else -> MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = when {
+                            user != null && syncState.isSyncing -> strings.cloudSyncingStatus
+                            user != null -> user.email?.takeIf { it.isNotBlank() } ?: lastSyncedLabel
+                            !firebaseReady -> "Offline-Modus (Firebase fehlt)"
+                            else -> lastSyncedLabel
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (user == null) {
+                    Button(
+                        onClick = {
+                            errorMessage = null
+                            isLoading = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onAuthSuccess = {
+                                    isLoading = false
+                                    errorMessage = null
+                                    app?.cloudSyncEngine?.triggerFullSync()
+                                },
+                                onAuthError = { msg ->
+                                    isLoading = false
+                                    errorMessage = msg
+                                },
+                                onAuthCancelled = {
+                                    isLoading = false
+                                }
+                            )
+                        },
+                        enabled = !isLoading && authConfigured,
+                        shape = AccountButtonShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("settings_google_signin_btn")
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = strings.cloudSignInGoogleButton,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (syncState.isSyncing) strings.cloudSyncingStatus else lastSyncedLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
+                } else {
+                    IconButton(
                         onClick = { app?.cloudSyncEngine?.triggerFullSync(forceMediaCellular = true) },
                         enabled = !syncState.isSyncing,
-                        shape = AccountButtonShape,
                         modifier = Modifier.testTag("settings_sync_now_btn")
                     ) {
                         if (syncState.isSyncing) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                strokeWidth = 2.dp
                             )
                         } else {
-                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = Icons.Filled.Sync,
+                                contentDescription = strings.cloudSyncNowButton,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.cloudSyncNowButton, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.testTag("settings_account_expand_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = strings.cloudAccountSection,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
+            }
 
-                if (!syncState.errorMessage.isNullOrBlank()) {
-                    Text(
-                        text = "${strings.cloudSyncErrorPrefix}: ${syncState.errorMessage}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+            if (user != null) {
+                AnimatedVisibility(visible = expanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (syncState.isSyncing) strings.cloudSyncingStatus else lastSyncedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        if (!syncState.errorMessage.isNullOrBlank()) {
+                            Text(
+                                text = "${strings.cloudSyncErrorPrefix}: ${syncState.errorMessage}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
 
-                // Toggle: Media Sync (chunked 512 KiB Blob)
-                CloudOptionSwitchRow(
-                    title = strings.cloudMediaSyncToggle,
-                    subtitle = strings.cloudMediaSyncDesc,
-                    checked = settings.cloudMediaSyncEnabled,
-                    onCheckedChange = { checked ->
-                        scope.launch { app?.settingsStore?.setCloudMediaSyncEnabled(checked) }
-                    },
-                    testTag = "settings_cloud_media_sync_toggle"
-                )
+                        CloudOptionSwitchRow(
+                            title = strings.cloudMediaSyncToggle,
+                            subtitle = strings.cloudMediaSyncDesc,
+                            checked = settings.cloudMediaSyncEnabled,
+                            onCheckedChange = { checked ->
+                                scope.launch { app?.settingsStore?.setCloudMediaSyncEnabled(checked) }
+                            },
+                            testTag = "settings_cloud_media_sync_toggle"
+                        )
 
-                // Toggle: Wi-Fi-only media sync
-                if (settings.cloudMediaSyncEnabled) {
-                    CloudOptionSwitchRow(
-                        title = strings.cloudWifiOnlyMediaToggle,
-                        subtitle = strings.cloudWifiOnlyMediaDesc,
-                        checked = settings.cloudWifiOnlyMedia,
-                        onCheckedChange = { checked ->
-                            scope.launch { app?.settingsStore?.setCloudWifiOnlyMedia(checked) }
-                        },
-                        testTag = "settings_cloud_wifi_only_toggle"
-                    )
-                }
+                        if (settings.cloudMediaSyncEnabled) {
+                            CloudOptionSwitchRow(
+                                title = strings.cloudWifiOnlyMediaToggle,
+                                subtitle = strings.cloudWifiOnlyMediaDesc,
+                                checked = settings.cloudWifiOnlyMedia,
+                                onCheckedChange = { checked ->
+                                    scope.launch { app?.settingsStore?.setCloudWifiOnlyMedia(checked) }
+                                },
+                                testTag = "settings_cloud_wifi_only_toggle"
+                            )
+                        }
 
-                // Toggle: Remote Alarm Control across devices
-                CloudOptionSwitchRow(
-                    title = strings.cloudRemoteAlarmToggle,
-                    subtitle = strings.cloudRemoteAlarmDesc,
-                    checked = settings.cloudRemoteAlarmEnabled,
-                    onCheckedChange = { checked ->
-                        scope.launch { app?.settingsStore?.setCloudRemoteAlarmEnabled(checked) }
-                    },
-                    testTag = "settings_cloud_remote_alarm_toggle"
-                )
+                        CloudOptionSwitchRow(
+                            title = strings.cloudRemoteAlarmToggle,
+                            subtitle = strings.cloudRemoteAlarmDesc,
+                            checked = settings.cloudRemoteAlarmEnabled,
+                            onCheckedChange = { checked ->
+                                scope.launch { app?.settingsStore?.setCloudRemoteAlarmEnabled(checked) }
+                            },
+                            testTag = "settings_cloud_remote_alarm_toggle"
+                        )
 
-                Text(
-                    text = strings.cloudFreePlanNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(
-                    onClick = { confirmSignOut = true },
-                    shape = AccountButtonShape,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_google_signout_btn")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.cloudSignOutButton, fontWeight = FontWeight.SemiBold)
+                        OutlinedButton(
+                            onClick = { confirmSignOut = true },
+                            shape = AccountButtonShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_google_signout_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.cloudSignOutButton, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
 
             if (!errorMessage.isNullOrBlank()) {
                 Text(
                     text = "${strings.cloudSignInErrorPrefix}: $errorMessage",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -518,12 +459,12 @@ private fun CloudOptionSwitchRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(

@@ -132,31 +132,54 @@ class AlarmRingingService : Service() {
                 val tId = intent.getLongExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
                 val cId = intent.getLongExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
                 val rId = intent.getLongExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+                val habitId = intent.getLongExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
+                val isTest = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
                 cancelPendingSnooze(kind, cId, rId)
                 stopPlaybackOnly()
                 broadcastCloseAlarmUi()
-                if (kind == ClockAlertKind.TIMER && tId > 0L) {
-                    serviceScope.launch {
-                        runCatching {
-                            val db = AdatyDatabase.getInstance(applicationContext)
-                            val timer = db.timerDao().getById(tId)
-                            if (timer != null) {
-                                db.timerDao().update(
-                                    timer.copy(
-                                        isRunning = false,
-                                        remainingMs = timer.totalDurationMs,
-                                        endAtEpochMs = null
+                when {
+                    kind == ClockAlertKind.TIMER && tId > 0L -> {
+                        serviceScope.launch {
+                            runCatching {
+                                val db = AdatyDatabase.getInstance(applicationContext)
+                                val timer = db.timerDao().getById(tId)
+                                if (timer != null) {
+                                    db.timerDao().update(
+                                        timer.copy(
+                                            isRunning = false,
+                                            remainingMs = timer.totalDurationMs,
+                                            endAtEpochMs = null
+                                        )
                                     )
-                                )
+                                }
+                                com.example.alarm.TimerNotificationHelper.cancel(applicationContext, tId)
                             }
-                            com.example.alarm.TimerNotificationHelper.cancel(applicationContext, tId)
-                        }
-                        withContext(Dispatchers.Main) {
-                            stopAlarmAndSelf()
+                            withContext(Dispatchers.Main) {
+                                stopAlarmAndSelf()
+                            }
                         }
                     }
-                } else {
-                    stopAlarmAndSelf()
+                    !isTest && habitId > 0L && (kind == ClockAlertKind.HABIT_REMINDER || kind == ClockAlertKind.CLOCK_ALARM) -> {
+                        serviceScope.launch {
+                            runCatching {
+                                val db = AdatyDatabase.getInstance(applicationContext)
+                                val repo = AdatyRepository(applicationContext, db, SettingsStore(applicationContext))
+                                val todayIso = com.example.util.DateKey.today().toIsoString()
+                                repo.markHabitMissed(
+                                    dateIso = todayIso,
+                                    habitId = habitId,
+                                    missed = true,
+                                    refreshWidgets = true
+                                )
+                            }
+                            withContext(Dispatchers.Main) {
+                                stopAlarmAndSelf()
+                            }
+                        }
+                    }
+                    else -> {
+                        stopAlarmAndSelf()
+                    }
                 }
                 return START_NOT_STICKY
             }
@@ -544,6 +567,8 @@ class AlarmRingingService : Service() {
                 putExtra(AlarmScheduler.EXTRA_TIMER_ID, currentTimerId)
                 putExtra(AlarmScheduler.EXTRA_CLOCK_ALARM_ID, currentClockAlarmId)
                 putExtra(AlarmScheduler.EXTRA_REMINDER_ID, currentReminderId)
+                putExtra(AlarmScheduler.EXTRA_HABIT_ID, currentHabitId)
+                putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

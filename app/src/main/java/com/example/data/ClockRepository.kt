@@ -84,6 +84,16 @@ class ClockRepository(
         WidgetUpdater.refreshAll(context)
     }
 
+    suspend fun saveHabitReminder(reminder: ReminderEntity, habitName: String) {
+        db.reminderDao().upsert(reminder)
+        if (reminder.enabled) {
+            AlarmScheduler.scheduleReminder(context, reminder, habitName)
+        } else {
+            AlarmScheduler.cancelReminder(context, reminder.id)
+        }
+        WidgetUpdater.refreshAll(context)
+    }
+
     // --- Concurrent Countdown Timers ---
     suspend fun startNewTimer(
         durationMs: Long,

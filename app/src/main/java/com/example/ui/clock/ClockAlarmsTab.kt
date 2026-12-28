@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -39,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AlarmSoundType
 import com.example.data.ClockAlarmEntity
+import com.example.data.HabitEntity
 import com.example.data.ReminderEntity
 import com.example.localization.AppStrings
 import com.example.localization.LocalAppStrings
@@ -55,7 +59,8 @@ fun ClockAlarmsTab(
     onToggleClockAlarm: (ClockAlarmEntity, Boolean) -> Unit,
     onToggleSkipNext: (ClockAlarmEntity) -> Unit,
     onDeleteClockAlarm: (ClockAlarmEntity) -> Unit,
-    onToggleHabitReminder: (ReminderEntity, String, Boolean) -> Unit
+    onToggleHabitReminder: (ReminderEntity, String, Boolean) -> Unit,
+    onEditHabitReminder: (ReminderEntity) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val hasAnyAlarms = uiState.clockAlarms.isNotEmpty() || uiState.habitReminders.isNotEmpty()
@@ -161,11 +166,14 @@ fun ClockAlarmsTab(
             }
 
             items(items = uiState.habitReminders, key = { "habit_rem_${it.id}" }) { reminder ->
-                val habitName = uiState.habitsById[reminder.habitId]?.name ?: strings.alarmTitleFallback
+                val habit = uiState.habitsById[reminder.habitId]
+                val habitName = habit?.name ?: strings.alarmTitleFallback
                 HabitReminderAlarmCard(
                     reminder = reminder,
+                    habit = habit,
                     habitName = habitName,
                     strings = strings,
+                    onClick = { onEditHabitReminder(reminder) },
                     onToggle = { enabled -> onToggleHabitReminder(reminder, habitName, enabled) }
                 )
             }
@@ -308,26 +316,41 @@ private fun StandaloneAlarmCard(
 @Composable
 private fun HabitReminderAlarmCard(
     reminder: ReminderEntity,
+    habit: HabitEntity?,
     habitName: String,
     strings: AppStrings,
+    onClick: () -> Unit,
     onToggle: (Boolean) -> Unit
 ) {
+    val endSummary = formatHabitAlarmEndSummary(habit, strings)
+    val hasRecordingOrFile = reminder.soundTypeEnum() != AlarmSoundType.SYSTEM && !reminder.soundUri.isNullOrBlank()
+    val hasImage = !reminder.backgroundImageUri.isNullOrBlank()
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (reminder.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
             .testTag("clock_habit_reminder_${reminder.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -336,22 +359,43 @@ private fun HabitReminderAlarmCard(
                         text = formatTimeMinutes(reminder.timeMinutes),
                         fontFamily = DisplayFontFamily,
                         fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (reminder.enabled) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = strings.clockAlarmHabitBadge,
+                            text = habitName,
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (hasRecordingOrFile) {
+                        Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = strings.soundRecording,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    if (hasImage) {
+                        Icon(
+                            imageVector = Icons.Filled.Image,
+                            contentDescription = strings.alarmBackgroundLabel,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
                 Text(
-                    text = "$habitName • ${formatDaysSummary(reminder.daysOfWeekMask, strings)}",
+                    text = "${formatDaysSummary(reminder.daysOfWeekMask, strings)} • $endSummary",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

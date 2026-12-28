@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +32,8 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
@@ -97,6 +103,7 @@ fun HabitsScreen(
     val strings = LocalAppStrings.current
     var showArchived by remember { mutableStateOf(false) }
     var habitPendingDelete by remember { mutableStateOf<HabitEntity?>(null) }
+    var expandedSlotIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     val filteredHabits = remember(uiState.habits, showArchived) {
         uiState.habits.filter { it.active != showArchived }
@@ -115,8 +122,8 @@ fun HabitsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Header
         item(key = "habits_header") {
@@ -211,24 +218,36 @@ fun HabitsScreen(
             }
         } else {
             items(items = habitsBySlot, key = { (slot, _) -> "habits_slot_${slot.id}" }) { (slot, slotHabits) ->
+                val isExpanded = slot.id in expandedSlotIds
                 Surface(
-                    shape = HabitsShape22,
+                    shape = HabitsShape18,
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    expandedSlotIds = if (isExpanded) {
+                                        expandedSlotIds - slot.id
+                                    } else {
+                                        expandedSlotIds + slot.id
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("habits_slot_header_${slot.id}")
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .width(3.5.dp)
-                                    .height(18.dp)
+                                    .height(16.dp)
                                     .clip(HabitsShapePill)
                                     .background(MaterialTheme.colorScheme.primary)
                             )
@@ -237,15 +256,18 @@ fun HabitsScreen(
                                 imageVector = Icons.Filled.Schedule,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = localizedSlotName(slot, strings),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = HabitsShape8,
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
@@ -257,32 +279,65 @@ fun HabitsScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = HabitsShape8,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            ) {
+                                Text(
+                                    text = "${slotHabits.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
-                        slotHabits.forEachIndexed { idx, habit ->
-                            androidx.compose.runtime.key(habit.id) {
-                                val reminder = uiState.remindersByHabitId[habit.id]
-                                HabitManagerCard(
-                                    habit = habit,
-                                    reminder = reminder,
-                                    canMoveUp = idx > 0,
-                                    canMoveDown = idx < slotHabits.lastIndex,
-                                    isArchived = showArchived,
-                                    onEdit = remember(habit, onEditHabit) { { onEditHabit(habit) } },
-                                    onMoveUp = remember(slotHabits, idx, onMoveHabitInSlot) {
-                                        { onMoveHabitInSlot(slotHabits, idx, idx - 1) }
-                                    },
-                                    onMoveDown = remember(slotHabits, idx, onMoveHabitInSlot) {
-                                        { onMoveHabitInSlot(slotHabits, idx, idx + 1) }
-                                    },
-                                    onToggleArchive = remember(habit, showArchived, onArchiveHabit) {
-                                        { onArchiveHabit(habit, !showArchived) }
-                                    },
-                                    onDelete = remember(habit) { { habitPendingDelete = habit } }
-                                )
+                        AnimatedVisibility(
+                            visible = isExpanded,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                slotHabits.forEachIndexed { idx, habit ->
+                                    androidx.compose.runtime.key(habit.id) {
+                                        val reminder = uiState.remindersByHabitId[habit.id]
+                                        HabitManagerCard(
+                                            habit = habit,
+                                            reminder = reminder,
+                                            canMoveUp = idx > 0,
+                                            canMoveDown = idx < slotHabits.lastIndex,
+                                            isArchived = showArchived,
+                                            onEdit = remember(habit, onEditHabit) { { onEditHabit(habit) } },
+                                            onMoveUp = remember(slotHabits, idx, onMoveHabitInSlot) {
+                                                { onMoveHabitInSlot(slotHabits, idx, idx - 1) }
+                                            },
+                                            onMoveDown = remember(slotHabits, idx, onMoveHabitInSlot) {
+                                                { onMoveHabitInSlot(slotHabits, idx, idx + 1) }
+                                            },
+                                            onToggleArchive = remember(habit, showArchived, onArchiveHabit) {
+                                                { onArchiveHabit(habit, !showArchived) }
+                                            },
+                                            onDelete = remember(habit) { { habitPendingDelete = habit } }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -346,9 +401,9 @@ private fun HabitManagerCard(
     val typeLabel = if (habit.habitTypeEnum() == HabitType.NUMBER) strings.habitTypeNumber else strings.habitTypeCheck
 
     Surface(
-        shape = HabitsShape16,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+        shape = HabitsShape12,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onEdit)
@@ -357,8 +412,8 @@ private fun HabitManagerCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -366,13 +421,13 @@ private fun HabitManagerCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(HabitsShape11)
+                        .size(32.dp)
+                        .clip(HabitsShape8)
                         .background(accent.copy(alpha = 0.16f))
                         .border(
-                            width = 0.85.dp,
+                            width = 0.8.dp,
                             color = accent.copy(alpha = 0.45f),
-                            shape = HabitsShape11
+                            shape = HabitsShape8
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -380,23 +435,23 @@ private fun HabitManagerCard(
                         imageVector = habitIconFor(habit.iconKey),
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = habit.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "$typeLabel • $scopeLabel",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -409,14 +464,14 @@ private fun HabitManagerCard(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Alarm,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(11.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
@@ -430,51 +485,51 @@ private fun HabitManagerCard(
                 }
             }
 
-            // Compact Action Row (Reorder, Edit, Archive, Delete)
+            // Compact Action Row (preserving 48dp accessible touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (canMoveUp) {
-                    IconButton(onClick = onMoveUp, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onMoveUp) {
                         Icon(
                             imageVector = Icons.Filled.ArrowUpward,
                             contentDescription = strings.moveUp,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
                 if (canMoveDown) {
-                    IconButton(onClick = onMoveDown, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onMoveDown) {
                         Icon(
                             imageVector = Icons.Filled.ArrowDownward,
                             contentDescription = strings.moveDown,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
-                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onEdit) {
                     Icon(
                         imageVector = Icons.Filled.Edit,
                         contentDescription = strings.edit,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
-                IconButton(onClick = onToggleArchive, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onToggleArchive) {
                     Icon(
                         imageVector = if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
                         contentDescription = if (isArchived) strings.unarchive else strings.archive,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Filled.Delete,
                         contentDescription = strings.delete,
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }

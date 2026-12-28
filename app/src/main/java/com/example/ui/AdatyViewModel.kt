@@ -14,6 +14,7 @@ import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
 import com.example.data.DaySummary
 import com.example.data.DisplayScalePreset
+import com.example.data.DocumentEntity
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
@@ -354,8 +355,11 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     val dayUiStateFlow: StateFlow<DayUiState> = combine(
         dayCoreFlow,
         daySecondaryFlow,
-        dayMediaFlow
-    ) { core, secondary, media ->
+        dayMediaFlow,
+        repo.documentsFlow
+    ) { core, secondary, media, allDocs ->
+        val dateIso = core.selectedDate.toIsoString()
+        val scheduledDocs = allDocs.filter { it.pinned || it.appliesToDate(dateIso) }
         DayUiState(
             isCoreLoaded = true,
             isSecondaryLoaded = true,
@@ -372,7 +376,8 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             topActiveStreak = secondary.streaks.topStreak,
             selectedDayFreezeBudget = secondary.streaks.freezeBudget,
             dayVoiceNotes = media.voices,
-            dayPhotos = media.photos
+            dayPhotos = media.photos,
+            scheduledDocuments = scheduledDocs
         )
     }
         .distinctUntilChanged()
@@ -609,6 +614,42 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(60_000),
             initialValue = AnalyticsUiState(isLoaded = false)
+        )
+
+    // --- Lightweight Dedicated Goals Screen Flow ---
+    val goalsUiStateFlow: StateFlow<GoalsUiState> = combine(
+        repo.goalsFlow,
+        _selectedDate,
+        _selectedWeekKey,
+        _selectedMonth
+    ) { goals, date, weekKey, month ->
+        GoalsUiState(
+            isLoaded = true,
+            goals = goals,
+            selectedDate = date,
+            selectedWeekKey = weekKey,
+            selectedMonth = month
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(60_000),
+            initialValue = GoalsUiState(isLoaded = false)
+        )
+
+    // --- Documents Library Flow ---
+    val documentsUiStateFlow: StateFlow<DocumentsUiState> = repo.documentsFlow
+        .map { docs ->
+            DocumentsUiState(isLoaded = true, documents = docs)
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(60_000),
+            initialValue = DocumentsUiState(isLoaded = false)
         )
 
     private data class StreakSettingsKey(
@@ -872,6 +913,36 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
     fun carryOverGoals(scope: GoalScope, fromPeriodKey: String, toPeriodKey: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repo.carryOverGoals(scope, fromPeriodKey, toPeriodKey)
+        }
+    }
+
+    fun copyGoalToPeriod(
+        goal: GoalEntity,
+        targetScope: GoalScope,
+        targetPeriodKey: String,
+        includeChildren: Boolean,
+        successMsg: String
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.copyGoalToPeriod(goal, targetScope, targetPeriodKey, includeChildren)
+            _toastMessages.tryEmit(successMsg)
+        }
+    }
+
+    // --- Word Documents ---
+    fun saveDocument(doc: DocumentEntity, onSaved: ((Long) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = repo.saveDocument(doc)
+            if (onSaved != null) {
+                launch(Dispatchers.Main) { onSaved(id) }
+            }
+        }
+    }
+
+    fun deleteDocument(doc: DocumentEntity, deletedMsg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.deleteDocument(doc)
+            _toastMessages.tryEmit(deletedMsg)
         }
     }
 

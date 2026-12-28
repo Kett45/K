@@ -19,12 +19,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +61,9 @@ import com.example.localization.LocalAppStrings
 import com.example.ui.TimelineConfig
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
+import com.example.util.DateGridHelper
 import com.example.util.DateKey
+import com.example.util.MonthKey
 import com.example.util.formatTimeMinutes
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -172,6 +181,10 @@ private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): Stri
 @Composable
 fun PinnedDayTimelineBar(
     config: TimelineConfig,
+    selectedDate: DateKey = DateKey.today(),
+    onShiftDate: (Int) -> Unit = {},
+    onSelectDate: (DateKey) -> Unit = {},
+    onJumpToday: () -> Unit = {},
     onOpenClock: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -180,10 +193,11 @@ fun PinnedDayTimelineBar(
     val adatyColors = LocalAdatyColors.current
     val today = remember { DateKey.today() }
     val nowMinutes = rememberCurrentMinuteOfDay()
-    val metrics = remember(nowMinutes, today, config) {
-        computeTimelineMetrics(nowMinutes, today, config)
+    val metrics = remember(nowMinutes, selectedDate, config) {
+        computeTimelineMetrics(nowMinutes, selectedDate, config)
     }
     var compactPill by remember { mutableStateOf(false) }
+    var showDateJumpDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -196,8 +210,8 @@ fun PinnedDayTimelineBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = if (compactPill) 8.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 6.dp)
+                .padding(horizontal = 8.dp, vertical = if (compactPill) 4.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactPill) 0.dp else 5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -206,15 +220,15 @@ fun PinnedDayTimelineBar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(PillShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .clickable(onClick = onOpenClock)
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                             .testTag("top_clock_pill"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -228,7 +242,7 @@ fun PinnedDayTimelineBar(
                         Text(
                             text = formatTimeMinutes(nowMinutes),
                             fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -236,53 +250,87 @@ fun PinnedDayTimelineBar(
                         )
                     }
 
-                    Text(
-                        text = "${strings.weekdayShort(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    IconButton(
+                        onClick = { onShiftDate(-1) },
+                        modifier = Modifier.testTag("top_date_prev_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Prev day",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selectedDate != today) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                        else Color.Transparent,
+                        onClick = { showDateJumpDialog = true },
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .minimumInteractiveComponentSize()
+                            .testTag("top_date_jump_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CalendarMonth,
+                                contentDescription = null,
+                                tint = if (selectedDate.isFriday()) adatyColors.fridayText else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${strings.weekdayShort(selectedDate.isoDayOfWeek())} ${selectedDate.day} ${strings.monthName(selectedDate.month).take(3)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selectedDate.isFriday()) adatyColors.fridayText else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { onShiftDate(1) },
+                        modifier = Modifier.testTag("top_date_next_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next day",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (metrics.isInSleepHours) {
+                    if (selectedDate != today) {
+                        TextButton(
+                            onClick = onJumpToday,
+                            modifier = Modifier.testTag("top_date_today_btn")
+                        ) {
+                            Text(
+                                text = strings.today,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else if (metrics.isInSleepHours) {
                         val negText = BedtimeOverrunPolicy.formatNegativeElapsed(metrics.overrunMinutes)
-                        val alertAccent = bedtimeOverrunAccentColor(metrics.overrunSeverity, adatyColors.isDark)
                         BedtimeOverrunBadge(
                             overrunMinutes = metrics.overrunMinutes,
                             severity = metrics.overrunSeverity,
                             isDark = adatyColors.isDark,
                             accessibilityText = strings.timelineOverrunContentDescFormat.format(negText)
                         )
-                        Text(
-                            text = "${metrics.percentFinished}%",
-                            fontFamily = DisplayFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = alertAccent,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .clip(PillShape)
-                                .background(alertAccent.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
                     } else {
-                        Text(
-                            text = formatRemainingText(metrics.remainingMinutes, metrics.isInSleepHours),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                         Text(
                             text = "${metrics.percentFinished}%",
                             fontFamily = DisplayFontFamily,
@@ -294,7 +342,7 @@ fun PinnedDayTimelineBar(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .background(adatyColors.emeraldSoft)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
                     IconButton(
@@ -329,6 +377,126 @@ fun PinnedDayTimelineBar(
             color = MaterialTheme.colorScheme.outlineVariant
         )
     }
+
+    if (showDateJumpDialog) {
+        TopBarDateJumpDialog(
+            selectedDate = selectedDate,
+            today = today,
+            onSelectDate = { picked ->
+                onSelectDate(picked)
+                showDateJumpDialog = false
+            },
+            onDismiss = { showDateJumpDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun TopBarDateJumpDialog(
+    selectedDate: DateKey,
+    today: DateKey,
+    onSelectDate: (DateKey) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var cursorMonth by remember { mutableStateOf(MonthKey(selectedDate.year, selectedDate.month)) }
+    val weeks = remember(cursorMonth) {
+        DateGridHelper.buildMonthGrid(cursorMonth, startIsoDay = 1)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(onClick = { cursorMonth = cursorMonth.plusMonths(-1) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Prev month")
+                }
+                Text(
+                    text = "${strings.monthName(cursorMonth.month)} ${cursorMonth.year}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = { cursorMonth = cursorMonth.plusMonths(1) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    (1..7).forEach { isoDay ->
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.weekdayShort(isoDay).take(2),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                weeks.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        row.days.forEach { day ->
+                            val inMonth = day.month == cursorMonth.month
+                            val isSelected = day == selectedDate
+                            val isToday = day == today
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        when {
+                                            isSelected -> MaterialTheme.colorScheme.primary
+                                            isToday -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .clickable { onSelectDate(day) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = day.day.toString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.onPrimary
+                                        !inMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSelectDate(today) }) {
+                Text(strings.today, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.close)
+            }
+        }
+    )
 }
 
 /**

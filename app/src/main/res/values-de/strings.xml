@@ -8,4 +8,7 @@
     <string name="widget_habits_desc">Gewohnheiten nach Tagesabschnitt direkt abhaken</string>
     <string name="widget_month_goals_desc">Kompakte Checkliste deiner Monatsziele</string>
     <string name="widget_week_goals_desc">Kompakte Checkliste deiner Wochenziele mit KW</string>
+    <string name="widget_clock_name">Adaty — Uhr &amp; Wecker</string>
+    <string name="widget_clock_desc">Uhr in mehreren Stilen mit nächstem Wecker und Schnellzugriff</string>
+    <string name="habit_missed_desc">Gewohnheit als nicht erledigt markieren</string>
 </resources>

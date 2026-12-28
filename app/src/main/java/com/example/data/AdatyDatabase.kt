@@ -22,9 +22,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimerEntity::class,
         TimerPresetEntity::class,
         WorldCityEntity::class,
-        SyncMetadataEntity::class
+        SyncMetadataEntity::class,
+        DocumentEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -42,6 +43,7 @@ abstract class AdatyDatabase : RoomDatabase() {
     abstract fun timerPresetDao(): TimerPresetDao
     abstract fun worldCityDao(): WorldCityDao
     abstract fun syncMetadataDao(): SyncMetadataDao
+    abstract fun documentDao(): DocumentDao
 
     companion object {
         @Volatile
@@ -238,6 +240,32 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `documents` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `pinned` INTEGER NOT NULL,
+                        `repeatType` TEXT NOT NULL,
+                        `repeatInterval` INTEGER NOT NULL,
+                        `repeatDaysMask` INTEGER NOT NULL,
+                        `startDate` TEXT,
+                        `endDate` TEXT,
+                        `excludedDatesCsv` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_pinned` ON `documents` (`pinned`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_updatedAt` ON `documents` (`updatedAt`)")
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -256,7 +284,8 @@ abstract class AdatyDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .build()
                     .also { INSTANCE = it }

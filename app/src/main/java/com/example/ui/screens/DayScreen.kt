@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Mic
@@ -49,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -68,14 +75,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.data.AdatyRepository
 import com.example.data.DayEntryEntity
+import com.example.data.DocumentEntity
 import com.example.data.GoalEntity
 import com.example.data.GoalScope
 import com.example.data.HabitEntity
@@ -92,14 +102,11 @@ import com.example.ui.components.AnimatedFlameBadge
 import com.example.ui.components.ConfettiCelebrationOverlay
 import com.example.ui.components.DayCoreSkeletonContent
 import com.example.ui.components.DaySecondarySkeletonCard
-import com.example.ui.components.FlexibleGoalsHubModals
 import com.example.ui.components.MascotCompanionCard
 import com.example.ui.components.NumberHabitDialog
 import com.example.ui.components.RichNoteCard
-import com.example.ui.components.flexibleGoalsHubItems
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
-import com.example.ui.components.rememberFlexibleGoalsHubState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
 import com.example.util.DateKey
@@ -161,6 +168,9 @@ fun DayScreen(
     onOpenStats: () -> Unit = {},
     onOpenClock: () -> Unit = {},
     onOpenDayHub: () -> Unit = {},
+    onOpenGoals: () -> Unit = {},
+    onOpenDocuments: () -> Unit = {},
+    onOpenDocument: (Long) -> Unit = {},
     onManualFreeze: (String, Long) -> Unit = { _, _ -> }
 ) {
     if (!uiState.isCoreLoaded) {
@@ -285,11 +295,10 @@ fun DayScreen(
     val topActiveStreak = uiState.topActiveStreak
     val freezeBudget = uiState.selectedDayFreezeBudget
     val vis = uiState.settings.visibility
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    val goalsHubState = rememberFlexibleGoalsHubState(
-        referenceDate = dateKey,
-        allGoals = uiState.goals
-    )
+    // Habits start collapsed by default on the Home screen.
+    var expandedSlotIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     val mascotState = remember(
         uiState.isSecondaryLoaded,
@@ -614,137 +623,96 @@ fun DayScreen(
                     }
                 }
             } else {
-                item(key = "day_compact_date_bar", contentType = "day_compact_date_bar") {
-                    Surface(
-                        shape = Shape20,
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                        ),
+                // Separate date bar removed — date navigation now lives inside the top bar.
+                item(key = "day_quick_shortcuts", contentType = "day_quick_shortcuts") {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                            .testTag("day_compact_date_bar")
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
+                        if (summary.totalHabits > 0) {
+                            Surface(
+                                shape = Shape10,
+                                color = adatyColors.emeraldSoft,
+                                border = BorderStroke(0.8.dp, adatyColors.emeraldAccent.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "${summary.completedHabits}/${summary.totalHabits} • ${(summary.score * 100).roundToInt()}%",
+                                    fontFamily = DisplayFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = adatyColors.emeraldAccent,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Surface(
+                            shape = Shape10,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            onClick = onOpenGoals,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_open_goals_btn")
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                IconButton(
-                                    onClick = { onShiftDate(-1) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("day_prev_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                        contentDescription = "Prev day",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "${strings.weekdayShort(dateKey.isoDayOfWeek())}، ${dateKey.day} ${strings.monthName(dateKey.month)}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isFriday) adatyColors.fridayText else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                Icon(
+                                    imageVector = Icons.Filled.Flag,
+                                    contentDescription = if (isRtl) "الأهداف" else "Ziele",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                IconButton(
-                                    onClick = { onShiftDate(1) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("day_next_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Next day",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                if (summary.totalHabits > 0) {
-                                    Surface(
-                                        shape = Shape10,
-                                        color = adatyColors.emeraldSoft,
-                                        border = BorderStroke(
-                                            width = 0.8.dp,
-                                            color = adatyColors.emeraldAccent.copy(alpha = 0.50f)
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "${summary.completedHabits}/${summary.totalHabits} • ${(summary.score * 100).roundToInt()}%",
-                                            fontFamily = DisplayFontFamily,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = adatyColors.emeraldAccent,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (isRtl) "الأهداف" else "Ziele",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
+                        }
+                        Surface(
+                            shape = Shape10,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            onClick = onOpenDocuments,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_open_docs_btn")
+                        ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                if (dateKey != today) {
-                                    Surface(
-                                        shape = Shape10,
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                        border = BorderStroke(
-                                            width = 0.8.dp,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
-                                        ),
-                                        onClick = onJumpToday,
-                                        modifier = Modifier.testTag("day_today_button")
-                                    ) {
-                                        Text(
-                                            text = strings.today,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = onOpenClock,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("home_open_clock_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Alarm,
-                                        contentDescription = strings.clockHubTitle,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onOpenStats,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("home_open_stats_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Insights,
-                                        contentDescription = strings.statsOpenButton,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Filled.Description,
+                                    contentDescription = if (isRtl) "المستندات" else "Dokumente",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (isRtl) "وورد" else "Docs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
                             }
+                        }
+                        IconButton(
+                            onClick = onOpenStats,
+                            modifier = Modifier.testTag("home_open_stats_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Insights,
+                                contentDescription = strings.statsOpenButton,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                     }
                 }
@@ -862,37 +830,41 @@ fun DayScreen(
                     val slot = slotModel.slot
                     val rows = slotModel.rows
                     val allSlotDone = rows.isNotEmpty() && slotModel.completedCount == rows.size
+                    val isSlotExpanded = slot.id in expandedSlotIds
 
                     item(
                         key = "slot_header_${slot.id}",
                         contentType = "slot_header"
                     ) {
-                        Column(
+                        Surface(
+                            shape = Shape14,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp, bottom = 6.dp)
+                                .padding(bottom = if (isSlotExpanded && rows.isNotEmpty()) 5.dp else 8.dp)
                         ) {
                             SlotHeaderRow(
                                 slot = slot,
                                 totalCount = rows.size,
                                 completedCount = slotModel.completedCount,
                                 allSlotDone = allSlotDone,
+                                isExpanded = isSlotExpanded,
+                                onToggleExpand = {
+                                    expandedSlotIds = if (isSlotExpanded) {
+                                        expandedSlotIds - slot.id
+                                    } else {
+                                        expandedSlotIds + slot.id
+                                    }
+                                },
                                 onAddHabit = remember(slot.id, onOpenAddHabitForDay) {
                                     { onOpenAddHabitForDay(slot.id) }
                                 }
                             )
-                            if (rows.isEmpty()) {
-                                Text(
-                                    text = strings.noHabitsDay,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)
-                                )
-                            }
                         }
                     }
 
-                    if (rows.isNotEmpty()) {
+                    if (isSlotExpanded && rows.isNotEmpty()) {
                         itemsIndexed(
                             items = rows,
                             key = { _, row -> "slot_${slot.id}_habit_${row.habit.id}" },
@@ -922,7 +894,7 @@ fun DayScreen(
                                 border = BorderStroke(0.8.dp, rowBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = if (isLast) 10.dp else 6.dp)
+                                    .padding(bottom = if (isLast) 8.dp else 5.dp)
                             ) {
                                 val rowOnTap = remember(habit, onTapHabit) { { onTapHabit(habit) } }
                                 val rowOnLongPress = remember(habit, onLongPressHabit) { { onLongPressHabit(habit) } }
@@ -941,23 +913,80 @@ fun DayScreen(
                 }
             }
 
-            // --- Section 2: Virtualized Multi-Horizon Flexible Goals Hub ---
-            if (vis.showGoalsSection) {
-                if (!uiState.isSecondaryLoaded) {
-                    item(key = "goals_skeleton", contentType = "skeleton_card") {
-                        DaySecondarySkeletonCard(
-                            heightDp = 84,
-                            modifier = Modifier.padding(bottom = 12.dp)
+            // --- Scheduled / Pinned Word Documents for this date ---
+            if (uiState.scheduledDocuments.isNotEmpty()) {
+                item(key = "day_scheduled_docs_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isRtl) "مستندات اليوم" else "Dokumente heute",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                } else {
-                    flexibleGoalsHubItems(
-                        state = goalsHubState,
-                        referenceDate = dateKey,
-                        onToggleGoal = onToggleGoal,
-                        onAddGoal = onAddGoal,
-                        onOpenWeek = onOpenWeek
-                    )
+                }
+                itemsIndexed(
+                    items = uiState.scheduledDocuments,
+                    key = { _, doc -> "day_doc_${doc.id}" },
+                    contentType = { _, _ -> "day_doc_row" }
+                ) { idx, doc ->
+                    Surface(
+                        shape = Shape14,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                        onClick = { onOpenDocument(doc.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (idx == uiState.scheduledDocuments.lastIndex) 10.dp else 5.dp)
+                            .testTag("day_doc_card_${doc.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = doc.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = doc.recurrenceSummary(isRtl),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1001,20 +1030,6 @@ fun DayScreen(
         if (confettiTrigger > 0) {
             ConfettiCelebrationOverlay(triggerKey = confettiTrigger)
         }
-    }
-
-    if (vis.showGoalsSection && uiState.isSecondaryLoaded) {
-        FlexibleGoalsHubModals(
-            state = goalsHubState,
-            referenceDate = dateKey,
-            allGoals = uiState.goals,
-            onAddGoal = onAddGoal,
-            onUpdateGoal = onUpdateGoal,
-            onDeleteGoal = onDeleteGoal,
-            onMoveGoal = onMoveGoal,
-            onLinkGoal = onLinkGoal,
-            onCarryOver = onCarryOverGoals
-        )
     }
 
     numberDialogHabit?.let { habit ->
@@ -1377,6 +1392,8 @@ private fun SlotHeaderRow(
     totalCount: Int,
     completedCount: Int,
     allSlotDone: Boolean,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
     onAddHabit: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -1385,7 +1402,10 @@ private fun SlotHeaderRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp),
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onToggleExpand)
+            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            .testTag("day_slot_header_${slot.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1396,7 +1416,7 @@ private fun SlotHeaderRow(
             Box(
                 modifier = Modifier
                     .width(3.5.dp)
-                    .height(18.dp)
+                    .height(16.dp)
                     .clip(CircleShape)
                     .background(
                         if (allSlotDone) adatyColors.emeraldAccent
@@ -1408,7 +1428,7 @@ private fun SlotHeaderRow(
                 imageVector = Icons.Filled.Schedule,
                 contentDescription = null,
                 tint = if (allSlotDone) adatyColors.emeraldAccent else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
@@ -1417,9 +1437,10 @@ private fun SlotHeaderRow(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Surface(
                 shape = Shape8,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
@@ -1434,7 +1455,7 @@ private fun SlotHeaderRow(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
             if (totalCount > 0) {
@@ -1465,30 +1486,30 @@ private fun SlotHeaderRow(
                         } else {
                             MaterialTheme.colorScheme.primary
                         },
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
         }
 
-        Surface(
-            shape = Shape10,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            border = BorderStroke(
-                width = 0.75.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-            ),
+        IconButton(
             onClick = onAddHabit,
-            modifier = Modifier.size(30.dp)
+            modifier = Modifier.testTag("day_slot_add_${slot.id}")
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = strings.addHabitToDay,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = strings.addHabitToDay,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
         }
+        Icon(
+            imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = if (isExpanded) "Collapse" else "Expand",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(end = 6.dp)
+                .size(20.dp)
+        )
     }
 }

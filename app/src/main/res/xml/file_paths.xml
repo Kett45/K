@@ -9,4 +9,7 @@
     <files-path
         name="voice_notes"
         path="voice_notes/" />
+    <files-path
+        name="doc_media"
+        path="doc_media/" />
 </paths>

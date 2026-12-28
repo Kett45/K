@@ -56,8 +56,26 @@ class AdatyRepository(
     val voiceNotesFlow: Flow<List<VoiceNoteEntity>> = db.voiceNoteDao().observeAll()
     val dayPhotosFlow: Flow<List<DayPhotoEntity>> = db.dayPhotoDao().observeAll()
     val freezesFlow: Flow<List<StreakFreezeEntity>> = db.streakFreezeDao().observeAll()
+    val documentsFlow: Flow<List<DocumentEntity>> = db.documentDao().observeAll()
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
     val clock: ClockRepository = ClockRepository(context, db, settingsStore)
+
+    suspend fun saveDocument(doc: DocumentEntity): Long {
+        val now = System.currentTimeMillis()
+        return if (doc.id == 0L) {
+            db.documentDao().insert(doc.copy(createdAt = now, updatedAt = now))
+        } else {
+            val updated = doc.copy(updatedAt = now)
+            db.documentDao().update(updated)
+            updated.id
+        }
+    }
+
+    suspend fun deleteDocument(doc: DocumentEntity) {
+        db.documentDao().delete(doc)
+    }
+
+    suspend fun getDocumentById(id: Long): DocumentEntity? = db.documentDao().getById(id)
 
     fun entriesForDateFlow(dateIso: String): Flow<List<DayEntryEntity>> =
         db.dayEntryDao().observeForDate(dateIso)
@@ -572,8 +590,72 @@ class AdatyRepository(
     }
 
     suspend fun toggleGoal(goal: GoalEntity) {
-        db.goalDao().update(goal.copy(done = !goal.done))
+        db.withTransaction {
+            val allGoals = db.goalDao().getAll()
+            val updates = GoalTreeEngine.computeToggleUpdates(goal, !goal.done, allGoals)
+            if (updates.isNotEmpty()) {
+                db.goalDao().updateAll(updates)
+            }
+        }
         WidgetUpdater.refreshGoalWidgets(context)
+    }
+
+    suspend fun copyGoalToPeriod(
+        goal: GoalEntity,
+        targetScope: GoalScope,
+        targetPeriodKey: String,
+        includeChildren: Boolean = true
+    ): Int {
+        val insertedCount = db.withTransaction {
+            val allGoals = db.goalDao().getAll()
+            val existingTarget = db.goalDao().getForPeriod(targetScope.name, targetPeriodKey)
+            var nextOrder = (existingTarget.maxOfOrNull { it.sortOrder } ?: -1) + 1
+
+            val newRootId = db.goalDao().insert(
+                GoalEntity(
+                    scope = targetScope.name,
+                    periodKey = targetPeriodKey,
+                    text = goal.text,
+                    done = false,
+                    sortOrder = nextOrder++,
+                    parentGoalId = null,
+                    carriedOverFrom = goal.periodKey,
+                    category = goal.category,
+                    targetDate = goal.targetDate
+                )
+            )
+            var count = 1
+
+            if (includeChildren) {
+                val descendantsMap = GoalTreeEngine.collectDescendants(goal.id, allGoals)
+                val queue = ArrayDeque<Pair<Long, Long>>()
+                queue.add(goal.id to newRootId)
+                while (queue.isNotEmpty()) {
+                    val (oldParentId, newParentId) = queue.removeFirst()
+                    val children = descendantsMap[oldParentId].orEmpty()
+                    for (child in children) {
+                        val newChildId = db.goalDao().insert(
+                            GoalEntity(
+                                scope = targetScope.name,
+                                periodKey = targetPeriodKey,
+                                text = child.text,
+                                done = false,
+                                sortOrder = nextOrder++,
+                                parentGoalId = newParentId,
+                                carriedOverFrom = child.periodKey,
+                                category = child.category,
+                                targetDate = child.targetDate
+                            )
+                        )
+                        count++
+                        queue.add(child.id to newChildId)
+                    }
+                }
+            }
+            count
+        }
+        WidgetUpdater.refreshGoalWidgets(context)
+        return insertedCount
     }
 
     suspend fun updateGoal(goal: GoalEntity) {

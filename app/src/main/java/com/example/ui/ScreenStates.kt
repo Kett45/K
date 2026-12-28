@@ -5,6 +5,7 @@ import com.example.data.AppSettings
 import com.example.data.DayEntryEntity
 import com.example.data.DayPhotoEntity
 import com.example.data.DaySummary
+import com.example.data.DocumentEntity
 import com.example.data.GoalEntity
 import com.example.data.HabitEntity
 import com.example.data.ReminderEntity
@@ -33,7 +34,8 @@ data class DayUiState(
     val topActiveStreak: Int = 0,
     val selectedDayFreezeBudget: FreezeBudget = FreezeBudget(0, 0, 0, 0, 0),
     val dayVoiceNotes: List<VoiceNoteEntity> = emptyList(),
-    val dayPhotos: List<DayPhotoEntity> = emptyList()
+    val dayPhotos: List<DayPhotoEntity> = emptyList(),
+    val scheduledDocuments: List<DocumentEntity> = emptyList()
 )
 
 @Immutable
@@ -99,3 +101,19 @@ data class AnalyticsUiState(
     val photosByDate: Map<String, List<DayPhotoEntity>> = emptyMap(),
     val voiceNotesByDate: Map<String, List<VoiceNoteEntity>> = emptyMap()
 )
+
+@Immutable
+data class GoalsUiState(
+    val isLoaded: Boolean = false,
+    val goals: List<GoalEntity> = emptyList(),
+    val selectedDate: DateKey = DateKey.today(),
+    val selectedWeekKey: String = DateKey.today().toIsoWeekKey(),
+    val selectedMonth: MonthKey = MonthKey.current()
+)
+
+@Immutable
+data class DocumentsUiState(
+    val isLoaded: Boolean = false,
+    val documents: List<DocumentEntity> = emptyList()
+)
+

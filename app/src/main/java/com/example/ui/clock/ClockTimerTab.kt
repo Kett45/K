@@ -143,7 +143,8 @@ fun ClockTimerTab(
     var editingSinglePreset by remember { mutableStateOf<TimerPresetEntity?>(null) }
 
     val hasActiveTimers = uiState.timers.isNotEmpty()
-    val isSetupVisible = true
+    var showSetupManually by rememberSaveable { mutableStateOf(false) }
+    val isSetupVisible = !hasActiveTimers || showSetupManually
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -724,6 +725,7 @@ fun ClockTimerTab(
                     }
                 }
             }
+        }
 
         // 4. ULTRA-COMPACT ACTIVE / PAUSED TIMER ROWS STACKED DIRECTLY BELOW THE CREATOR
         if (hasActiveTimers) {
@@ -733,20 +735,56 @@ fun ClockTimerTab(
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.HourglassTop,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "${strings.clockTimerActiveTitle} (${uiState.timers.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.HourglassTop,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "${strings.clockTimerActiveTitle} (${uiState.timers.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (showSetupManually) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.primaryContainer,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showSetupManually = !showSetupManually
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("timer_toggle_setup_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showSetupManually) Icons.Filled.Stop else Icons.Filled.Add,
+                                contentDescription = strings.add,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (showSetupManually) strings.cancel else strings.add,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
                 }
             }
 
@@ -761,7 +799,6 @@ fun ClockTimerTab(
                     onRename = { newName -> onRenameTimer(timer, newName) }
                 )
             }
-        }
         }
         }
 
@@ -827,9 +864,10 @@ fun ClockTimerTab(
                                         soundUri
                                     )
                                     label = ""
+                                    showSetupManually = false
 
                                     coroutineScope.launch {
-                                        listState.animateScrollToItem(3)
+                                        listState.animateScrollToItem(0)
                                     }
 
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

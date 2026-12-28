@@ -427,7 +427,7 @@ private fun FullScreenRichNoteDialog(
 }
 
 @Composable
-private fun RichNoteEditorBody(
+internal fun RichNoteEditorBody(
     blocks: List<NoteBlock>,
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit,
@@ -905,10 +905,12 @@ private fun RichNoteEditorBody(
                                             NoteBlockType.H1 -> if (isArabic) "عنوان رئيسي..." else "Hauptüberschrift..."
                                             NoteBlockType.H2 -> if (isArabic) "عنوان فرعي..." else "Unterüberschrift..."
                                             NoteBlockType.H3 -> if (isArabic) "عنوان صغير..." else "Abschnitt..."
+                                            NoteBlockType.QUOTE -> if (isArabic) "اقتباس..." else "Zitat..."
                                             NoteBlockType.TASK -> if (isArabic) "مهمة جديدة..." else "Aufgabe..."
                                             NoteBlockType.BULLET -> if (isArabic) "نقطة..." else "Punkt..."
                                             NoteBlockType.NUMBERED -> if (isArabic) "خطوة..." else "Schritt..."
                                             NoteBlockType.BODY -> if (isArabic) "اكتب أفكارك هنا..." else "Schreib deine Gedanken hier..."
+                                            NoteBlockType.DIVIDER, NoteBlockType.IMAGE, NoteBlockType.AUDIO -> ""
                                         }
                                         Text(
                                             text = hint,

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -403,13 +404,27 @@ fun ClockAlarmEditorSheet(
                 }
             }
 
-            // Optional Link to Habit
+            // Optional Link to Habit (locked when editing an existing linked alarm)
             if (activeHabits.isNotEmpty()) {
-                Text(
-                    text = strings.clockAlarmLinkHabit,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                val isLinkLocked = existingAlarm?.linkedHabitId != null
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = strings.clockAlarmLinkHabit,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isLinkLocked) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = strings.clockAlarmHabitBadge,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -418,15 +433,19 @@ fun ClockAlarmEditorSheet(
                 ) {
                     FilterChip(
                         selected = linkedHabitId == null,
-                        onClick = { linkedHabitId = null },
+                        enabled = !isLinkLocked,
+                        onClick = { if (!isLinkLocked) linkedHabitId = null },
                         label = { Text(strings.clockAlarmNoLinkedHabit) }
                     )
                     activeHabits.forEach { habit ->
                         FilterChip(
                             selected = linkedHabitId == habit.id,
+                            enabled = !isLinkLocked || linkedHabitId == habit.id,
                             onClick = {
-                                linkedHabitId = habit.id
-                                if (label.isBlank()) label = habit.name
+                                if (!isLinkLocked) {
+                                    linkedHabitId = habit.id
+                                    if (label.isBlank()) label = habit.name
+                                }
                             },
                             label = { Text(habit.name) }
                         )

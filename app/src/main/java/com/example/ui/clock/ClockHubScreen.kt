@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ClockAlarmEntity
+import com.example.data.ReminderEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.ClockViewModel
 
@@ -61,8 +62,9 @@ fun ClockHubScreen(
     var selectedTab by rememberSaveable { mutableStateOf(ClockSubTab.TIMER) }
     var showAlarmEditor by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<ClockAlarmEntity?>(null) }
+    var editingHabitReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
-    BackHandler(enabled = !showAlarmEditor) {
+    BackHandler(enabled = !showAlarmEditor && editingHabitReminder == null) {
         onBack()
     }
 
@@ -212,6 +214,9 @@ fun ClockHubScreen(
                             },
                             onToggleHabitReminder = { reminder, habitName, enabled ->
                                 clockViewModel.setHabitReminderEnabled(reminder, habitName, enabled)
+                            },
+                            onEditHabitReminder = { reminder ->
+                                editingHabitReminder = reminder
                             }
                         )
                     }
@@ -232,6 +237,18 @@ fun ClockHubScreen(
                 clockViewModel.saveClockAlarm(savedAlarm)
                 showAlarmEditor = false
                 editingAlarm = null
+            }
+        )
+    }
+
+    editingHabitReminder?.let { targetReminder ->
+        HabitReminderEditorSheet(
+            reminder = targetReminder,
+            habit = uiState.habitsById[targetReminder.habitId],
+            onDismiss = { editingHabitReminder = null },
+            onSave = { updatedReminder, habitName ->
+                clockViewModel.saveHabitReminder(updatedReminder, habitName)
+                editingHabitReminder = null
             }
         )
     }
