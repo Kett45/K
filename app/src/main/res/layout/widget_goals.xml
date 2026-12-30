@@ -3,27 +3,30 @@
     android:id="@+id/widget_goals_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_card"
+    android:background="@drawable/widget_ide_card_bg"
+    android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:padding="10dp"
-    android:layoutDirection="ltr">
+    android:padding="1dp">
 
-    <!-- Header -->
+    <!-- IDE Explorer Header Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="34dp"
+        android:background="@drawable/widget_ide_header_bg"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp">
 
         <TextView
             android:id="@+id/btn_prev_period"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:background="@drawable/widget_pill_subtle"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:background="@drawable/widget_ide_badge_bg"
+            android:fontFamily="monospace"
             android:gravity="center"
             android:text="‹"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="16sp"
+            android:textColor="@color/widget_ide_text_muted"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
@@ -32,20 +35,22 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingHorizontal="6dp"
+            android:paddingHorizontal="8dp"
             android:text="أهداف الشهر"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="13sp"
+            android:textColor="@color/widget_ide_text"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_goals_count"
             android:layout_width="wrap_content"
-            android:layout_height="22dp"
+            android:layout_height="20dp"
             android:layout_marginEnd="6dp"
-            android:background="@drawable/widget_pill_subtle"
+            android:background="@drawable/widget_ide_badge_bg"
+            android:fontFamily="monospace"
             android:gravity="center"
             android:paddingHorizontal="6dp"
             android:text="0/0"
@@ -55,36 +60,37 @@
 
         <TextView
             android:id="@+id/btn_next_period"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:background="@drawable/widget_pill_subtle"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:background="@drawable/widget_ide_badge_bg"
+            android:fontFamily="monospace"
             android:gravity="center"
             android:text="›"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="16sp"
+            android:textColor="@color/widget_ide_text_muted"
+            android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Thin progress bar -->
+    <!-- Razor-slim 2dp IDE tab progress hairline -->
     <ProgressBar
         android:id="@+id/progress_goals"
         style="@android:style/Widget.ProgressBar.Horizontal"
         android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="6dp"
+        android:layout_height="2dp"
         android:max="100"
         android:progress="0"
-        android:progressTint="@color/widget_accent"
-        android:progressBackgroundTint="@color/widget_surface_subtle" />
+        android:progressDrawable="@drawable/widget_ide_progress" />
 
     <ListView
         android:id="@+id/list_goals"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="6dp"
         android:layout_weight="1"
+        android:clipToPadding="false"
         android:divider="@null"
         android:dividerHeight="0dp"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
         android:scrollbars="none" />
 
     <TextView
@@ -92,10 +98,11 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:fontFamily="sans-serif"
         android:gravity="center"
-        android:padding="10dp"
+        android:padding="12dp"
         android:text="@string/widget_month_goals_desc"
-        android:textColor="@color/widget_text_secondary"
+        android:textColor="@color/widget_ide_text_muted"
         android:textSize="11sp"
         android:visibility="gone" />
 

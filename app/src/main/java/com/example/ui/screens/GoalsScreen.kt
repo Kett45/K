@@ -85,6 +85,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -950,6 +951,7 @@ private fun GoalTreeRow(
     val branchColor = MaterialTheme.colorScheme.outlineVariant
     val goal = node.goal
     val isParentVisual = node.depth == 0 || node.hasChildren
+    val stepDp = 22.dp
     val indentDp = (node.depth * 22).dp
 
     Row(
@@ -957,10 +959,10 @@ private fun GoalTreeRow(
             .fillMaxWidth()
             .drawBehind {
                 if (node.depth > 0) {
-                    val stepPx = 22.dp.toPx()
-                    val strokePx = 1.6.dp.toPx()
+                    val stepPx = stepDp.toPx()
+                    val strokePx = 1.25.dp.toPx()
                     val midY = size.height / 2f
-                    // Draw exact vertical ancestor guide lines (zero dangling line below last child)
+                    // Draw crisp IDE vertical & branch guide lines aligned under parent checkbox center
                     for (lvl in 0 until node.depth) {
                         val x = if (isRtl) size.width - (lvl * stepPx + stepPx / 2f)
                         else (lvl * stepPx + stepPx / 2f)
@@ -993,23 +995,14 @@ private fun GoalTreeRow(
             .padding(start = indentDp)
     ) {
         Surface(
-            shape = GoalCardShape,
+            shape = RoundedCornerShape(8.dp),
             color = if (goal.done) {
-                adatyColors.checkedCellBg.copy(alpha = 0.55f)
-            } else if (isParentVisual) {
-                MaterialTheme.colorScheme.surface
+                adatyColors.emeraldAccent.copy(alpha = 0.11f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                Color.Transparent
             },
-            border = BorderStroke(
-                width = if (isParentVisual) 1.dp else 0.75.dp,
-                color = if (goal.done) adatyColors.emeraldAccent.copy(alpha = 0.45f)
-                else if (isParentVisual) MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 3.dp)
                 .combinedClickable(
                     onClick = onToggle,
                     onLongClick = onOpenMenu
@@ -1020,23 +1013,23 @@ private fun GoalTreeRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Checkbox visual inside clickable row
+                // Checkbox visual centered at 11dp from row start (matches guide line center)
                 Box(
                     modifier = Modifier
-                        .size(21.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
                         .background(
                             if (goal.done) adatyColors.emeraldAccent else Color.Transparent
                         )
                         .border(
-                            width = 1.6.dp,
+                            width = 1.5.dp,
                             color = if (goal.done) adatyColors.emeraldAccent
                             else if (isParentVisual) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.outline,
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(5.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1045,7 +1038,7 @@ private fun GoalTreeRow(
                             imageVector = Icons.Filled.Check,
                             contentDescription = null,
                             tint = Color(0xFF042617),
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
@@ -1057,7 +1050,7 @@ private fun GoalTreeRow(
                         text = goal.text,
                         style = if (isParentVisual) MaterialTheme.typography.bodyMedium
                         else MaterialTheme.typography.bodySmall,
-                        fontWeight = if (isParentVisual) FontWeight.Bold else FontWeight.Normal,
+                        fontWeight = if (isParentVisual && !goal.done) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (goal.done) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (goal.done) TextDecoration.LineThrough else TextDecoration.None,
@@ -1065,18 +1058,27 @@ private fun GoalTreeRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     if (node.hasChildren || node.isLinked) {
+                        Spacer(modifier = Modifier.height(2.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (node.hasChildren) {
-                                Text(
-                                    text = "${node.directChildrenDone}/${node.directChildrenTotal}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (node.directChildrenDone == node.directChildrenTotal) adatyColors.emeraldAccent
-                                    else MaterialTheme.colorScheme.primary
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                                ) {
+                                    Text(
+                                        text = "${node.directChildrenDone}/${node.directChildrenTotal}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (node.directChildrenDone == node.directChildrenTotal) adatyColors.emeraldAccent
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             if (node.isLinked) {
                                 Row(
@@ -1091,7 +1093,9 @@ private fun GoalTreeRow(
                                     )
                                     Text(
                                         text = "${node.linkedCount}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )

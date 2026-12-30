@@ -21,4 +21,16 @@
     <color name="widget_plus_bg">#151C28</color>
     <color name="widget_plus_border">#475569</color>
     <color name="widget_plus_fg">#F8FAFC</color>
+
+    <!-- IDE / Code Editor File-Tree Palette (Dark) -->
+    <color name="widget_ide_bg">#0F131A</color>
+    <color name="widget_ide_header_bg">#161C27</color>
+    <color name="widget_ide_border">#252F40</color>
+    <color name="widget_ide_guide">#3A455A</color>
+    <color name="widget_ide_guide_active">#64748B</color>
+    <color name="widget_ide_text">#E6EDF3</color>
+    <color name="widget_ide_text_muted">#7D8590</color>
+    <color name="widget_ide_badge_bg">#1F293A</color>
+    <color name="widget_ide_check_done">#22C55E</color>
+    <color name="widget_ide_row_done_bg">#1822C55E</color>
 </resources>

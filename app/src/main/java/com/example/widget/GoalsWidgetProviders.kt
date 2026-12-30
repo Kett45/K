@@ -447,23 +447,25 @@ private class GoalsRemoteViewsFactory(
                 }
             }
 
-            val cardBgRes = when {
-                goal.done -> R.drawable.widget_habit_checked
-                isParentVisual -> R.drawable.widget_habit_unchecked
-                else -> R.drawable.widget_goal_child_bg
-            }
-            setInt(R.id.widget_goal_row_card, "setBackgroundResource", cardBgRes)
+            val rowBgRes = if (goal.done) R.drawable.widget_ide_row_done_bg else 0
+            setInt(R.id.widget_goal_row_card, "setBackgroundResource", rowBgRes)
 
-            setTextViewText(R.id.txt_goal_checkbox, if (goal.done) "☑" else "☐")
+            val checkIconRes = when {
+                goal.done -> R.drawable.ic_widget_goal_checked
+                isParentVisual -> R.drawable.ic_widget_goal_unchecked_parent
+                else -> R.drawable.ic_widget_goal_unchecked_child
+            }
+            setImageViewResource(R.id.img_goal_checkbox, checkIconRes)
+
             setTextViewText(R.id.txt_goal_text, goal.text)
             setTextViewTextSize(
                 R.id.txt_goal_text,
                 android.util.TypedValue.COMPLEX_UNIT_SP,
-                if (isParentVisual) 12f else 11.2f
+                if (isParentVisual) 12f else 11.4f
             )
             val textColor = ContextCompat.getColor(
                 context,
-                if (goal.done) R.color.widget_text_secondary else R.color.widget_text_primary
+                if (goal.done) R.color.widget_ide_text_muted else R.color.widget_ide_text
             )
             setTextColor(R.id.txt_goal_text, textColor)
 

@@ -4,12 +4,12 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:baselineAligned="false"
-    android:layoutDirection="locale"
-    android:minHeight="36dp"
     android:gravity="center_vertical"
+    android:layoutDirection="locale"
+    android:minHeight="30dp"
     android:orientation="horizontal">
 
-    <!-- Tree connector columns (levels 1..4) drawn outside the goal card -->
+    <!-- Seamless IDE tree guide columns (16dp wide, line centered at x=8dp under parent checkbox) -->
     <ImageView
         android:id="@+id/tree_col_0"
         android:layout_width="16dp"
@@ -42,48 +42,47 @@
         android:scaleType="fitXY"
         android:visibility="gone" />
 
-    <!-- Actual goal card (indented cleanly to the right/left of tree lines) -->
+    <!-- Flat borderless IDE file-tree row (subtle tint only when done) -->
     <LinearLayout
         android:id="@+id/widget_goal_row_card"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginTop="2dp"
-        android:layout_marginBottom="2dp"
-        android:minHeight="34dp"
-        android:background="@drawable/widget_habit_unchecked"
+        android:background="@android:color/transparent"
         android:gravity="center_vertical"
+        android:minHeight="28dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
+        android:paddingEnd="6dp"
         android:paddingVertical="5dp">
 
-        <TextView
-            android:id="@+id/txt_goal_checkbox"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:gravity="center"
-            android:text="☐"
-            android:textColor="@color/widget_accent"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/img_goal_checkbox"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_goal_unchecked_parent" />
 
         <TextView
             android:id="@+id/txt_goal_text"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="7dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:lineSpacingExtra="1dp"
             android:maxLines="2"
             android:text="هدف"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="12sp" />
+            android:textColor="@color/widget_ide_text"
+            android:textSize="11.5sp" />
 
         <ImageView
             android:id="@+id/img_goal_linked"
-            android:layout_width="13dp"
-            android:layout_height="13dp"
-            android:layout_marginStart="4dp"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:layout_marginStart="5dp"
+            android:alpha="0.78"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_link"
             android:visibility="gone" />
@@ -93,12 +92,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
-            android:background="@drawable/widget_pill_subtle"
+            android:background="@drawable/widget_ide_badge_bg"
+            android:fontFamily="monospace"
             android:paddingHorizontal="5dp"
             android:paddingVertical="1dp"
             android:text="0/0"
-            android:textColor="@color/widget_accent"
-            android:textSize="9sp"
+            android:textColor="@color/widget_ide_text_muted"
+            android:textSize="9.5sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
