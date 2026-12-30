@@ -766,19 +766,51 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteHabit(habit: HabitEntity) {
+    fun deleteHabit(
+        habit: HabitEntity,
+        deletedMsg: String? = null,
+        undoLabel: String? = null
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
-            repo.deleteHabit(habit)
+            val snapshot = repo.deleteHabit(habit)
+            if (deletedMsg != null && undoLabel != null) {
+                _undoEvents.tryEmit(
+                    UndoEvent(
+                        message = "$deletedMsg: ${habit.name}",
+                        undoLabel = undoLabel,
+                        onUndo = {
+                            viewModelScope.launch(Dispatchers.IO) {
+                                repo.restoreHabitSnapshot(snapshot)
+                            }
+                        }
+                    )
+                )
+            }
         }
     }
 
     fun deleteHabitWithScope(
         habit: HabitEntity,
         occurrenceDateIso: String,
-        scope: com.example.data.RecurrenceScope
+        scope: com.example.data.RecurrenceScope,
+        deletedMsg: String? = null,
+        undoLabel: String? = null
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            repo.deleteHabitWithScope(habit, occurrenceDateIso, scope)
+            val snapshot = repo.deleteHabitWithScope(habit, occurrenceDateIso, scope)
+            if (deletedMsg != null && undoLabel != null) {
+                _undoEvents.tryEmit(
+                    UndoEvent(
+                        message = "$deletedMsg: ${habit.name}",
+                        undoLabel = undoLabel,
+                        onUndo = {
+                            viewModelScope.launch(Dispatchers.IO) {
+                                repo.restoreHabitSnapshot(snapshot)
+                            }
+                        }
+                    )
+                )
+            }
         }
     }
 
@@ -881,22 +913,36 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun linkGoalToParent(goal: GoalEntity, parentGoalId: Long?) {
         viewModelScope.launch(Dispatchers.IO) {
-            repo.updateGoal(goal.copy(parentGoalId = parentGoalId))
+            repo.updateGoalParent(goal, parentGoalId)
         }
     }
 
     fun deleteGoalWithUndo(goal: GoalEntity, deletedMsg: String, undoLabel: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            repo.deleteGoal(goal)
+            val deletedGroup = repo.deleteGoal(goal)
             _undoEvents.tryEmit(
                 UndoEvent(
-                    message = deletedMsg,
+                    message = if (deletedGroup.size > 1) "$deletedMsg (${deletedGroup.size})" else deletedMsg,
                     undoLabel = undoLabel,
                     onUndo = {
-                        viewModelScope.launch(Dispatchers.IO) { repo.restoreGoal(goal) }
+                        viewModelScope.launch(Dispatchers.IO) { repo.restoreGoals(deletedGroup) }
                     }
                 )
             )
+        }
+    }
+
+    fun linkGoalsTogether(source: GoalEntity, target: GoalEntity, successMsg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.linkGoalsTogether(source, target)
+            _toastMessages.tryEmit(successMsg)
+        }
+    }
+
+    fun unlinkGoalSync(goal: GoalEntity, successMsg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.unlinkGoalSync(goal)
+            _toastMessages.tryEmit(successMsg)
         }
     }
 

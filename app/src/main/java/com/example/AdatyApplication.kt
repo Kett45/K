@@ -50,7 +50,7 @@ class AdatyApplication : Application() {
                 if (newUid == null) {
                     cloudSyncEngine.stopSync()
                 } else if (newUid != lastAuthUid) {
-                    cloudSyncEngine.triggerFullSync()
+                    cloudSyncEngine.resetAndTriggerFullResync()
                 }
                 lastAuthUid = newUid
             })
@@ -76,7 +76,7 @@ class AdatyApplication : Application() {
             WidgetUpdater.scheduleMidnightRefresh(this@AdatyApplication)
             cleanStaleCacheFiles()
             if (runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)) {
-                cloudSyncEngine.triggerFullSync()
+                cloudSyncEngine.triggerAutoSync()
             }
         }
     }

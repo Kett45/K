@@ -1726,6 +1726,7 @@ object ExportBackupManager {
                 if (g.carriedOverFrom != null) put("carriedOverFrom", g.carriedOverFrom)
                 if (g.category != null) put("category", g.category)
                 if (g.targetDate != null) put("targetDate", g.targetDate)
+                if (g.linkedGroupId != null) put("linkedGroupId", g.linkedGroupId)
             })
         }
     }
@@ -1745,7 +1746,8 @@ object ExportBackupManager {
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                 carriedOverFrom = if (o.has("carriedOverFrom") && !o.isNull("carriedOverFrom")) o.getString("carriedOverFrom") else null,
                 category = if (o.has("category") && !o.isNull("category")) o.getString("category") else null,
-                targetDate = if (o.has("targetDate") && !o.isNull("targetDate")) o.getString("targetDate") else null
+                targetDate = if (o.has("targetDate") && !o.isNull("targetDate")) o.getString("targetDate") else null,
+                linkedGroupId = if (o.has("linkedGroupId") && !o.isNull("linkedGroupId")) o.getString("linkedGroupId") else null
             )
         }
     }

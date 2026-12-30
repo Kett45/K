@@ -80,6 +80,15 @@ fun RemoteAlarmBannerHost(
     val alerts by alertsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val active = alerts.firstOrNull() ?: return
 
+    var nowMs by remember(active.alertId) { mutableStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(active.alertId, active.startedAtMs) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    if (!com.example.cloud.RemoteAlarmSyncPolicy.isBannerAlertFresh(active.startedAtMs, nowMs)) return
+
     val scope = rememberCoroutineScope()
     var sending by remember(active.alertId) { mutableStateOf(false) }
 
@@ -91,7 +100,7 @@ fun RemoteAlarmBannerHost(
                 sending = true
                 scope.launch {
                     app.cloudSyncEngine.remoteAlarmController.sendRemoteCommand(
-                        alertId = active.alertId,
+                        alert = active,
                         myDeviceId = deviceId,
                         status = status
                     )

@@ -124,12 +124,18 @@ service cloud.firestore {
           'userId',
           'deviceId',
           'alertKind',
+          'entitySyncId',
+          'habitSyncId',
           'label',
           'emoji',
           'status',
           'habitIdLocal',
           'snoozeMinutes',
+          'snoozeUsedCount',
+          'isSnoozeAttempt',
           'startedAtMs',
+          'actionAtMs',
+          'suppressedUntilMs',
           'updatedByDeviceId',
           'createdAt',
           'updatedAt'
@@ -137,12 +143,18 @@ service cloud.firestore {
         data.userId is string && data.userId == userId &&
         data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 80 &&
         data.alertKind in ['HABIT_REMINDER', 'CLOCK_ALARM', 'TIMER'] &&
+        data.entitySyncId is string && data.entitySyncId.size() <= 128 &&
+        data.habitSyncId is string && data.habitSyncId.size() <= 128 &&
         data.label is string && data.label.size() <= 200 &&
         data.emoji is string && data.emoji.size() <= 16 &&
         data.status in ['RINGING', 'DISMISSED', 'SNOOZED', 'DONE'] &&
         data.habitIdLocal is int && data.habitIdLocal >= -1 &&
         data.snoozeMinutes is int && data.snoozeMinutes >= 0 && data.snoozeMinutes <= 180 &&
+        data.snoozeUsedCount is int && data.snoozeUsedCount >= 0 && data.snoozeUsedCount <= 1000 &&
+        data.isSnoozeAttempt is bool &&
         data.startedAtMs is int && data.startedAtMs >= 0 &&
+        data.actionAtMs is int && data.actionAtMs >= 0 &&
+        data.suppressedUntilMs is int && data.suppressedUntilMs >= 0 &&
         data.updatedByDeviceId is string && data.updatedByDeviceId.size() >= 1 && data.updatedByDeviceId.size() <= 80 &&
         isValidPastOrNowTimestamp(data.createdAt) &&
         isValidPastOrNowTimestamp(data.updatedAt);
@@ -220,10 +232,22 @@ service cloud.firestore {
         allow update: if isOwner(userId) && isValidId(alertId) &&
           isValidActiveAlert(incoming(), userId) &&
           incoming().userId == existing().userId &&
-          incoming().deviceId == existing().deviceId &&
           incoming().createdAt == existing().createdAt &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'deviceId',
+            'alertKind',
+            'entitySyncId',
+            'habitSyncId',
+            'label',
+            'emoji',
             'status',
+            'habitIdLocal',
+            'snoozeMinutes',
+            'snoozeUsedCount',
+            'isSnoozeAttempt',
+            'startedAtMs',
+            'actionAtMs',
+            'suppressedUntilMs',
             'updatedByDeviceId',
             'updatedAt'
           ]);

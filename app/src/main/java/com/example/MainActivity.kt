@@ -857,6 +857,22 @@ private fun AdatyNavHostContent(
                 },
                 onRescheduleBlockedBySleep = remember(viewModel, strings) {
                     { viewModel.showToast(strings.calDropSleepBlocked) }
+                },
+                onDeleteHabitWithScope = remember(viewModel, strings) {
+                    { habit, targetDate, scope ->
+                        val msg = if (scope == com.example.data.RecurrenceScope.THIS_ONLY) {
+                            strings.habitDeletedThisDayUndo
+                        } else {
+                            strings.habitDeletedSeriesUndo
+                        }
+                        viewModel.deleteHabitWithScope(
+                            habit = habit,
+                            occurrenceDateIso = targetDate.toIsoString(),
+                            scope = scope,
+                            deletedMsg = msg,
+                            undoLabel = strings.undo
+                        )
+                    }
                 }
             )
         }
@@ -980,6 +996,22 @@ private fun AdatyNavHostContent(
                             noFreezesMsg = strings.streakNoFreezesLeft
                         )
                     }
+                },
+                onDeleteHabitWithScope = remember(viewModel, strings) {
+                    { habit, dateIso, scope ->
+                        val msg = if (scope == com.example.data.RecurrenceScope.THIS_ONLY) {
+                            strings.habitDeletedThisDayUndo
+                        } else {
+                            strings.habitDeletedSeriesUndo
+                        }
+                        viewModel.deleteHabitWithScope(
+                            habit = habit,
+                            occurrenceDateIso = dateIso,
+                            scope = scope,
+                            deletedMsg = msg,
+                            undoLabel = strings.undo
+                        )
+                    }
                 }
             )
         }
@@ -1015,13 +1047,28 @@ private fun AdatyNavHostContent(
                 onAddHabit = onOpenAddHabitDefault,
                 onEditHabit = onEditHabit,
                 onArchiveHabit = remember(viewModel) { { habit, archive -> viewModel.archiveHabit(habit, archive) } },
-                onDeleteHabit = remember(viewModel) { { viewModel.deleteHabit(it) } },
-                onDeleteHabitWithScope = remember(viewModel) {
+                onDeleteHabit = remember(viewModel, strings) {
+                    {
+                        viewModel.deleteHabit(
+                            habit = it,
+                            deletedMsg = strings.habitDeletedSeriesUndo,
+                            undoLabel = strings.undo
+                        )
+                    }
+                },
+                onDeleteHabitWithScope = remember(viewModel, strings) {
                     { habit, scope ->
+                        val msg = if (scope == com.example.data.RecurrenceScope.THIS_ONLY) {
+                            strings.habitDeletedThisDayUndo
+                        } else {
+                            strings.habitDeletedSeriesUndo
+                        }
                         viewModel.deleteHabitWithScope(
                             habit = habit,
                             occurrenceDateIso = DateKey.today().toIsoString(),
-                            scope = scope
+                            scope = scope,
+                            deletedMsg = msg,
+                            undoLabel = strings.undo
                         )
                     }
                 },
@@ -1140,6 +1187,23 @@ private fun AdatyNavHostContent(
                             targetPeriodKey = targetPeriodKey,
                             includeChildren = includeChildren,
                             successMsg = "${strings.save}: ${goal.text}"
+                        )
+                    }
+                },
+                onLinkGoalsTogether = remember(viewModel, strings) {
+                    { source, target ->
+                        viewModel.linkGoalsTogether(
+                            source = source,
+                            target = target,
+                            successMsg = "${strings.save}: ${source.text}"
+                        )
+                    }
+                },
+                onUnlinkGoalSync = remember(viewModel, strings) {
+                    { goal ->
+                        viewModel.unlinkGoalSync(
+                            goal = goal,
+                            successMsg = strings.unlinkGoal
                         )
                     }
                 }
@@ -1583,6 +1647,7 @@ private fun HabitEditorModalHost(
             chromeConfig.slots
         }
     }
+    val strings = LocalAppStrings.current
     val occIso = (modalState.preselectedHabitDate ?: editorSeed.selectedDate).toIsoString()
     HabitEditorSheet(
         existingHabit = habitForEdit,
@@ -1613,14 +1678,27 @@ private fun HabitEditorModalHost(
             }
         },
         onDelete = habitForEdit?.let { original ->
-            { viewModel.deleteHabit(original) }
+            {
+                viewModel.deleteHabit(
+                    habit = original,
+                    deletedMsg = strings.habitDeletedSeriesUndo,
+                    undoLabel = strings.undo
+                )
+            }
         },
         onDeleteWithScope = habitForEdit?.let { original ->
             { scope ->
+                val msg = if (scope == com.example.data.RecurrenceScope.THIS_ONLY) {
+                    strings.habitDeletedThisDayUndo
+                } else {
+                    strings.habitDeletedSeriesUndo
+                }
                 viewModel.deleteHabitWithScope(
                     habit = original,
                     occurrenceDateIso = occIso,
-                    scope = scope
+                    scope = scope,
+                    deletedMsg = msg,
+                    undoLabel = strings.undo
                 )
             }
         }

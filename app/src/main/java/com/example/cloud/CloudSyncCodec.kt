@@ -167,6 +167,7 @@ object CloudSyncCodec {
         put("carriedOverFrom", e.carriedOverFrom ?: JSONObject.NULL)
         put("category", e.category ?: JSONObject.NULL)
         put("targetDate", e.targetDate ?: JSONObject.NULL)
+        put("linkedGroupId", e.linkedGroupId ?: JSONObject.NULL)
     }.toString()
 
     fun decodeGoal(json: String, parentGoalId: Long?, existingId: Long = 0L): GoalEntity {
@@ -182,7 +183,8 @@ object CloudSyncCodec {
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
             carriedOverFrom = o.optStringOrNull("carriedOverFrom"),
             category = o.optStringOrNull("category"),
-            targetDate = o.optStringOrNull("targetDate")
+            targetDate = o.optStringOrNull("targetDate"),
+            linkedGroupId = o.optStringOrNull("linkedGroupId")
         )
     }
 

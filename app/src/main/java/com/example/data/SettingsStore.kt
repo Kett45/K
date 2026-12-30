@@ -103,6 +103,8 @@ class SettingsStore(private val context: Context) {
         val CLOUD_WIFI_ONLY_MEDIA = booleanPreferencesKey("cloud_wifi_only_media")
         val CLOUD_REMOTE_ALARM_ENABLED = booleanPreferencesKey("cloud_remote_alarm_enabled")
         val CLOUD_LAST_SYNCED_MS = longPreferencesKey("cloud_last_synced_ms")
+        val CLOUD_LAST_SYNC_ITEMS_PULL_MS = longPreferencesKey("cloud_last_sync_items_pull_ms")
+        val CLOUD_LAST_MEDIA_PULL_MS = longPreferencesKey("cloud_last_media_pull_ms")
 
         fun sleepForDay(isoDay: Int) = intPreferencesKey("sleep_day_$isoDay")
         fun wakeForDay(isoDay: Int) = intPreferencesKey("wake_day_$isoDay")
@@ -284,6 +286,33 @@ class SettingsStore(private val context: Context) {
     suspend fun setLastSyncedAtMs(epochMs: Long) {
         context.adatySettingsDataStore.edit { prefs ->
             prefs[Keys.CLOUD_LAST_SYNCED_MS] = epochMs
+        }
+    }
+
+    val syncItemsPullWatermarkFlow: Flow<Long> = context.adatySettingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_LAST_SYNC_ITEMS_PULL_MS] ?: 0L
+    }
+
+    val mediaPullWatermarkFlow: Flow<Long> = context.adatySettingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_LAST_MEDIA_PULL_MS] ?: 0L
+    }
+
+    suspend fun setSyncItemsPullWatermarkMs(epochMs: Long) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_LAST_SYNC_ITEMS_PULL_MS] = epochMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setMediaPullWatermarkMs(epochMs: Long) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_LAST_MEDIA_PULL_MS] = epochMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun resetCloudSyncWatermarks() {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_LAST_SYNC_ITEMS_PULL_MS] = 0L
+            prefs[Keys.CLOUD_LAST_MEDIA_PULL_MS] = 0L
         }
     }
 

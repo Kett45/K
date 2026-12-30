@@ -133,6 +133,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals WHERE scope = :scope AND periodKey = :periodKey ORDER BY sortOrder ASC, id ASC")
     suspend fun getForPeriod(scope: String, periodKey: String): List<GoalEntity>
 
+    @Query("SELECT * FROM goals WHERE linkedGroupId = :groupId ORDER BY id ASC")
+    suspend fun getByLinkedGroupId(groupId: String): List<GoalEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(goal: GoalEntity): Long
 
@@ -148,11 +151,17 @@ interface GoalDao {
     @Delete
     suspend fun delete(goal: GoalEntity)
 
+    @Delete
+    suspend fun deleteGoals(goals: List<GoalEntity>)
+
     @Query("DELETE FROM goals")
     suspend fun deleteAll()
 
     @Query("UPDATE goals SET parentGoalId = NULL WHERE parentGoalId = :deletedParentId")
     suspend fun clearParentLinks(deletedParentId: Long)
+
+    @Query("UPDATE goals SET parentGoalId = NULL WHERE parentGoalId IN (:deletedParentIds)")
+    suspend fun clearParentLinksForIds(deletedParentIds: List<Long>)
 }
 
 @Dao

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="36dp"
+    android:autoMirrored="true"
+    android:viewportWidth="16"
+    android:viewportHeight="36">
+    <path
+        android:pathData="M8,0 L8,18 L16,18"
+        android:strokeWidth="1.6"
+        android:strokeColor="@color/widget_border" />
+</vector>

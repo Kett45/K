@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
@@ -90,6 +91,7 @@ import com.example.data.GoalEntity
 import com.example.data.GoalScope
 import com.example.data.HabitEntity
 import com.example.data.HabitType
+import com.example.data.RecurrenceScope
 import com.example.data.ReminderEntity
 import com.example.data.SlotEntity
 import com.example.localization.LocalAppStrings
@@ -102,6 +104,7 @@ import com.example.ui.components.AnimatedFlameBadge
 import com.example.ui.components.ConfettiCelebrationOverlay
 import com.example.ui.components.DayCoreSkeletonContent
 import com.example.ui.components.DaySecondarySkeletonCard
+import com.example.ui.components.HabitQuickActionsSheet
 import com.example.ui.components.MascotCompanionCard
 import com.example.ui.components.NumberHabitDialog
 import com.example.ui.components.RichNoteCard
@@ -171,7 +174,8 @@ fun DayScreen(
     onOpenGoals: () -> Unit = {},
     onOpenDocuments: () -> Unit = {},
     onOpenDocument: (Long) -> Unit = {},
-    onManualFreeze: (String, Long) -> Unit = { _, _ -> }
+    onManualFreeze: (String, Long) -> Unit = { _, _ -> },
+    onDeleteHabitWithScope: ((HabitEntity, String, RecurrenceScope) -> Unit)? = null
 ) {
     if (!uiState.isCoreLoaded) {
         DayCoreSkeletonContent()
@@ -266,6 +270,7 @@ fun DayScreen(
     }
 
     var numberDialogHabit by remember { mutableStateOf<HabitEntity?>(null) }
+    var quickActionHabit by remember { mutableStateOf<HabitEntity?>(null) }
 
     val activeDayReminderCount = remember(applicableHabits, uiState.remindersByHabitId) {
         applicableHabits.count { h -> h.active && uiState.remindersByHabitId[h.id]?.enabled == true }
@@ -275,6 +280,7 @@ fun DayScreen(
     val currentDateIso by rememberUpdatedState(dateIso)
     val currentOnToggleCheck by rememberUpdatedState(onToggleCheckHabit)
     val currentOnEditHabit by rememberUpdatedState(onEditHabit)
+    val currentOnDeleteWithScope by rememberUpdatedState(onDeleteHabitWithScope)
     val onTapHabit = remember(view, haptic) {
         { habit: HabitEntity ->
             view.playSoundEffect(SoundEffectConstants.CLICK)
@@ -287,7 +293,13 @@ fun DayScreen(
         }
     }
     val onLongPressHabit = remember {
-        { habit: HabitEntity -> currentOnEditHabit(habit) }
+        { habit: HabitEntity ->
+            if (currentOnDeleteWithScope != null) {
+                quickActionHabit = habit
+            } else {
+                currentOnEditHabit(habit)
+            }
+        }
     }
 
     // Precomputed off the UI thread by AdatyViewModel!
@@ -905,7 +917,8 @@ fun DayScreen(
                                     reminder = reminder,
                                     streakInfo = streakInfo,
                                     onTap = rowOnTap,
-                                    onLongPress = rowOnLongPress
+                                    onLongPress = rowOnLongPress,
+                                    onOpenMenu = if (onDeleteHabitWithScope != null) rowOnLongPress else null
                                 )
                             }
                         }
@@ -1040,6 +1053,22 @@ fun DayScreen(
             onConfirmValue = { value -> onSetNumberHabit(dateIso, habit, value) },
             onSavePresets = { csv -> onUpdatePresets(habit, csv) }
         )
+    }
+
+    quickActionHabit?.let { habit ->
+        val deleteHandler = onDeleteHabitWithScope
+        if (deleteHandler != null) {
+            val dateLabel = "${strings.weekdayShort(dateKey.isoDayOfWeek())} ${dateKey.day} ${strings.monthName(dateKey.month)}"
+            HabitQuickActionsSheet(
+                habit = habit,
+                dateLabel = dateLabel,
+                onEdit = { onEditHabit(habit) },
+                onDeleteWithScope = { recScope ->
+                    deleteHandler(habit, dateIso, recScope)
+                },
+                onDismiss = { quickActionHabit = null }
+            )
+        }
     }
 }
 
@@ -1202,7 +1231,8 @@ private fun DayHabitItemRow(
     reminder: ReminderEntity?,
     streakInfo: HabitStreakInfo?,
     onTap: () -> Unit,
-    onLongPress: () -> Unit
+    onLongPress: () -> Unit,
+    onOpenMenu: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val adatyColors = LocalAdatyColors.current
@@ -1217,7 +1247,12 @@ private fun DayHabitItemRow(
                 onClick = onTap,
                 onLongClick = onLongPress
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(
+                start = 12.dp,
+                end = if (onOpenMenu != null) 2.dp else 12.dp,
+                top = 6.dp,
+                bottom = 6.dp
+            )
             .testTag("day_habit_row_${habit.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1381,6 +1416,19 @@ private fun DayHabitItemRow(
                         modifier = Modifier.size(15.dp)
                     )
                 }
+            }
+        }
+        if (onOpenMenu != null) {
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier.testTag("day_habit_menu_${habit.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = strings.habitQuickActionsTitle,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

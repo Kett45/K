@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -129,7 +130,9 @@ fun GoalsScreen(
     onMoveGoal: (List<GoalEntity>, Int, Int) -> Unit,
     onLinkGoal: (GoalEntity, Long?) -> Unit,
     onCarryOverGoals: (GoalScope, String, String) -> Unit,
-    onCopyGoalToPeriod: (goal: GoalEntity, targetScope: GoalScope, targetPeriodKey: String, includeChildren: Boolean) -> Unit
+    onCopyGoalToPeriod: (goal: GoalEntity, targetScope: GoalScope, targetPeriodKey: String, includeChildren: Boolean) -> Unit,
+    onLinkGoalsTogether: (source: GoalEntity, target: GoalEntity) -> Unit = { _, _ -> },
+    onUnlinkGoalSync: (GoalEntity) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -166,6 +169,8 @@ fun GoalsScreen(
     var editingGoal by remember { mutableStateOf<GoalEntity?>(null) }
     var editDraft by remember { mutableStateOf("") }
     var copyingGoal by remember { mutableStateOf<GoalEntity?>(null) }
+    var linkingSourceGoal by remember { mutableStateOf<GoalEntity?>(null) }
+    var deletingLinkedGoal by remember { mutableStateOf<Pair<GoalEntity, Int>?>(null) }
     var showPeriodPicker by remember { mutableStateOf(false) }
 
     val activePeriodKey = when (selectedScope) {
@@ -473,13 +478,13 @@ fun GoalsScreen(
             }
         }
 
-        // Goal Tree List
+        // Goal Tree List (0dp spacing so vertical tree connector lines join seamlessly across rows)
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (visibleNodes.isEmpty()) {
                 item(key = "goals_empty") {
@@ -714,14 +719,42 @@ fun GoalsScreen(
                         menuGoal = null
                     }
                 )
+                val linkedCount = remember(target.linkedGroupId, uiState.goals) {
+                    val gid = target.linkedGroupId?.takeIf { it.isNotBlank() }
+                    if (gid == null) 1 else uiState.goals.count { it.linkedGroupId == gid }
+                }
                 ListItem(
-                    headlineContent = { Text(if (isRtl) "نسخ إلى أسبوع / شهر" else "In Woche / Monat kopieren") },
+                    headlineContent = { Text(if (isRtl) "نسخ مرتبط إلى أسبوع / شهر" else "Synchronisiert kopieren") },
+                    supportingContent = {
+                        Text(
+                            text = if (isRtl) "يتزامن الإنجاز والاسم والحذف بين النسخ" else "Erledigt, Name & Löschen bleiben synchron",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
                     leadingContent = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
                     modifier = Modifier.clickable {
                         copyingGoal = target
                         menuGoal = null
                     }
                 )
+                ListItem(
+                    headlineContent = { Text(if (isRtl) "ربط بهدف موجود للمزامنة" else "Mit Ziel synchronisieren") },
+                    leadingContent = { Icon(Icons.Filled.Link, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        linkingSourceGoal = target
+                        menuGoal = null
+                    }
+                )
+                if (linkedCount > 1) {
+                    ListItem(
+                        headlineContent = { Text(if (isRtl) "فك ارتباط النسخة ($linkedCount مرتبطة)" else "Sync-Verknüpfung lösen ($linkedCount)") },
+                        leadingContent = { Icon(Icons.Filled.LinkOff, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            onUnlinkGoalSync(target)
+                            menuGoal = null
+                        }
+                    )
+                }
                 ListItem(
                     headlineContent = { Text(strings.edit) },
                     leadingContent = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -762,7 +795,12 @@ fun GoalsScreen(
                     )
                 }
                 ListItem(
-                    headlineContent = { Text(strings.delete, color = MaterialTheme.colorScheme.error) },
+                    headlineContent = {
+                        Text(
+                            text = if (linkedCount > 1) "${strings.delete} ($linkedCount)" else strings.delete,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    },
                     leadingContent = {
                         Icon(
                             Icons.Filled.Delete,
@@ -771,7 +809,11 @@ fun GoalsScreen(
                         )
                     },
                     modifier = Modifier.clickable {
-                        onDeleteGoal(target)
+                        if (linkedCount > 1) {
+                            deletingLinkedGoal = target to linkedCount
+                        } else {
+                            onDeleteGoal(target)
+                        }
                         menuGoal = null
                     }
                 )
@@ -825,6 +867,54 @@ fun GoalsScreen(
         )
     }
 
+    // Link Existing Goal Dialog (for syncing legacy duplicate goals across periods)
+    linkingSourceGoal?.let { source ->
+        LinkExistingGoalDialog(
+            source = source,
+            allGoals = uiState.goals,
+            strings = strings,
+            isRtl = isRtl,
+            onDismiss = { linkingSourceGoal = null },
+            onSelectTarget = { target ->
+                onLinkGoalsTogether(source, target)
+                linkingSourceGoal = null
+            }
+        )
+    }
+
+    // Confirm Synced Group Deletion
+    deletingLinkedGoal?.let { (target, count) ->
+        AlertDialog(
+            onDismissRequest = { deletingLinkedGoal = null },
+            title = { Text(if (isRtl) "حذف الهدف ونسخه المرتبطة" else "Verknüpfte Ziele löschen") },
+            text = {
+                Text(
+                    if (isRtl) {
+                        "هذا الهدف مرتبط بـ $count نسخ عبر الفترات. سيتم حذف جميع النسخ معاً، ويمكنك التراجع فور الحذف."
+                    } else {
+                        "Dieses Ziel ist mit $count Kopien verknüpft. Alle Kopien werden zusammen gelöscht (Rückgängig möglich)."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteGoal(target)
+                        deletingLinkedGoal = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_linked_goal_btn")
+                ) {
+                    Text(strings.delete, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingLinkedGoal = null }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+
     // Quick Month / Week Picker Dialog
     if (showPeriodPicker) {
         GoalMonthWeekPickerDialog(
@@ -870,23 +960,30 @@ private fun GoalTreeRow(
                     val stepPx = 22.dp.toPx()
                     val strokePx = 1.6.dp.toPx()
                     val midY = size.height / 2f
-                    // Draw vertical ancestor guide lines
+                    // Draw exact vertical ancestor guide lines (zero dangling line below last child)
                     for (lvl in 0 until node.depth) {
                         val x = if (isRtl) size.width - (lvl * stepPx + stepPx / 2f)
                         else (lvl * stepPx + stepPx / 2f)
                         val isDirectParent = lvl == node.depth - 1
-                        drawLine(
-                            color = branchColor,
-                            start = Offset(x, 0f),
-                            end = Offset(x, if (isDirectParent) midY else size.height),
-                            strokeWidth = strokePx
-                        )
                         if (isDirectParent) {
+                            drawLine(
+                                color = branchColor,
+                                start = Offset(x, 0f),
+                                end = Offset(x, if (node.hasNextSibling) size.height else midY),
+                                strokeWidth = strokePx
+                            )
                             val endX = if (isRtl) x - stepPx * 0.48f else x + stepPx * 0.48f
                             drawLine(
                                 color = branchColor,
                                 start = Offset(x, midY),
                                 end = Offset(endX, midY),
+                                strokeWidth = strokePx
+                            )
+                        } else if (node.ancestorContinues.getOrNull(lvl) == true) {
+                            drawLine(
+                                color = branchColor,
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
                                 strokeWidth = strokePx
                             )
                         }
@@ -912,6 +1009,7 @@ private fun GoalTreeRow(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(vertical = 3.dp)
                 .combinedClickable(
                     onClick = onToggle,
                     onLongClick = onOpenMenu
@@ -966,14 +1064,40 @@ private fun GoalTreeRow(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (node.hasChildren) {
-                        Text(
-                            text = "${node.directChildrenDone}/${node.directChildrenTotal}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (node.directChildrenDone == node.directChildrenTotal) adatyColors.emeraldAccent
-                            else MaterialTheme.colorScheme.primary
-                        )
+                    if (node.hasChildren || node.isLinked) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (node.hasChildren) {
+                                Text(
+                                    text = "${node.directChildrenDone}/${node.directChildrenTotal}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (node.directChildrenDone == node.directChildrenTotal) adatyColors.emeraldAccent
+                                    else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (node.isLinked) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Link,
+                                        contentDescription = if (isRtl) "مرتبط بمهام أخرى" else "Synchronisiert",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "${node.linkedCount}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1053,6 +1177,16 @@ private fun CopyGoalToPeriodDialog(
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = if (isRtl) {
+                        "تبقى النسخة مرتبطة بنفس المهمة: أي تعليم أو تعديل اسم أو حذف يظهر في الطرفين فوراً."
+                    } else {
+                        "Die Kopie bleibt synchronisiert: Erledigt, Umbenennen und Löschen gelten für beide."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 // Scope toggle: Week vs Month
@@ -1170,6 +1304,97 @@ private fun CopyGoalToPeriodDialog(
                 Text(if (isRtl) "نسخ" else "Kopieren", fontWeight = FontWeight.Bold)
             }
         },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        }
+    )
+}
+
+@Composable
+private fun LinkExistingGoalDialog(
+    source: GoalEntity,
+    allGoals: List<GoalEntity>,
+    strings: AppStrings,
+    isRtl: Boolean,
+    onDismiss: () -> Unit,
+    onSelectTarget: (GoalEntity) -> Unit
+) {
+    val candidates = remember(source.id, source.linkedGroupId, allGoals) {
+        val srcNorm = source.text.trim().lowercase()
+        allGoals
+            .filter { g ->
+                g.id != source.id &&
+                    !(source.linkedGroupId != null && g.linkedGroupId == source.linkedGroupId) &&
+                    !(g.scope == source.scope && g.periodKey == source.periodKey)
+            }
+            .sortedWith(
+                compareByDescending<GoalEntity> { it.text.trim().lowercase() == srcNorm }
+                    .thenBy { it.periodKey }
+                    .thenBy { it.sortOrder }
+            )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isRtl) "ربط بهدف موجود" else "Mit vorhandenem Ziel verknüpfen") },
+        text = {
+            if (candidates.isEmpty()) {
+                Text(
+                    text = if (isRtl) "لا توجد أهداف في فترات أخرى للربط." else "Keine Ziele in anderen Zeiträumen gefunden.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(candidates, key = { it.id }) { candidate ->
+                        val exactMatch = candidate.text.trim().equals(source.text.trim(), ignoreCase = true)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (exactMatch) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            border = if (exactMatch) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                            onClick = { onSelectTarget(candidate) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = candidate.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (exactMatch) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${scopeLabelFor(candidate.goalScopeEnum(), strings, isRtl)} • ${candidate.periodKey}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }

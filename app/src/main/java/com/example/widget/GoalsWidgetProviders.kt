@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import androidx.core.content.ContextCompat
@@ -16,10 +17,10 @@ import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
-import com.example.data.GoalEntity
 import com.example.data.GoalScope
 import com.example.data.GoalTreeEngine
 import com.example.data.SettingsStore
+import com.example.data.WidgetGoalTreeRow
 import com.example.localization.stringsFor
 import com.example.util.DateGridHelper
 import com.example.util.DateKey
@@ -373,13 +374,15 @@ private class GoalsRemoteViewsFactory(
     private val appWidgetId: Int
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var goalRows: List<Pair<GoalEntity, Int>> = emptyList()
+    private var goalRows: List<WidgetGoalTreeRow> = emptyList()
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
         runBlocking(Dispatchers.IO) {
-            val db = AdatyDatabase.getInstance(context)
+            val app = context.applicationContext as? com.example.AdatyApplication
+            val db = app?.database ?: AdatyDatabase.getInstance(context)
+
             val periodKey = when (scope) {
                 GoalScope.MONTH -> MonthKey.current()
                     .plusMonths(WidgetStateStore.getMonthOffset(context, appWidgetId))
@@ -393,8 +396,9 @@ private class GoalsRemoteViewsFactory(
                 GoalScope.YEAR -> DateKey.today().toYearKey()
                 GoalScope.CUSTOM -> "custom"
             }
-            val rawGoals = db.goalDao().getForPeriod(scope.name, periodKey)
-            goalRows = GoalTreeEngine.buildWidgetTree(rawGoals)
+            val allGoals = db.goalDao().getAll()
+            val rawGoals = allGoals.filter { it.scope == scope.name && it.periodKey == periodKey }
+            goalRows = GoalTreeEngine.buildWidgetTree(rawGoals, allGoals)
         }
     }
 
@@ -405,24 +409,92 @@ private class GoalsRemoteViewsFactory(
     override fun getCount(): Int = goalRows.size
 
     override fun getViewAt(position: Int): RemoteViews {
-        val (goal, depth) = goalRows.getOrNull(position)
+        val row = goalRows.getOrNull(position)
             ?: return RemoteViews(context.packageName, R.layout.widget_item_goal)
-        val prefix = if (depth > 0) "  ".repeat(depth) + "↳ " else ""
-        return RemoteViews(context.packageName, R.layout.widget_item_goal).apply {
-            setTextViewText(R.id.txt_goal_checkbox, if (goal.done) "☑" else "☐")
-            setTextViewText(R.id.txt_goal_text, "$prefix${goal.text}")
+        val goal = row.goal
+        val isParentVisual = row.depth == 0 || row.hasChildren
+        val treeCols = intArrayOf(
+            R.id.tree_col_0,
+            R.id.tree_col_1,
+            R.id.tree_col_2,
+            R.id.tree_col_3
+        )
 
+        return RemoteViews(context.packageName, R.layout.widget_item_goal).apply {
+            // Draw real vector tree guide lines outside the goal card
+            val depth = row.depth.coerceIn(0, treeCols.size)
+            for (lvl in treeCols.indices) {
+                val colId = treeCols[lvl]
+                if (lvl < depth) {
+                    val isDirectParent = lvl == depth - 1
+                    if (isDirectParent) {
+                        setViewVisibility(colId, View.VISIBLE)
+                        setImageViewResource(
+                            colId,
+                            if (row.hasNextSibling) R.drawable.widget_tree_branch else R.drawable.widget_tree_corner
+                        )
+                    } else {
+                        val continues = row.ancestorContinues.getOrNull(lvl) == true
+                        if (continues) {
+                            setViewVisibility(colId, View.VISIBLE)
+                            setImageViewResource(colId, R.drawable.widget_tree_vertical)
+                        } else {
+                            setViewVisibility(colId, View.INVISIBLE)
+                        }
+                    }
+                } else {
+                    setViewVisibility(colId, View.GONE)
+                }
+            }
+
+            val cardBgRes = when {
+                goal.done -> R.drawable.widget_habit_checked
+                isParentVisual -> R.drawable.widget_habit_unchecked
+                else -> R.drawable.widget_goal_child_bg
+            }
+            setInt(R.id.widget_goal_row_card, "setBackgroundResource", cardBgRes)
+
+            setTextViewText(R.id.txt_goal_checkbox, if (goal.done) "☑" else "☐")
+            setTextViewText(R.id.txt_goal_text, goal.text)
+            setTextViewTextSize(
+                R.id.txt_goal_text,
+                android.util.TypedValue.COMPLEX_UNIT_SP,
+                if (isParentVisual) 12f else 11.2f
+            )
             val textColor = ContextCompat.getColor(
                 context,
                 if (goal.done) R.color.widget_text_secondary else R.color.widget_text_primary
             )
             setTextColor(R.id.txt_goal_text, textColor)
-            val paintFlags = if (goal.done) {
-                Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG
+
+            val styleFlags = if (isParentVisual && !goal.done) {
+                Paint.ANTI_ALIAS_FLAG or Paint.FAKE_BOLD_TEXT_FLAG
             } else {
                 Paint.ANTI_ALIAS_FLAG
             }
+            val paintFlags = if (goal.done) {
+                styleFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            } else {
+                styleFlags
+            }
             setInt(R.id.txt_goal_text, "setPaintFlags", paintFlags)
+
+            // Synced link icon badge
+            setViewVisibility(
+                R.id.img_goal_linked,
+                if (row.isLinked) View.VISIBLE else View.GONE
+            )
+
+            // Direct children counter badge on parent goals
+            if (row.hasChildren) {
+                setViewVisibility(R.id.txt_goal_children_count, View.VISIBLE)
+                setTextViewText(
+                    R.id.txt_goal_children_count,
+                    "${row.directChildrenDone}/${row.directChildrenTotal}"
+                )
+            } else {
+                setViewVisibility(R.id.txt_goal_children_count, View.GONE)
+            }
 
             val fillIn = Intent().apply {
                 putExtra(MonthGoalsWidgetProvider.EXTRA_GOAL_ID, goal.id)
@@ -433,6 +505,6 @@ private class GoalsRemoteViewsFactory(
 
     override fun getLoadingView(): RemoteViews? = null
     override fun getViewTypeCount(): Int = 1
-    override fun getItemId(position: Int): Long = goalRows.getOrNull(position)?.first?.id ?: position.toLong()
+    override fun getItemId(position: Int): Long = goalRows.getOrNull(position)?.goal?.id ?: position.toLong()
     override fun hasStableIds(): Boolean = true
 }

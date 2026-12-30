@@ -151,6 +151,7 @@ interface AppStrings {
     val alarmActionDone: String
     val alarmActionSnooze: String
     val alarmActionDismiss: String
+    val alarmHabitActionHint: String
     val alarmTitleFallback: String
     val alarmRingingSubtitle: String
     val testAlarmButton: String
@@ -258,8 +259,15 @@ interface AppStrings {
     val recurringDeleteTitle: String
     val recurringEditTitle: String
     val recurringScopeThisOnly: String
+    val recurringScopeThisOnlyHint: String
     val recurringScopeThisAndFollowing: String
     val recurringScopeAll: String
+    val habitDeletedThisDayUndo: String
+    val habitDeletedSeriesUndo: String
+    val habitQuickActionsTitle: String
+    val habitDeleteThisDayAction: String
+    val habitDeleteFollowingAction: String
+    val habitDeleteAllAction: String
     fun repeatEveryNDays(n: Int): String
     fun repeatEveryNWeeks(n: Int): String
     fun repeatEveryNMonths(n: Int): String
@@ -482,6 +490,10 @@ interface AppStrings {
     val remoteAlarmSnoozeBtn: String
     val remoteAlarmDoneBtn: String
     val remoteAlarmSendingAction: String
+    val remoteAlarmStoppedFromOther: String
+    val remoteAlarmSnoozedFromOther: String
+    val remoteAlarmDoneFromOther: String
+    val cloudFullResyncButton: String
 
     // Month & Weekday names
     val monthNames: List<String>
@@ -630,6 +642,7 @@ object ArabicStrings : AppStrings {
     override val alarmActionDone = "تم الإنجاز"
     override val alarmActionSnooze = "غفوة"
     override val alarmActionDismiss = "إغلاق"
+    override val alarmHabitActionHint = "إغلاق يسجّلها غير منفذة • تم الإنجاز يسجّلها منجزة"
     override val alarmTitleFallback = "حان وقت عادتك!"
     override val alarmRingingSubtitle = "منبه عاداتي"
     override val testAlarmButton = "تجربة المنبه (بعد 5 ثواني)"
@@ -727,8 +740,15 @@ object ArabicStrings : AppStrings {
     override val recurringDeleteTitle = "حذف العادة المتكررة"
     override val recurringEditTitle = "تعديل العادة المتكررة"
     override val recurringScopeThisOnly = "هذا اليوم فقط"
+    override val recurringScopeThisOnlyHint = "يستثني هذا اليوم فقط ويبقي باقي الأيام متكررة كالمعتاد، مع إيقاف منبه العادة ومنبه الساعة المرتبط بها لهذا اليوم فقط."
     override val recurringScopeThisAndFollowing = "هذا اليوم وكل ما بعده"
     override val recurringScopeAll = "كل التكرارات"
+    override val habitDeletedThisDayUndo = "تم حذف العادة من هذا اليوم"
+    override val habitDeletedSeriesUndo = "تم حذف العادة"
+    override val habitQuickActionsTitle = "خيارات العادة"
+    override val habitDeleteThisDayAction = "حذف من هذا اليوم فقط"
+    override val habitDeleteFollowingAction = "حذف هذا اليوم والأيام القادمة"
+    override val habitDeleteAllAction = "حذف العادة بالكامل"
     override fun repeatEveryNDays(n: Int) = "كل $n أيام"
     override fun repeatEveryNWeeks(n: Int) = "كل $n أسابيع"
     override fun repeatEveryNMonths(n: Int) = "كل $n أشهر"
@@ -924,6 +944,10 @@ object ArabicStrings : AppStrings {
     override val remoteAlarmSnoozeBtn = "تأجيل"
     override val remoteAlarmDoneBtn = "تم"
     override val remoteAlarmSendingAction = "جارٍ الإرسال…"
+    override val remoteAlarmStoppedFromOther = "تم إيقاف المنبه من جهازك الآخر"
+    override val remoteAlarmSnoozedFromOther = "تم تأجيل المنبه من جهازك الآخر"
+    override val remoteAlarmDoneFromOther = "تم تسجيل الإنجاز من جهازك الآخر"
+    override val cloudFullResyncButton = "مزامنة كاملة"
     override val alarmImgRotate = "تدوير"
     override val alarmImgFlip = "قلب"
     override val alarmImgCrop = "قص"
@@ -1076,6 +1100,7 @@ object GermanStrings : AppStrings {
     override val alarmActionDone = "Erledigt"
     override val alarmActionSnooze = "Schlummern"
     override val alarmActionDismiss = "Schließen"
+    override val alarmHabitActionHint = "Schließen = Verpasst • Erledigt = Abgehakt"
     override val alarmTitleFallback = "Zeit für deine Gewohnheit!"
     override val alarmRingingSubtitle = "Adaty Wecker"
     override val testAlarmButton = "Wecker testen (in 5 Sek.)"
@@ -1173,8 +1198,15 @@ object GermanStrings : AppStrings {
     override val recurringDeleteTitle = "Wiederkehrende Gewohnheit löschen"
     override val recurringEditTitle = "Wiederkehrende Gewohnheit ändern"
     override val recurringScopeThisOnly = "Diesen Termin"
+    override val recurringScopeThisOnlyHint = "Überspringt nur diesen Tag. Alle anderen Tage bleiben wiederholt; Erinnerung & verknüpfter Wecker bleiben heute stumm."
     override val recurringScopeThisAndFollowing = "Diesen Termin und alle folgenden"
     override val recurringScopeAll = "Alle Termine"
+    override val habitDeletedThisDayUndo = "Nur für diesen Tag entfernt"
+    override val habitDeletedSeriesUndo = "Gewohnheit gelöscht"
+    override val habitQuickActionsTitle = "Gewohnheitsoptionen"
+    override val habitDeleteThisDayAction = "Nur für diesen Tag löschen"
+    override val habitDeleteFollowingAction = "Diesen und alle folgenden Tage löschen"
+    override val habitDeleteAllAction = "Gewohnheit vollständig löschen"
     override fun repeatEveryNDays(n: Int) = "Alle $n Tage"
     override fun repeatEveryNWeeks(n: Int) = "Alle $n Wochen"
     override fun repeatEveryNMonths(n: Int) = "Alle $n Monate"
@@ -1364,6 +1396,10 @@ object GermanStrings : AppStrings {
     override val remoteAlarmSnoozeBtn = "Schlummern"
     override val remoteAlarmDoneBtn = "Erledigt"
     override val remoteAlarmSendingAction = "Wird gesendet…"
+    override val remoteAlarmStoppedFromOther = "Wecker wurde auf deinem anderen Gerät gestoppt"
+    override val remoteAlarmSnoozedFromOther = "Wecker wurde auf deinem anderen Gerät geschlummert"
+    override val remoteAlarmDoneFromOther = "Auf dem anderen Gerät als erledigt markiert"
+    override val cloudFullResyncButton = "Vollständiger Sync"
     override val alarmImgRotate = "Drehen"
     override val alarmImgFlip = "Spiegeln"
     override val alarmImgCrop = "Zuschneiden"

@@ -213,27 +213,62 @@ class AdatyRepository(
         WidgetUpdater.refreshAll(context)
     }
 
-    suspend fun deleteHabit(habit: HabitEntity) {
+    data class HabitDeleteUndoSnapshot(
+        val previousHabit: HabitEntity,
+        val previousReminder: ReminderEntity?,
+        val wasFullyDeleted: Boolean
+    )
+
+    private suspend fun cancelPendingSnoozesForHabit(habitId: Long) {
+        val reminder = db.reminderDao().getForHabit(habitId)
+        if (reminder != null) {
+            AlarmScheduler.cancelReminderSnooze(context, reminder.id)
+        }
+        val linkedAlarms = db.clockAlarmDao().getAll().filter { it.linkedHabitId == habitId }
+        for (alarm in linkedAlarms) {
+            AlarmScheduler.cancelClockAlarmSnooze(context, alarm.id)
+        }
+    }
+
+    suspend fun deleteHabit(habit: HabitEntity): HabitDeleteUndoSnapshot {
         val reminder = db.reminderDao().getForHabit(habit.id)
         if (reminder != null) {
             AlarmScheduler.cancelReminder(context, reminder.id)
         }
+        val linkedAlarms = db.clockAlarmDao().getAll().filter { it.linkedHabitId == habit.id }
+        for (alarm in linkedAlarms) {
+            AlarmScheduler.cancelClockAlarmSnooze(context, alarm.id)
+        }
         db.habitDao().delete(habit)
         WidgetUpdater.refreshAll(context)
+        return HabitDeleteUndoSnapshot(
+            previousHabit = habit,
+            previousReminder = reminder,
+            wasFullyDeleted = true
+        )
     }
 
     suspend fun deleteHabitWithScope(
         habit: HabitEntity,
         occurrenceDateIso: String,
         scope: RecurrenceScope
-    ) {
-        when (scope) {
+    ): HabitDeleteUndoSnapshot {
+        val todayIso = DateKey.today().toIsoString()
+        return when (scope) {
             RecurrenceScope.THIS_ONLY -> {
                 if (!RecurrenceEngine.isRecurring(habit)) {
                     deleteHabit(habit)
                 } else {
                     db.habitDao().update(habit.withExcludedDate(occurrenceDateIso))
+                    if (occurrenceDateIso == todayIso) {
+                        cancelPendingSnoozesForHabit(habit.id)
+                    }
                     WidgetUpdater.refreshAll(context)
+                    HabitDeleteUndoSnapshot(
+                        previousHabit = habit,
+                        previousReminder = null,
+                        wasFullyDeleted = false
+                    )
                 }
             }
             RecurrenceScope.THIS_AND_FOLLOWING -> {
@@ -248,11 +283,41 @@ class AdatyRepository(
                             repeatEndCount = null
                         )
                     )
+                    if (occurrenceDateIso <= todayIso) {
+                        cancelPendingSnoozesForHabit(habit.id)
+                    }
                     WidgetUpdater.refreshAll(context)
+                    HabitDeleteUndoSnapshot(
+                        previousHabit = habit,
+                        previousReminder = null,
+                        wasFullyDeleted = false
+                    )
                 }
             }
             RecurrenceScope.ALL -> deleteHabit(habit)
         }
+    }
+
+    suspend fun restoreHabitSnapshot(snapshot: HabitDeleteUndoSnapshot) {
+        if (snapshot.wasFullyDeleted) {
+            db.habitDao().insert(snapshot.previousHabit)
+            val prevRem = snapshot.previousReminder
+            if (prevRem != null) {
+                db.reminderDao().upsert(prevRem)
+                if (prevRem.enabled && snapshot.previousHabit.active) {
+                    AlarmScheduler.scheduleReminder(context, prevRem, snapshot.previousHabit.name)
+                }
+            }
+        } else {
+            db.habitDao().update(snapshot.previousHabit)
+            if (snapshot.previousHabit.active) {
+                val reminder = db.reminderDao().getForHabit(snapshot.previousHabit.id)
+                if (reminder != null && reminder.enabled) {
+                    AlarmScheduler.scheduleReminder(context, reminder, snapshot.previousHabit.name)
+                }
+            }
+        }
+        WidgetUpdater.refreshAll(context)
     }
 
     suspend fun saveHabitWithScope(
@@ -608,43 +673,57 @@ class AdatyRepository(
     ): Int {
         val insertedCount = db.withTransaction {
             val allGoals = db.goalDao().getAll()
+            val currentRoot = allGoals.firstOrNull { it.id == goal.id } ?: goal
             val existingTarget = db.goalDao().getForPeriod(targetScope.name, targetPeriodKey)
             var nextOrder = (existingTarget.maxOfOrNull { it.sortOrder } ?: -1) + 1
+
+            val rootGroupId = currentRoot.linkedGroupId?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString()
+            if (currentRoot.linkedGroupId != rootGroupId) {
+                db.goalDao().update(currentRoot.copy(linkedGroupId = rootGroupId))
+            }
 
             val newRootId = db.goalDao().insert(
                 GoalEntity(
                     scope = targetScope.name,
                     periodKey = targetPeriodKey,
-                    text = goal.text,
-                    done = false,
+                    text = currentRoot.text,
+                    done = currentRoot.done,
                     sortOrder = nextOrder++,
                     parentGoalId = null,
-                    carriedOverFrom = goal.periodKey,
-                    category = goal.category,
-                    targetDate = goal.targetDate
+                    carriedOverFrom = currentRoot.periodKey,
+                    category = currentRoot.category,
+                    targetDate = currentRoot.targetDate,
+                    linkedGroupId = rootGroupId
                 )
             )
             var count = 1
 
             if (includeChildren) {
-                val descendantsMap = GoalTreeEngine.collectDescendants(goal.id, allGoals)
+                val descendantsMap = GoalTreeEngine.collectDescendants(currentRoot.id, allGoals)
                 val queue = ArrayDeque<Pair<Long, Long>>()
-                queue.add(goal.id to newRootId)
+                queue.add(currentRoot.id to newRootId)
                 while (queue.isNotEmpty()) {
                     val (oldParentId, newParentId) = queue.removeFirst()
                     val children = descendantsMap[oldParentId].orEmpty()
                     for (child in children) {
+                        val childGroupId = child.linkedGroupId?.takeIf { it.isNotBlank() }
+                            ?: java.util.UUID.randomUUID().toString()
+                        if (child.linkedGroupId != childGroupId) {
+                            db.goalDao().update(child.copy(linkedGroupId = childGroupId))
+                        }
                         val newChildId = db.goalDao().insert(
                             GoalEntity(
                                 scope = targetScope.name,
                                 periodKey = targetPeriodKey,
                                 text = child.text,
-                                done = false,
+                                done = child.done,
                                 sortOrder = nextOrder++,
                                 parentGoalId = newParentId,
                                 carriedOverFrom = child.periodKey,
                                 category = child.category,
-                                targetDate = child.targetDate
+                                targetDate = child.targetDate,
+                                linkedGroupId = childGroupId
                             )
                         )
                         count++
@@ -659,18 +738,117 @@ class AdatyRepository(
     }
 
     suspend fun updateGoal(goal: GoalEntity) {
-        db.goalDao().update(goal)
+        db.withTransaction {
+            val allGoals = db.goalDao().getAll()
+            val updates = GoalTreeEngine.computeLinkedMetadataUpdates(goal, allGoals)
+            if (updates.isNotEmpty()) {
+                db.goalDao().updateAll(updates)
+            } else {
+                db.goalDao().update(goal)
+            }
+        }
         WidgetUpdater.refreshGoalWidgets(context)
     }
 
-    suspend fun deleteGoal(goal: GoalEntity) {
-        db.goalDao().clearParentLinks(goal.id)
-        db.goalDao().delete(goal)
+    suspend fun updateGoalParent(goal: GoalEntity, parentGoalId: Long?) {
+        db.withTransaction {
+            val allGoals = db.goalDao().getAll()
+            val updated = goal.copy(parentGoalId = parentGoalId)
+            val replaced = allGoals.map { if (it.id == goal.id) updated else it }
+            db.goalDao().update(updated)
+            // Re-evaluate completion of new & old parents safely
+            val propagated = GoalTreeEngine.computeToggleUpdates(updated, updated.done, replaced)
+            if (propagated.isNotEmpty()) {
+                db.goalDao().updateAll(propagated)
+            }
+        }
         WidgetUpdater.refreshGoalWidgets(context)
+    }
+
+    suspend fun deleteGoal(goal: GoalEntity): List<GoalEntity> {
+        val deleted = db.withTransaction {
+            val allGoals = db.goalDao().getAll()
+            val current = allGoals.firstOrNull { it.id == goal.id } ?: goal
+            val toDelete = GoalTreeEngine.collectLinkedGroupForDelete(current, allGoals)
+            val ids = toDelete.map { it.id }
+            if (ids.isNotEmpty()) {
+                db.goalDao().clearParentLinksForIds(ids)
+                db.goalDao().deleteGoals(toDelete)
+            }
+            toDelete
+        }
+        WidgetUpdater.refreshGoalWidgets(context)
+        return deleted
     }
 
     suspend fun restoreGoal(goal: GoalEntity) {
         db.goalDao().insert(goal)
+        WidgetUpdater.refreshGoalWidgets(context)
+    }
+
+    suspend fun restoreGoals(goals: List<GoalEntity>) {
+        if (goals.isEmpty()) return
+        db.withTransaction {
+            db.goalDao().insertAll(goals)
+        }
+        WidgetUpdater.refreshGoalWidgets(context)
+    }
+
+    /**
+     * Links two existing goals (and any peers already in either group) into one synced group,
+     * aligning text/category/targetDate/done state with [source].
+     */
+    suspend fun linkGoalsTogether(source: GoalEntity, target: GoalEntity) {
+        if (source.id == target.id) return
+        db.withTransaction {
+            val allGoals = db.goalDao().getAll()
+            val freshSource = allGoals.firstOrNull { it.id == source.id } ?: source
+            val freshTarget = allGoals.firstOrNull { it.id == target.id } ?: target
+            val groupId = freshSource.linkedGroupId?.takeIf { it.isNotBlank() }
+                ?: freshTarget.linkedGroupId?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString()
+            val oldTargetGroup = freshTarget.linkedGroupId?.takeIf { it.isNotBlank() && it != groupId }
+
+            val merged = allGoals.map { g ->
+                when {
+                    g.id == freshSource.id -> g.copy(linkedGroupId = groupId)
+                    g.id == freshTarget.id || (oldTargetGroup != null && g.linkedGroupId == oldTargetGroup) || g.linkedGroupId == groupId -> {
+                        g.copy(
+                            linkedGroupId = groupId,
+                            text = freshSource.text,
+                            category = freshSource.category,
+                            targetDate = freshSource.targetDate,
+                            done = freshSource.done
+                        )
+                    }
+                    else -> g
+                }
+            }
+            val changed = merged.zip(allGoals).mapNotNull { (next, prev) -> if (next != prev) next else null }
+            if (changed.isNotEmpty()) {
+                db.goalDao().updateAll(changed)
+            }
+            val syncedSource = merged.first { it.id == freshSource.id }
+            val propagated = GoalTreeEngine.computeToggleUpdates(syncedSource, syncedSource.done, merged)
+            if (propagated.isNotEmpty()) {
+                db.goalDao().updateAll(propagated)
+            }
+        }
+        WidgetUpdater.refreshGoalWidgets(context)
+    }
+
+    /**
+     * Detaches [goal] from its synced group so future edits/toggles/deletions are independent.
+     */
+    suspend fun unlinkGoalSync(goal: GoalEntity) {
+        db.withTransaction {
+            val gid = goal.linkedGroupId?.takeIf { it.isNotBlank() } ?: return@withTransaction
+            db.goalDao().update(goal.copy(linkedGroupId = null))
+            val remaining = db.goalDao().getByLinkedGroupId(gid)
+            if (remaining.size == 1) {
+                db.goalDao().update(remaining.first().copy(linkedGroupId = null))
+            }
+        }
         WidgetUpdater.refreshGoalWidgets(context)
     }
 

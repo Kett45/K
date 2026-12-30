@@ -1,9 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,6 +105,7 @@ private data class ActiveBlockDrag(
  * Supports long-press vertical drag-and-drop rescheduling with 15-minute snapping,
  * haptic feedback, a floating time badge, and sleep-window drop protection.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CalendarHourlyGrid(
     dates: List<DateKey>,
@@ -112,6 +115,7 @@ fun CalendarHourlyGrid(
     onOpenDay: (DateKey) -> Unit,
     onHabitClick: (HabitEntity, DateKey) -> Unit,
     onEmptyHourClick: (DateKey, Int) -> Unit,
+    onHabitLongClick: ((HabitEntity, DateKey) -> Unit)? = null,
     onRescheduleHabit: ((HabitEntity, DateKey, Int, Int) -> Unit)? = null,
     onRescheduleBlockedBySleep: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -173,6 +177,7 @@ fun CalendarHourlyGrid(
     val latestAwakeSegments by rememberUpdatedState(awakeSegments)
     val latestOnReschedule by rememberUpdatedState(onRescheduleHabit)
     val latestOnSleepBlocked by rememberUpdatedState(onRescheduleBlockedBySleep)
+    val latestOnHabitLongClick by rememberUpdatedState(onHabitLongClick)
     val latestTotalGridHeightPx by rememberUpdatedState(totalGridHeightPx)
 
     // Initialize scroll directly near current hour on first frame (no jarring post-render jump)
@@ -283,7 +288,15 @@ fun CalendarHourlyGrid(
                                 color = Color(habit.colorHex).copy(alpha = if (done) 0.45f else 0.85f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onHabitClick(habit, date) }
+                                    .combinedClickable(
+                                        onClick = { onHabitClick(habit, date) },
+                                        onLongClick = onHabitLongClick?.let { callback ->
+                                            {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                callback(habit, date)
+                                            }
+                                        }
+                                    )
                             ) {
                                 Text(
                                     text = habit.name,
@@ -527,6 +540,11 @@ fun CalendarHourlyGrid(
                                                                 finished.candidateStartMin,
                                                                 finished.candidateEndMin
                                                             )
+                                                        } else {
+                                                            latestOnHabitLongClick?.invoke(
+                                                                finished.habit,
+                                                                finished.date
+                                                            )
                                                         }
                                                     }
                                                 },
@@ -558,7 +576,21 @@ fun CalendarHourlyGrid(
                                                     Modifier
                                                 }
                                             )
-                                            .clickable { onHabitClick(p.habit, date) }
+                                            .then(
+                                                if (onRescheduleHabit != null) {
+                                                    Modifier.clickable { onHabitClick(p.habit, date) }
+                                                } else {
+                                                    Modifier.combinedClickable(
+                                                        onClick = { onHabitClick(p.habit, date) },
+                                                        onLongClick = onHabitLongClick?.let { callback ->
+                                                            {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                callback(p.habit, date)
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            )
                                             .then(dragModifier)
                                             .padding(horizontal = 4.dp, vertical = 2.dp)
                                             .testTag("cal_event_block_${p.habit.id}_${date.toIsoString()}")

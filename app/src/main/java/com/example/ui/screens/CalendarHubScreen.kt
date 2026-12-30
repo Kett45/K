@@ -53,10 +53,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.GoalEntity
 import com.example.data.HabitEntity
+import com.example.data.RecurrenceScope
 import com.example.localization.LocalAppStrings
 import com.example.ui.MonthUiState
 import com.example.ui.components.CalendarAgendaView
 import com.example.ui.components.CalendarHourlyGrid
+import com.example.ui.components.HabitQuickActionsSheet
 import com.example.util.DateGridHelper
 import com.example.util.DateKey
 import com.example.util.MonthKey
@@ -101,7 +103,8 @@ fun CalendarHubScreen(
     externalAnchorDate: DateKey? = null,
     onExternalAnchorDateChange: ((DateKey) -> Unit)? = null,
     onRescheduleHabit: ((HabitEntity, DateKey, Int, Int) -> Unit)? = null,
-    onRescheduleBlockedBySleep: (() -> Unit)? = null
+    onRescheduleBlockedBySleep: (() -> Unit)? = null,
+    onDeleteHabitWithScope: ((HabitEntity, DateKey, RecurrenceScope) -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
@@ -109,6 +112,7 @@ fun CalendarHubScreen(
 
     var localViewMode by remember { mutableStateOf(CalendarViewMode.WEEK) }
     var localAnchorDate by remember { mutableStateOf(DateKey.today()) }
+    var quickActionTarget by remember { mutableStateOf<Pair<HabitEntity, DateKey>?>(null) }
     val viewMode = externalViewMode ?: localViewMode
     val setViewMode: (CalendarViewMode) -> Unit = { next ->
         localViewMode = next
@@ -389,7 +393,10 @@ fun CalendarHubScreen(
                             habits = uiState.habits,
                             entriesByDate = uiState.entriesByDate,
                             onOpenDay = onOpenDay,
-                            onHabitClick = onEditHabit
+                            onHabitClick = onEditHabit,
+                            onHabitLongClick = onDeleteHabitWithScope?.let {
+                                { habit, date -> quickActionTarget = habit to date }
+                            }
                         )
                     }
                     CalendarViewMode.DAY,
@@ -403,12 +410,31 @@ fun CalendarHubScreen(
                             onOpenDay = onOpenDay,
                             onHabitClick = onEditHabit,
                             onEmptyHourClick = onOpenAddHabitAtHour,
+                            onHabitLongClick = onDeleteHabitWithScope?.let {
+                                { habit, date -> quickActionTarget = habit to date }
+                            },
                             onRescheduleHabit = onRescheduleHabit,
                             onRescheduleBlockedBySleep = onRescheduleBlockedBySleep
                         )
                     }
                 }
             }
+        }
+    }
+
+    quickActionTarget?.let { (habit, targetDate) ->
+        val deleteHandler = onDeleteHabitWithScope
+        if (deleteHandler != null) {
+            val dateLabel = "${strings.weekdayShort(targetDate.isoDayOfWeek())} ${targetDate.day} ${strings.monthName(targetDate.month)}"
+            HabitQuickActionsSheet(
+                habit = habit,
+                dateLabel = dateLabel,
+                onEdit = { onEditHabit(habit, targetDate) },
+                onDeleteWithScope = { recScope ->
+                    deleteHandler(habit, targetDate, recScope)
+                },
+                onDismiss = { quickActionTarget = null }
+            )
         }
     }
 }

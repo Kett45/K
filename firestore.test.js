@@ -160,12 +160,18 @@ test("Cross-user access is strictly denied across syncItems, mediaFiles, chunks,
       userId: BOB_UID,
       deviceId: "dev_bob",
       alertKind: "CLOCK_ALARM",
+      entitySyncId: "clock_alarm_bob1",
+      habitSyncId: "",
       label: "Wake",
       emoji: "⏰",
       status: "RINGING",
       habitIdLocal: -1,
       snoozeMinutes: 10,
+      snoozeUsedCount: 0,
+      isSnoozeAttempt: false,
       startedAtMs: 1000,
+      actionAtMs: 0,
+      suppressedUntilMs: 0,
       updatedByDeviceId: "dev_bob",
       createdAt: past,
       updatedAt: past,
@@ -275,43 +281,91 @@ test("Chunked media upload validates exact Blob size <= 512 KiB and chunkIndex <
   );
 });
 
-test("Active alerts lifecycle supports remote DISMISSED/SNOOZED/DONE updates", async () => {
+test("Shared active alert lifecycle supports DISMISSED/SNOOZED/DONE suppression, re-arming, and rejects immutable field tampering", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const past = new Date(Date.now() - 5000);
-  const alertRef = aliceDb.doc(`users/${ALICE_UID}/activeAlerts/alert_dev1_1`);
+  const alertRef = aliceDb.doc(`users/${ALICE_UID}/activeAlerts/occ_habit_reminder_rem_abc123`);
 
   await assertSucceeds(
     alertRef.set({
       userId: ALICE_UID,
       deviceId: "dev_1",
       alertKind: "HABIT_REMINDER",
+      entitySyncId: "rem_abc123",
+      habitSyncId: "habit_xyz789",
       label: "Workout",
       emoji: "💪",
       status: "RINGING",
       habitIdLocal: 7,
       snoozeMinutes: 10,
+      snoozeUsedCount: 0,
+      isSnoozeAttempt: false,
       startedAtMs: 1000,
+      actionAtMs: 0,
+      suppressedUntilMs: 0,
       updatedByDeviceId: "dev_1",
       createdAt: past,
       updatedAt: past,
     })
   );
 
+  // Device 2 dismisses with 10-minute suppression window
   await assertSucceeds(
     alertRef.update({
       status: "DISMISSED",
+      actionAtMs: 5000,
+      suppressedUntilMs: 605000,
+      snoozeMinutes: 10,
+      snoozeUsedCount: 0,
       updatedByDeviceId: "dev_2",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Cannot change deviceId on update
+  // Device 2 re-arms the same shared document the next day without deleting it
+  await assertSucceeds(
+    alertRef.update({
+      deviceId: "dev_2",
+      status: "RINGING",
+      isSnoozeAttempt: false,
+      snoozeUsedCount: 0,
+      startedAtMs: 86401000,
+      actionAtMs: 0,
+      suppressedUntilMs: 0,
+      updatedByDeviceId: "dev_2",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cannot tamper with immutable createdAt
   await assertFails(
     alertRef.update({
-      deviceId: "dev_9",
-      status: "SNOOZED",
-      updatedByDeviceId: "dev_2",
-      updatedAt: new Date(Date.now() - 1000),
+      createdAt: new Date(Date.now() - 200),
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Cannot spoof userId
+  await assertFails(
+    alertRef.update({
+      userId: BOB_UID,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Invalid suppression / snooze range rejected
+  await assertFails(
+    alertRef.update({
+      snoozeMinutes: 999,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Extra undeclared key rejected
+  await assertFails(
+    alertRef.update({
+      extraField: "bad",
+      updatedAt: new Date(Date.now() - 100),
     })
   );
 });

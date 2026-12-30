@@ -103,14 +103,84 @@ class CloudSyncEngine(
         _uiState.update { it.copy(isSyncing = false) }
     }
 
+    /**
+     * Launches an automatic startup/background sync only if the cooldown window has elapsed,
+     * keeping daily Firestore read quotas well inside the free tier.
+     */
+    fun triggerAutoSync(forceMediaCellular: Boolean = false) {
+        val uid = currentUid() ?: return
+        if (_uiState.value.isSyncing) return
+        scope.launch {
+            val last = settingsStore.settingsFlow.first().lastSyncedAtMs
+            if (!CloudSyncPolicy.shouldRunAutoSync(last, System.currentTimeMillis())) return@launch
+            triggerFullSync(forceMediaCellular = forceMediaCellular)
+        }
+    }
+
     fun triggerFullSync(forceMediaCellular: Boolean = false) {
         val uid = currentUid() ?: return
         if (_uiState.value.isSyncing) return
         activeSyncJob?.cancel()
         activeSyncJob = scope.launch {
             syncMutex.withLock {
-                performFullSync(uid, forceMediaCellular)
+                performFullSync(uid, forceMediaCellular, forceFullResync = false)
             }
+        }
+    }
+
+    /**
+     * Resets incremental pull watermarks and performs a full reconciliation pass.
+     * Used on account switch and when the user explicitly taps Full Resync.
+     */
+    fun resetAndTriggerFullResync(forceMediaCellular: Boolean = false) {
+        val uid = currentUid() ?: return
+        activeSyncJob?.cancel()
+        activeSyncJob = scope.launch {
+            settingsStore.resetCloudSyncWatermarks()
+            syncMutex.withLock {
+                performFullSync(uid, forceMediaCellular, forceFullResync = true)
+            }
+        }
+    }
+
+    /**
+     * Publishes a local alarm Dismiss/Snooze/Done command on the application-lived scope
+     * so the Firestore write always completes even after AlarmRingingService stops itself.
+     */
+    fun publishAlarmDecision(
+        alertId: String,
+        myDeviceId: String,
+        status: RemoteAlertStatus,
+        alertKind: com.example.data.ClockAlertKind,
+        entitySyncId: String,
+        habitSyncId: String,
+        label: String,
+        emoji: String,
+        habitIdLocal: Long,
+        snoozeMinutes: Int,
+        snoozeUsedCount: Int,
+        isSnoozeAttempt: Boolean
+    ) {
+        if (currentUid() == null) return
+        scope.launch {
+            val enabled = runCatching {
+                settingsStore.settingsFlow.first().cloudRemoteAlarmEnabled
+            }.getOrDefault(true)
+            if (!enabled) return@launch
+            remoteAlarmController.publishDecision(
+                alertId = alertId,
+                myDeviceId = myDeviceId,
+                status = status,
+                alertKind = alertKind,
+                entitySyncId = entitySyncId,
+                habitSyncId = habitSyncId,
+                label = label,
+                emoji = emoji,
+                habitIdLocal = habitIdLocal,
+                snoozeMinutes = snoozeMinutes,
+                snoozeUsedCount = snoozeUsedCount,
+                isSnoozeAttempt = isSnoozeAttempt
+            )
         }
     }
 
@@ -202,27 +272,57 @@ class CloudSyncEngine(
         }
     }
 
-    private suspend fun performFullSync(uid: String, forceMediaCellular: Boolean) {
+    private suspend fun performFullSync(
+        uid: String,
+        forceMediaCellular: Boolean,
+        forceFullResync: Boolean
+    ) {
         _uiState.update { it.copy(isSyncing = true, errorMessage = null) }
         try {
             val settings = settingsStore.settingsFlow.first()
+            val prevItemsWatermark = if (forceFullResync) 0L else settingsStore.syncItemsPullWatermarkFlow.first()
+            val prevMediaWatermark = if (forceFullResync) 0L else settingsStore.mediaPullWatermarkFlow.first()
 
-            // 1. Ensure sync metadata exists for all current local structured records
+            // 1. Pull remote structured deltas FIRST using a single-field watermark query (zero composite index!)
+            val pullResult = pullStructuredRecords(uid, settings, prevItemsWatermark)
+
+            // 2. Ensure sync metadata exists for all local structured records (includes newly pulled items)
             val metaMap = ensureLocalStructuredMetadata(settings)
 
-            // 2. Push local structured records to Firestore (LWW upsert)
-            pushStructuredRecords(uid, settings, metaMap)
+            // 3. Push ONLY locally dirty records via zero-read content-hash comparison (no remote col.get()!)
+            val pushedCount = pushStructuredRecords(
+                uid = uid,
+                settings = settings,
+                keyToSyncId = metaMap,
+                remoteUpdatedAtFromPull = pullResult.remoteUpdatedAtById,
+                forceFullResync = forceFullResync
+            )
 
-            // 3. Pull remote structured records and merge via Last-Write-Wins (dependency order!)
-            val pulledCount = pullStructuredRecords(uid, settings)
+            // Advance structured pull watermark only after pull + push succeed
+            val nextItemsWatermark = CloudSyncPolicy.nextPullWatermarkMs(
+                previousWatermarkMs = prevItemsWatermark,
+                maxSeenRemoteUpdatedAtMs = maxOf(pullResult.maxUpdatedAtMs, if (pushedCount > 0) System.currentTimeMillis() else 0L)
+            )
+            if (nextItemsWatermark > prevItemsWatermark) {
+                settingsStore.setSyncItemsPullWatermarkMs(nextItemsWatermark)
+            }
 
-            // 4. Sync chunked media (voice notes & day photos) if enabled
+            // 4. Sync chunked media incrementally if enabled
             if (settings.cloudMediaSyncEnabled) {
-                syncMediaFiles(uid, settings.cloudWifiOnlyMedia, forceMediaCellular)
+                val nextMediaWatermark = syncMediaFiles(
+                    uid = uid,
+                    wifiOnly = settings.cloudWifiOnlyMedia,
+                    forceCellular = forceMediaCellular,
+                    lastMediaPullWatermarkMs = prevMediaWatermark,
+                    forceFullResync = forceFullResync
+                )
+                if (nextMediaWatermark > prevMediaWatermark) {
+                    settingsStore.setMediaPullWatermarkMs(nextMediaWatermark)
+                }
             }
 
             // 5. Reschedule alarms & timers if remote changes arrived
-            if (pulledCount > 0) {
+            if (pullResult.appliedCount > 0) {
                 AlarmScheduler.rescheduleAllEnabled(context)
                 val latest = settingsStore.settingsFlow.first()
                 AlarmScheduler.scheduleNightlySummary(
@@ -235,7 +335,7 @@ class CloudSyncEngine(
             val now = System.currentTimeMillis()
             settingsStore.setLastSyncedAtMs(now)
             _uiState.update { it.copy(isSyncing = false, lastSyncedAtMs = now, errorMessage = null) }
-            Log.i(TAG, "Full sync completed cleanly (pulled=$pulledCount)")
+            Log.i(TAG, "Delta sync completed (pulled=${pullResult.appliedCount}, pushed=$pushedCount, full=$forceFullResync)")
         } catch (e: CancellationException) {
             _uiState.update { it.copy(isSyncing = false) }
             throw e
@@ -252,6 +352,12 @@ class CloudSyncEngine(
             }
         }
     }
+
+    private data class PullStructuredResult(
+        val appliedCount: Int,
+        val maxUpdatedAtMs: Long,
+        val remoteUpdatedAtById: Map<String, Long>
+    )
 
     private suspend fun getOrCreateMeta(
         entityType: String,
@@ -334,105 +440,167 @@ class CloudSyncEngine(
     private suspend fun pushStructuredRecords(
         uid: String,
         settings: AppSettings,
-        keyToSyncId: Map<String, String>
-    ) {
+        keyToSyncId: Map<String, String>,
+        remoteUpdatedAtFromPull: Map<String, Long>,
+        forceFullResync: Boolean
+    ): Int {
         val col = syncItemsCollection(uid)
-        val existingRemoteUpdatedAt = mutableMapOf<String, Long>()
-        val existingSnap = col.get().await()
-        existingSnap.documents.forEach { doc ->
-            existingRemoteUpdatedAt[doc.id] = (doc.get("updatedAtMs") as? Number)?.toLong() ?: 0L
-        }
+        val now = System.currentTimeMillis()
+        var pushed = 0
 
-        suspend fun upsertIfNewer(syncId: String, entityType: String, updatedAtMs: Long, deleted: Boolean, payload: String) {
+        suspend fun pushIfDirty(
+            meta: SyncMetadataEntity,
+            entityType: String,
+            sourceUpdatedAtMs: Long,
+            payload: String
+        ) {
             if (payload.length > 95_000) return
-            val remoteTs = existingRemoteUpdatedAt[syncId]
-            if (remoteTs != null && remoteTs >= updatedAtMs) return
-            val docRef = col.document(syncId)
-            if (remoteTs == null) {
+            val payloadHash = RemoteAlarmSyncPolicy.sha256Hex(payload).take(16)
+            val isDirty = CloudSyncPolicy.shouldPushStructuredRecord(
+                lastSyncedStatus = meta.cloudStatus,
+                lastSyncedHash = meta.remoteSha256,
+                currentPayloadHash = payloadHash,
+                deleted = meta.deleted,
+                isForceFullResync = forceFullResync
+            )
+            if (!isDirty) return
+
+            val candidateUpdatedAt = maxOf(meta.updatedAtMs, sourceUpdatedAtMs, now)
+            val remoteTs = remoteUpdatedAtFromPull[meta.syncId]
+            if (remoteTs != null && remoteTs >= candidateUpdatedAt && !forceFullResync) return
+
+            val docRef = col.document(meta.syncId)
+            val knownRemoteExists = meta.cloudStatus == MediaCloudStatus.SYNCED.name || remoteTs != null
+            if (knownRemoteExists) {
+                try {
+                    docRef.update(
+                        mapOf(
+                            "updatedAtMs" to candidateUpdatedAt,
+                            "deleted" to meta.deleted,
+                            "payload" to payload,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } catch (notFound: FirebaseFirestoreException) {
+                    if (notFound.code != FirebaseFirestoreException.Code.NOT_FOUND) throw notFound
+                    docRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "entityType" to entityType,
+                            "updatedAtMs" to candidateUpdatedAt,
+                            "deleted" to meta.deleted,
+                            "payload" to payload,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            } else {
                 docRef.set(
                     mapOf(
                         "userId" to uid,
                         "entityType" to entityType,
-                        "updatedAtMs" to updatedAtMs.coerceAtLeast(0L),
-                        "deleted" to deleted,
+                        "updatedAtMs" to candidateUpdatedAt,
+                        "deleted" to meta.deleted,
                         "payload" to payload,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-            } else {
-                docRef.update(
-                    mapOf(
-                        "updatedAtMs" to updatedAtMs.coerceAtLeast(0L),
-                        "deleted" to deleted,
-                        "payload" to payload,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
             }
+
+            room.syncMetadataDao().upsert(
+                meta.copy(
+                    updatedAtMs = candidateUpdatedAt,
+                    cloudStatus = MediaCloudStatus.SYNCED.name,
+                    remoteSha256 = payloadHash
+                )
+            )
+            pushed++
         }
 
-        // Push in dependency order
+        // Push in dependency order (zero remote reads!)
         room.slotDao().getAll().forEach { s ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.SLOT, s.id.toString()) ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.SLOT, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeSlot(s))
+            pushIfDirty(m, SyncEntityType.SLOT, m.updatedAtMs, CloudSyncCodec.encodeSlot(s))
         }
         room.habitDao().getAll().forEach { h ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.HABIT, h.id.toString()) ?: return@forEach
             val slotSyncId = keyToSyncId["${SyncEntityType.SLOT}:${h.slotId}"] ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.HABIT, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeHabit(h, slotSyncId))
+            pushIfDirty(m, SyncEntityType.HABIT, maxOf(m.updatedAtMs, h.createdAt), CloudSyncCodec.encodeHabit(h, slotSyncId))
         }
         room.dayEntryDao().getAll().forEach { e ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.DAY_ENTRY, "${e.date}_${e.habitId}") ?: return@forEach
             val habitSyncId = keyToSyncId["${SyncEntityType.HABIT}:${e.habitId}"] ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.DAY_ENTRY, maxOf(m.updatedAtMs, e.updatedAt), m.deleted, CloudSyncCodec.encodeDayEntry(e, habitSyncId))
+            pushIfDirty(m, SyncEntityType.DAY_ENTRY, maxOf(m.updatedAtMs, e.updatedAt), CloudSyncCodec.encodeDayEntry(e, habitSyncId))
         }
         room.dayNoteDao().getAll().forEach { n ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.DAY_NOTE, n.date) ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.DAY_NOTE, maxOf(m.updatedAtMs, n.updatedAt), m.deleted, CloudSyncCodec.encodeDayNote(n))
+            pushIfDirty(m, SyncEntityType.DAY_NOTE, maxOf(m.updatedAtMs, n.updatedAt), CloudSyncCodec.encodeDayNote(n))
         }
         room.goalDao().getAll().forEach { g ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.GOAL, g.id.toString()) ?: return@forEach
             val parentSync = g.parentGoalId?.let { keyToSyncId["${SyncEntityType.GOAL}:$it"] }
-            upsertIfNewer(m.syncId, SyncEntityType.GOAL, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeGoal(g, parentSync))
+            pushIfDirty(m, SyncEntityType.GOAL, maxOf(m.updatedAtMs, g.createdAt), CloudSyncCodec.encodeGoal(g, parentSync))
         }
         room.reminderDao().getAll().forEach { r ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.REMINDER, r.id.toString()) ?: return@forEach
             val habitSyncId = keyToSyncId["${SyncEntityType.HABIT}:${r.habitId}"] ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.REMINDER, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeReminder(r, habitSyncId))
+            pushIfDirty(m, SyncEntityType.REMINDER, m.updatedAtMs, CloudSyncCodec.encodeReminder(r, habitSyncId))
         }
         room.clockAlarmDao().getAll().forEach { a ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.CLOCK_ALARM, a.id.toString()) ?: return@forEach
             val linkedSync = a.linkedHabitId?.let { keyToSyncId["${SyncEntityType.HABIT}:$it"] }
-            upsertIfNewer(m.syncId, SyncEntityType.CLOCK_ALARM, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeClockAlarm(a, linkedSync))
+            pushIfDirty(m, SyncEntityType.CLOCK_ALARM, maxOf(m.updatedAtMs, a.createdAt), CloudSyncCodec.encodeClockAlarm(a, linkedSync))
         }
         room.timerDao().getAll().forEach { t ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.TIMER, t.id.toString()) ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.TIMER, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeTimer(t))
+            pushIfDirty(m, SyncEntityType.TIMER, maxOf(m.updatedAtMs, t.createdAt), CloudSyncCodec.encodeTimer(t))
         }
         room.timerPresetDao().getAll().forEach { p ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.TIMER_PRESET, p.id.toString()) ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.TIMER_PRESET, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeTimerPreset(p))
+            pushIfDirty(m, SyncEntityType.TIMER_PRESET, m.updatedAtMs, CloudSyncCodec.encodeTimerPreset(p))
         }
         room.worldCityDao().getAll().forEach { c ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.WORLD_CITY, c.cityKey) ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.WORLD_CITY, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeWorldCity(c))
+            pushIfDirty(m, SyncEntityType.WORLD_CITY, m.updatedAtMs, CloudSyncCodec.encodeWorldCity(c))
         }
         room.streakFreezeDao().getAll().forEach { f ->
             val m = room.syncMetadataDao().getByLocal(SyncEntityType.STREAK_FREEZE, "${f.date}_${f.habitId}") ?: return@forEach
             val habitSyncId = keyToSyncId["${SyncEntityType.HABIT}:${f.habitId}"] ?: return@forEach
-            upsertIfNewer(m.syncId, SyncEntityType.STREAK_FREEZE, m.updatedAtMs, m.deleted, CloudSyncCodec.encodeStreakFreeze(f, habitSyncId))
+            pushIfDirty(m, SyncEntityType.STREAK_FREEZE, maxOf(m.updatedAtMs, f.createdAt), CloudSyncCodec.encodeStreakFreeze(f, habitSyncId))
         }
         val settingsMeta = room.syncMetadataDao().getByLocal(SyncEntityType.SETTINGS, "app")
         if (settingsMeta != null) {
-            upsertIfNewer(SETTINGS_SYNC_ID, SyncEntityType.SETTINGS, settingsMeta.updatedAtMs, false, CloudSyncCodec.encodeSettings(settings))
+            pushIfDirty(settingsMeta, SyncEntityType.SETTINGS, settingsMeta.updatedAtMs, CloudSyncCodec.encodeSettings(settings))
         }
+        return pushed
     }
 
-    private suspend fun pullStructuredRecords(uid: String, currentSettings: AppSettings): Int {
-        val snap = syncItemsCollection(uid).get().await()
-        if (snap.isEmpty) return 0
+    private suspend fun pullStructuredRecords(
+        uid: String,
+        currentSettings: AppSettings,
+        lastPullWatermarkMs: Long
+    ): PullStructuredResult {
+        val col = syncItemsCollection(uid)
+        val afterMs = CloudSyncPolicy.computeIncrementalQueryAfterMs(lastPullWatermarkMs)
+        val snap = if (afterMs != null) {
+            col.whereGreaterThan("updatedAtMs", afterMs).get().await()
+        } else {
+            col.get().await()
+        }
+        if (snap.isEmpty) {
+            return PullStructuredResult(appliedCount = 0, maxUpdatedAtMs = lastPullWatermarkMs, remoteUpdatedAtById = emptyMap())
+        }
         val docs = snap.documents
+        val remoteUpdatedAtById = HashMap<String, Long>(docs.size)
+        var maxRemoteTs = lastPullWatermarkMs
+        docs.forEach { d ->
+            val ts = (d.get("updatedAtMs") as? Number)?.toLong() ?: 0L
+            remoteUpdatedAtById[d.id] = ts
+            if (ts > maxRemoteTs) maxRemoteTs = ts
+        }
+
         val order = listOf(
             SyncEntityType.SLOT,
             SyncEntityType.HABIT,
@@ -454,11 +622,18 @@ class CloudSyncEngine(
             val typeDocs = grouped[type].orEmpty()
             for (doc in typeDocs) {
                 val syncId = doc.id
-                val remoteTs = (doc.get("updatedAtMs") as? Number)?.toLong() ?: 0L
+                val remoteTs = remoteUpdatedAtById[syncId] ?: 0L
                 val deleted = doc.getBoolean("deleted") == true
                 val payload = doc.getString("payload") ?: continue
+                val payloadHash = RemoteAlarmSyncPolicy.sha256Hex(payload).take(16)
                 val localMeta = room.syncMetadataDao().getBySyncId(syncId)
-                if (localMeta != null && localMeta.updatedAtMs >= remoteTs) continue
+                if (localMeta != null && localMeta.updatedAtMs >= remoteTs) {
+                    // Mark confirmed remote existence so subsequent edits use update() with zero reads
+                    if (localMeta.cloudStatus != MediaCloudStatus.SYNCED.name) {
+                        room.syncMetadataDao().upsert(localMeta.copy(cloudStatus = MediaCloudStatus.SYNCED.name))
+                    }
+                    continue
+                }
 
                 val localKey = applyRemoteRecord(type, payload, localMeta?.localKey, deleted, currentSettings)
                 if (localKey != null) {
@@ -468,14 +643,20 @@ class CloudSyncEngine(
                             localKey = localKey,
                             syncId = syncId,
                             updatedAtMs = remoteTs,
-                            deleted = deleted
+                            deleted = deleted,
+                            cloudStatus = MediaCloudStatus.SYNCED.name,
+                            remoteSha256 = payloadHash
                         )
                     )
                     applied++
                 }
             }
         }
-        return applied
+        return PullStructuredResult(
+            appliedCount = applied,
+            maxUpdatedAtMs = maxRemoteTs,
+            remoteUpdatedAtById = remoteUpdatedAtById
+        )
     }
 
     private suspend fun applyRemoteRecord(
@@ -635,16 +816,34 @@ class CloudSyncEngine(
         }
     }.getOrNull()
 
-    private suspend fun syncMediaFiles(uid: String, wifiOnly: Boolean, forceCellular: Boolean) {
+    private suspend fun syncMediaFiles(
+        uid: String,
+        wifiOnly: Boolean,
+        forceCellular: Boolean,
+        lastMediaPullWatermarkMs: Long,
+        forceFullResync: Boolean
+    ): Long {
         val effectiveWifiOnly = wifiOnly && !forceCellular
-        val remoteSnap = mediaFilesCollection(uid).get().await()
+        val afterMs = if (forceFullResync) null else CloudSyncPolicy.computeIncrementalQueryAfterMs(lastMediaPullWatermarkMs)
+        val col = mediaFilesCollection(uid)
+        val remoteSnap = if (afterMs != null) {
+            col.whereGreaterThan("updatedAtMs", afterMs).get().await()
+        } else {
+            col.get().await()
+        }
         val remoteDocsById = remoteSnap.documents.associateBy { it.id }
+        var maxRemoteTs = lastMediaPullWatermarkMs
+        remoteSnap.documents.forEach { d ->
+            val ts = (d.get("updatedAtMs") as? Number)?.toLong() ?: 0L
+            if (ts > maxRemoteTs) maxRemoteTs = ts
+        }
 
-        // 1. Push local voice notes that aren't synced yet
+        // 1. Push ONLY local voice notes that aren't already marked SYNCED
         val localVoiceNotes = room.voiceNoteDao().getAll()
         for (vn in localVoiceNotes) {
             val meta = getOrCreateMeta(SyncEntityType.VOICE_NOTE, vn.id.toString(), vn.createdAt)
             if (meta.deleted) continue
+            if (!forceFullResync && meta.statusEnum() == MediaCloudStatus.SYNCED) continue
             val remote = remoteDocsById[meta.syncId]
             val remoteStatus = remote?.getString("uploadStatus")
             val f = File(vn.filePath)
@@ -663,11 +862,12 @@ class CloudSyncEngine(
             }
         }
 
-        // 2. Push local day photos that aren't synced yet
+        // 2. Push ONLY local day photos that aren't already marked SYNCED
         val localPhotos = room.dayPhotoDao().getAll()
         for (photo in localPhotos) {
             val meta = getOrCreateMeta(SyncEntityType.DAY_PHOTO, photo.id.toString(), photo.createdAt)
             if (meta.deleted) continue
+            if (!forceFullResync && meta.statusEnum() == MediaCloudStatus.SYNCED) continue
             val remote = remoteDocsById[meta.syncId]
             val remoteStatus = remote?.getString("uploadStatus")
             val f = File(photo.filePath)
@@ -774,5 +974,6 @@ class CloudSyncEngine(
                 )
             }
         }
+        return maxRemoteTs
     }
 }

@@ -612,6 +612,17 @@ private fun AlarmFullScreenContent(
                             }
                         }
                     }
+                    if (showHabitDone) {
+                        Text(
+                            text = strings.alarmHabitActionHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.82f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("alarm_habit_action_hint")
+                        )
+                    }
                 }
             }
         }

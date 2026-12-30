@@ -1,7 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +58,7 @@ private data class AgendaDayBucket(
 /**
  * Google Calendar-style Agenda ("Terminübersicht") view showing the next 30 days.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CalendarAgendaView(
     anchorDate: DateKey,
@@ -58,9 +66,11 @@ fun CalendarAgendaView(
     entriesByDate: Map<String, Map<Long, DayEntryEntity>>,
     onOpenDay: (DateKey) -> Unit,
     onHabitClick: (HabitEntity, DateKey) -> Unit,
+    onHabitLongClick: ((HabitEntity, DateKey) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val haptic = LocalHapticFeedback.current
     val today = remember { DateKey.today() }
 
     val buckets = remember(anchorDate, habits) {
@@ -162,14 +172,27 @@ fun CalendarAgendaView(
                             color = color.copy(alpha = if (done) 0.14f else 0.22f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onHabitClick(habit, bucket.date) }
+                                .combinedClickable(
+                                    onClick = { onHabitClick(habit, bucket.date) },
+                                    onLongClick = onHabitLongClick?.let { callback ->
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            callback(habit, bucket.date)
+                                        }
+                                    }
+                                )
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(
+                                        start = 12.dp,
+                                        end = if (onHabitLongClick != null) 2.dp else 12.dp,
+                                        top = 6.dp,
+                                        bottom = 6.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -207,6 +230,19 @@ fun CalendarAgendaView(
                                     tint = if (done) color else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
+                                if (onHabitLongClick != null) {
+                                    IconButton(
+                                        onClick = { onHabitLongClick(habit, bucket.date) },
+                                        modifier = Modifier.testTag("agenda_habit_menu_${habit.id}_${bucket.date.toIsoString()}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.MoreVert,
+                                            contentDescription = strings.habitQuickActionsTitle,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

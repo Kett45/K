@@ -282,7 +282,7 @@ data class DayNoteEntity(
 @Immutable
 @Entity(
     tableName = "goals",
-    indices = [Index("scope", "periodKey"), Index("parentGoalId")]
+    indices = [Index("scope", "periodKey"), Index("parentGoalId"), Index("linkedGroupId")]
 )
 data class GoalEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -295,7 +295,8 @@ data class GoalEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val carriedOverFrom: String? = null,
     val category: String? = null, // Optional project/area tag (e.g. Health, Work, Finance)
-    val targetDate: String? = null // Optional deadline YYYY-MM-DD
+    val targetDate: String? = null, // Optional deadline YYYY-MM-DD
+    val linkedGroupId: String? = null // Shared group UUID linking synced copies across periods
 ) {
     @delegate:Transient
     private val cachedGoalScope: GoalScope by lazy(LazyThreadSafetyMode.PUBLICATION) {
