@@ -164,16 +164,6 @@ private fun computeTimelineMetrics(
     )
 }
 
-@Composable
-private fun formatRemainingText(remainingMinutes: Int, isInSleep: Boolean): String {
-    val strings = LocalAppStrings.current
-    if (isInSleep || remainingMinutes <= 0) return strings.timelineDoneForToday
-    val h = remainingMinutes / 60
-    val m = remainingMinutes % 60
-    return if (h > 0) "$h${strings.timelineHoursShort} $m${strings.timelineMinutesShort}"
-    else "$m${strings.timelineMinutesShort}"
-}
-
 /**
  * Flat, opaque, zero-overlap Top 24-Hour Day Timeline Bar placed cleanly inside Scaffold topBar.
  * No floating transparency, no double clipping, and no stencil clipPath in Canvas.
