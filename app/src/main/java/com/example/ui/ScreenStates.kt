@@ -48,7 +48,8 @@ data class MonthUiState(
     val selectedMonth: MonthKey = MonthKey.current(),
     val monthGridSummaries: Map<String, DaySummary> = emptyMap(),
     val topActiveStreak: Int = 0,
-    val selectedMonthFreezeBudget: FreezeBudget = FreezeBudget(0, 0, 0, 0, 0)
+    val selectedMonthFreezeBudget: FreezeBudget = FreezeBudget(0, 0, 0, 0, 0),
+    val reminders: List<ReminderEntity> = emptyList()
 )
 
 @Immutable

@@ -26,6 +26,7 @@ class SettingsStore(private val context: Context) {
         private const val KEY_FAST_THEME_MODE = "fast_theme_mode"
         private const val KEY_FAST_FONT_STYLE = "fast_font_style"
         private const val KEY_FAST_DEVICE_ID = "fast_device_id"
+        private const val KEY_CALENDAR_HOUR_HEIGHT_DP = "calendar_hour_height_dp"
 
         fun readCachedThemeMode(context: Context): ThemeMode {
             val raw = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
@@ -51,6 +52,20 @@ class SettingsStore(private val context: Context) {
             context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_FAST_FONT_STYLE, style.name)
+                .apply()
+        }
+
+        fun readCalendarHourHeightDp(context: Context): Float {
+            val raw = context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                .getFloat(KEY_CALENDAR_HOUR_HEIGHT_DP, 60f)
+            return if (raw.isFinite()) raw.coerceIn(22f, 112f) else 60f
+        }
+
+        fun writeCalendarHourHeightDp(context: Context, dp: Float) {
+            val safe = if (dp.isFinite()) dp.coerceIn(22f, 112f) else 60f
+            context.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putFloat(KEY_CALENDAR_HOUR_HEIGHT_DP, safe)
                 .apply()
         }
 

@@ -1,6 +1,6 @@
 # عاداتي | Adaty
 
-**رابط التحميل المباشر الدائم من المستودع (يعمل فوراً بعد المزامنة — الإصدار الحالي `v3.6` Build `26`):**
+**رابط التحميل المباشر الدائم من المستودع (يعمل فوراً بعد المزامنة — الإصدار الحالي `v3.7` Build `27`):**
 [تحميل Adaty.apk مباشرة](https://github.com/Kett45/K/raw/main/releases/Adaty.apk)
 https://github.com/Kett45/K/raw/main/releases/Adaty.apk
 
@@ -53,10 +53,10 @@ base64 -w 0 debug.keystore
 ```
 
 ### بعد إضافة الأسرار (خطوة مهمة)
-اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء وتحديث `releases/Adaty.apk` وملف الإصدار الثابت `Adaty.apk` (`v3.6 · 26`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
+اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء وتحديث `releases/Adaty.apk` وملف الإصدار الثابت `Adaty.apk` (`v3.7 · 27`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
 
 - **ملاحظة `SHA-1`:** إذا استخدمت مفتاح إصدار جديد (`my-upload-key.jks`) بدلاً من `debug.keystore`، استخرج بصمته بأمر `keytool -list -v -keystore my-upload-key.jks` وأضفها في **Firebase Console → Project Settings → Your apps → Android (`com.aistudio.adaty.k9m4vx`) → Add fingerprint**.
 
 ## التحقق من التفعيل
-- **داخل التطبيق:** افتح **الإعدادات**؛ ستجد شارة **`v3.6 · 26`** أعلى الصفحة، وداخل بطاقة الحساب ستظهر **`Firebase bereit`** (أو **`Verbunden`** بعد تسجيل الدخول) بدلاً من **`Firebase fehlt`**.
-- **في GitHub Actions:** افتح ملخص آخر تشغيل وتأكد أن `Firebase Config` ليست `missing_local_only` وأن `Version` هي **`v3.6 (build 26)`**، ثم حمّل النسخة من رابط **Direct Downloads (No Cache)** في ملخص التشغيل أو من **Releases → Latest**.
+- **داخل التطبيق:** افتح **الإعدادات**؛ ستجد شارة **`v3.7 · 27`** أعلى الصفحة، وداخل بطاقة الحساب ستظهر **`Firebase bereit`** (أو **`Verbunden`** بعد تسجيل الدخول) بدلاً من **`Firebase fehlt`**.
+- **في GitHub Actions:** افتح ملخص آخر تشغيل وتأكد أن `Firebase Config` ليست `missing_local_only` وأن `Version` هي **`v3.7 (build 27)`**، ثم حمّل النسخة من رابط **Direct Downloads (No Cache)** في ملخص التشغيل أو من **Releases → Latest**.

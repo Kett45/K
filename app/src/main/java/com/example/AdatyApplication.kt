@@ -59,6 +59,10 @@ class AdatyApplication : Application() {
         appScope.launch {
             repository.ensureDefaultSlots()
             repository.ensureDefaultTimerPresets()
+            // Clean up any pre-existing duplicates safely before alarms/sync run
+            runCatching {
+                com.example.cloud.CloudDeduplicator.deduplicateLocalDatabase(database)
+            }
             // Let first UI frame draw cleanly before scanning full history & scheduling alarms
             delay(850L)
             val settings = runCatching {

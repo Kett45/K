@@ -530,7 +530,10 @@ fun AdatyAppRoot(
                     }
                 },
                 bottomBar = {
-                    if (currentRoute != AdatyRoutes.DOCUMENTS) {
+                    val isStandaloneFullPage = currentRoute == AdatyRoutes.DOCUMENTS ||
+                        currentRoute == AdatyRoutes.GOALS ||
+                        currentRoute == AdatyRoutes.ANALYTICS
+                    if (!isStandaloneFullPage) {
                         val onOpenQuickCamera = remember(modalState) {
                             { modalState.showQuickCamera = true }
                         }

@@ -286,6 +286,12 @@ class CloudSyncEngine(
             // 1. Pull remote structured deltas FIRST using a single-field watermark query (zero composite index!)
             val pullResult = pullStructuredRecords(uid, settings, prevItemsWatermark)
 
+            // 1b. Merge any duplicate slots/habits/reminders/goals/alarms/presets locally (preserving all progress)
+            val dedupReport = CloudDeduplicator.deduplicateLocalDatabase(room)
+            if (dedupReport.totalMerged > 0) {
+                Log.i(TAG, "Auto-merged duplicates after pull: $dedupReport")
+            }
+
             // 2. Ensure sync metadata exists for all local structured records (includes newly pulled items)
             val metaMap = ensureLocalStructuredMetadata(settings)
 
@@ -321,8 +327,8 @@ class CloudSyncEngine(
                 }
             }
 
-            // 5. Reschedule alarms & timers if remote changes arrived
-            if (pullResult.appliedCount > 0) {
+            // 5. Reschedule alarms & timers and refresh widgets if remote changes or dedup occurred
+            if (pullResult.appliedCount > 0 || dedupReport.totalMerged > 0) {
                 AlarmScheduler.rescheduleAllEnabled(context)
                 val latest = settingsStore.settingsFlow.first()
                 AlarmScheduler.scheduleNightlySummary(
@@ -330,6 +336,7 @@ class CloudSyncEngine(
                     latest.nightlySummaryEnabled,
                     latest.nightlySummaryMinutes
                 )
+                com.example.widget.WidgetUpdater.refreshAll(context)
             }
 
             val now = System.currentTimeMillis()
@@ -367,10 +374,15 @@ class CloudSyncEngine(
     ): SyncMetadataEntity {
         val existing = room.syncMetadataDao().getByLocal(entityType, localKey)
         if (existing != null) return existing
+        val resolvedId = if (preferredSyncId != null && room.syncMetadataDao().getBySyncId(preferredSyncId) == null) {
+            preferredSyncId
+        } else {
+            newSyncId(entityType)
+        }
         val created = SyncMetadataEntity(
             entityType = entityType,
             localKey = localKey,
-            syncId = preferredSyncId ?: newSyncId(entityType),
+            syncId = resolvedId,
             updatedAtMs = defaultUpdatedAt.coerceAtLeast(1L),
             deleted = false
         )
@@ -387,7 +399,8 @@ class CloudSyncEngine(
         }
 
         room.slotDao().getAll().forEach { s ->
-            val m = getOrCreateMeta(SyncEntityType.SLOT, s.id.toString(), now)
+            val preferred = CloudDeduplicator.deterministicSlotSyncId(s)
+            val m = getOrCreateMeta(SyncEntityType.SLOT, s.id.toString(), now, preferredSyncId = preferred)
             putKey(SyncEntityType.SLOT, s.id.toString(), m.syncId)
         }
         room.habitDao().getAll().forEach { h ->
@@ -574,6 +587,35 @@ class CloudSyncEngine(
         if (settingsMeta != null) {
             pushIfDirty(settingsMeta, SyncEntityType.SETTINGS, settingsMeta.updatedAtMs, CloudSyncCodec.encodeSettings(settings))
         }
+
+        // Push pending deduplication/deletion tombstones exactly once so peer devices drop duplicates too
+        val pendingTombstones = room.syncMetadataDao().getAll().filter { m ->
+            m.deleted && m.remoteSha256 != "tombstone_sent" && m.cloudStatus == MediaCloudStatus.SYNCED.name
+        }
+        for (tomb in pendingTombstones) {
+            runCatching {
+                val ts = maxOf(tomb.updatedAtMs, now)
+                col.document(tomb.syncId).update(
+                    mapOf(
+                        "updatedAtMs" to ts,
+                        "deleted" to true,
+                        "payload" to "{}",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                room.syncMetadataDao().upsert(
+                    tomb.copy(
+                        updatedAtMs = ts,
+                        remoteSha256 = "tombstone_sent"
+                    )
+                )
+                pushed++
+            }.onFailure { err ->
+                if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                    room.syncMetadataDao().deleteBySyncId(tomb.syncId)
+                }
+            }
+        }
         return pushed
     }
 
@@ -673,9 +715,12 @@ class CloudSyncEngine(
                     room.slotDao().getAll().firstOrNull { it.id == existingId }?.let { room.slotDao().delete(it) }
                     return@runCatching existingLocalKey
                 }
-                val entity = CloudSyncCodec.decodeSlot(payload, existingId)
-                val id = if (existingId > 0L) {
-                    room.slotDao().update(entity); existingId
+                val candidate = CloudSyncCodec.decodeSlot(payload, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalSlotMatch(room, candidate) ?: 0L
+                val entity = candidate.copy(id = targetId)
+                val id = if (targetId > 0L) {
+                    room.slotDao().update(entity); targetId
                 } else {
                     room.slotDao().insert(entity)
                 }
@@ -691,9 +736,12 @@ class CloudSyncEngine(
                     room.habitDao().getById(existingId)?.let { room.habitDao().delete(it) }
                     return@runCatching existingLocalKey
                 }
-                val entity = CloudSyncCodec.decodeHabit(payload, slotId, existingId)
-                val id = if (existingId > 0L) {
-                    room.habitDao().update(entity); existingId
+                val candidate = CloudSyncCodec.decodeHabit(payload, slotId, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalHabitMatch(room, candidate) ?: 0L
+                val entity = candidate.copy(id = targetId)
+                val id = if (targetId > 0L) {
+                    room.habitDao().update(entity); targetId
                 } else {
                     room.habitDao().insert(entity)
                 }
@@ -707,7 +755,10 @@ class CloudSyncEngine(
                 if (deleted) {
                     room.dayEntryDao().delete(date, habitId)
                 } else {
-                    room.dayEntryDao().upsert(CloudSyncCodec.decodeDayEntry(payload, habitId))
+                    val incoming = CloudSyncCodec.decodeDayEntry(payload, habitId)
+                    val existing = room.dayEntryDao().getEntry(date, habitId)
+                    val merged = CloudDeduplicator.mergeDayEntries(existing, incoming, habitId)
+                    room.dayEntryDao().upsert(merged)
                 }
                 "${date}_$habitId"
             }
@@ -725,9 +776,12 @@ class CloudSyncEngine(
                     room.goalDao().getAll().firstOrNull { it.id == existingId }?.let { room.goalDao().delete(it) }
                     return@runCatching existingLocalKey
                 }
-                val entity = CloudSyncCodec.decodeGoal(payload, parentId, existingId)
-                val id = if (existingId > 0L) {
-                    room.goalDao().update(entity); existingId
+                val candidate = CloudSyncCodec.decodeGoal(payload, parentId, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalGoalMatch(room, candidate) ?: 0L
+                val entity = candidate.copy(id = targetId)
+                val id = if (targetId > 0L) {
+                    room.goalDao().update(entity); targetId
                 } else {
                     room.goalDao().insert(entity)
                 }
@@ -742,8 +796,10 @@ class CloudSyncEngine(
                     room.reminderDao().getById(existingId)?.let { room.reminderDao().delete(it) }
                     return@runCatching existingLocalKey
                 }
-                val entity = CloudSyncCodec.decodeReminder(payload, habitId, existingId)
-                room.reminderDao().upsert(entity).toString()
+                val candidate = CloudSyncCodec.decodeReminder(payload, habitId, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalReminderMatch(room, candidate) ?: 0L
+                room.reminderDao().upsert(candidate.copy(id = targetId)).toString()
             }
             SyncEntityType.CLOCK_ALARM -> {
                 val obj = JSONObject(payload)
@@ -754,8 +810,10 @@ class CloudSyncEngine(
                     room.clockAlarmDao().getById(existingId)?.let { room.clockAlarmDao().delete(it) }
                     return@runCatching existingLocalKey
                 }
-                val entity = CloudSyncCodec.decodeClockAlarm(payload, linkedHabitId, existingId)
-                room.clockAlarmDao().upsert(entity).toString()
+                val candidate = CloudSyncCodec.decodeClockAlarm(payload, linkedHabitId, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalClockAlarmMatch(room, candidate) ?: 0L
+                room.clockAlarmDao().upsert(candidate.copy(id = targetId)).toString()
             }
             SyncEntityType.TIMER -> {
                 val existingId = existingLocalKey?.toLongOrNull() ?: 0L
@@ -777,9 +835,12 @@ class CloudSyncEngine(
                     room.timerPresetDao().getAll().firstOrNull { it.id == existingId }?.let { room.timerPresetDao().delete(it) }
                     return@runCatching existingLocalKey
                 }
-                val entity = CloudSyncCodec.decodeTimerPreset(payload, existingId)
-                val id = if (existingId > 0L) {
-                    room.timerPresetDao().update(entity); existingId
+                val candidate = CloudSyncCodec.decodeTimerPreset(payload, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalTimerPresetMatch(room, candidate) ?: 0L
+                val entity = candidate.copy(id = targetId)
+                val id = if (targetId > 0L) {
+                    room.timerPresetDao().update(entity); targetId
                 } else {
                     room.timerPresetDao().insert(entity)
                 }

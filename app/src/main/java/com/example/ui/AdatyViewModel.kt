@@ -457,10 +457,10 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
 
     val monthUiStateFlow: StateFlow<MonthUiState> = combine(
         combine(repo.settingsFlow, repo.habitsFlow, entriesMapFlow) { s, h, e -> Triple(s, h, e) },
-        combine(repo.goalsFlow, _selectedMonth) { g, m -> g to m },
+        combine(repo.goalsFlow, _selectedMonth, repo.remindersFlow) { g, m, r -> Triple(g, m, r) },
         monthGridSummariesFlow,
         monthStreakFlow
-    ) { (settings, habits, entriesByDate), (goals, selectedMonth), summaries, (topStreak, budget) ->
+    ) { (settings, habits, entriesByDate), (goals, selectedMonth, reminders), summaries, (topStreak, budget) ->
         MonthUiState(
             isLoaded = true,
             settings = settings,
@@ -470,7 +470,8 @@ class AdatyViewModel(application: Application) : AndroidViewModel(application) {
             selectedMonth = selectedMonth,
             monthGridSummaries = summaries,
             topActiveStreak = topStreak,
-            selectedMonthFreezeBudget = budget
+            selectedMonthFreezeBudget = budget,
+            reminders = reminders
         )
     }
         .distinctUntilChanged()

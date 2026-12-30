@@ -407,6 +407,10 @@ fun CalendarHubScreen(
                             habits = uiState.habits,
                             entriesByDate = uiState.entriesByDate,
                             settings = uiState.settings,
+                            reminders = uiState.reminders,
+                            onShiftPeriod = { deltaDays ->
+                                setAnchorDate(anchorDate.plusDays(deltaDays))
+                            },
                             onOpenDay = onOpenDay,
                             onHabitClick = onEditHabit,
                             onEmptyHourClick = onOpenAddHabitAtHour,
