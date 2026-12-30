@@ -1,13 +1,15 @@
 # عاداتي | Adaty
 
-**أحدث نسخة APK مباشرة (بدون تخزين مؤقت — يُحدَّث تلقائياً من GitHub Releases):**
-https://github.com/Kett45/K/releases/latest/download/Adaty-v3.5-b25.apk
+**رابط التحميل المباشر الدائم من المستودع (يعمل فوراً بعد المزامنة — الإصدار الحالي `v3.5` Build `25`):**
+[تحميل Adaty.apk مباشرة](https://github.com/Kett45/K/raw/main/releases/Adaty.apk)
+https://github.com/Kett45/K/raw/main/releases/Adaty.apk
 
-**صفحة الإصدارات (لتحميل آخر نسخة دائماً):**
-https://github.com/Kett45/K/releases/latest
+**رابط التحميل من GitHub Releases (الاسم الثابت بدون 404 بعد اكتمال البناء التلقائي):**
+[تحميل أحدث إصدار من Releases](https://github.com/Kett45/K/releases/latest/download/Adaty.apk)
+https://github.com/Kett45/K/releases/latest/download/Adaty.apk
 
-**الإصدار الحالي في الشفرة:** `v3.5` (Build `25`) — رابط بديل من الفرع:
-`https://github.com/Kett45/K/raw/main/releases/Adaty.apk?v=3.5-b25`
+**صفحة الإصدارات (لمتابعة كل النسخ وملاحظات البناء):**
+https://github.com/Kett45/K/releases
 
 ## حل تعليق «جارٍ التثبيت» ثم الفشل (أندرويد 12–15)
 1. **تأكد من عدم وجود نسخة مخفية بتوقيع مختلف:** افحص **المجلد الآمن (Secure Folder)** أو **ملف العمل (Work Profile)** أو **المرسل المزدوج** واحذف أي نسخة قديمة من «عاداتي» (بدون تفعيل خيار الاحتفاظ ببيانات التطبيق).
@@ -51,7 +53,7 @@ base64 -w 0 debug.keystore
 ```
 
 ### بعد إضافة الأسرار (خطوة مهمة)
-اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء `Adaty-v3.5-b25.apk` و `releases/Adaty.apk` (`v3.5 · 25`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
+اذهب إلى **GitHub → Actions → Build & Publish Adaty APK → Run workflow** لإعادة بناء وتحديث `releases/Adaty.apk` وملف الإصدار الثابت `Adaty.apk` (`v3.5 · 25`) مع تفعيل تسجيل الدخول بحساب Google والمزامنة السحابية.
 
 - **ملاحظة `SHA-1`:** إذا استخدمت مفتاح إصدار جديد (`my-upload-key.jks`) بدلاً من `debug.keystore`، استخرج بصمته بأمر `keytool -list -v -keystore my-upload-key.jks` وأضفها في **Firebase Console → Project Settings → Your apps → Android (`com.aistudio.adaty.k9m4vx`) → Add fingerprint**.
 
