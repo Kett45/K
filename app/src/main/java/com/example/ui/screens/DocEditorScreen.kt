@@ -134,6 +134,7 @@ import com.example.localization.LocalAppStrings
 import com.example.ui.components.DocInlineAudioBlock
 import com.example.ui.components.DocInlineImageBlock
 import com.example.ui.components.DocLiveRecordingBar
+import com.example.ui.components.DocumentSaveRules
 import com.example.ui.components.NoteBlock
 import com.example.ui.components.NoteBlockType
 import com.example.ui.components.RichNoteCodec
@@ -193,8 +194,9 @@ private fun textDirectionFor(text: String, fallbackRtl: Boolean): TextDirection 
 fun DocEditorScreen(
     document: DocumentEntity,
     isRtl: Boolean,
-    onBack: (DocumentEntity) -> Unit,
+    onBack: (DocumentEntity?) -> Unit,
     onSave: (DocumentEntity) -> Unit,
+    onSaveAndExit: (DocumentEntity) -> Unit,
     onExport: (DocumentEntity, String) -> Unit,
     onOpenSchedule: (DocumentEntity) -> Unit,
     onDelete: (DocumentEntity) -> Unit,
@@ -206,15 +208,18 @@ fun DocEditorScreen(
     val scope = rememberCoroutineScope()
 
     val initialEditableTitle = remember(document.id, document.title) {
-        val raw = document.title.trim()
-        if (raw == "Neues Dokument" || raw == "مستند جديد" ||
-            raw == "Unbenanntes Dokument" || raw == "مستند بدون عنوان"
-        ) "" else document.title
+        DocumentSaveRules.effectiveTitle(document.title)
     }
     var title by remember(document.id) { mutableStateOf(initialEditableTitle) }
     var category by remember(document.id) { mutableStateOf(document.category) }
     var pinned by remember(document.id) { mutableStateOf(document.pinned) }
     var blocks by remember(document.id) { mutableStateOf(RichNoteCodec.parse(document.content)) }
+    val initialContentKey = remember(document.id) {
+        DocumentSaveRules.normalizedContentKey(initialEditableTitle, RichNoteCodec.parse(document.content))
+    }
+    val initialCategory = remember(document.id) { document.category.trim() }
+    val initialPinned = remember(document.id) { document.pinned }
+    var isExiting by remember(document.id) { mutableStateOf(false) }
     var selectedIdx by remember(document.id) { mutableIntStateOf(0) }
     var externalSyncVersion by remember(document.id) { mutableIntStateOf(0) }
     var pendingFocusBlockId by remember(document.id) { mutableStateOf<String?>(null) }
@@ -259,12 +264,26 @@ fun DocEditorScreen(
     }
 
     fun snapshotDoc(): DocumentEntity = document.copy(
-        title = title.trim(),
+        title = DocumentSaveRules.effectiveTitle(title),
         category = category.trim(),
         pinned = pinned,
         content = RichNoteCodec.serialize(blocks),
         updatedAt = System.currentTimeMillis()
     )
+
+    fun hasUnsavedChanges(): Boolean {
+        val currentKey = DocumentSaveRules.normalizedContentKey(title, blocks)
+        return currentKey != initialContentKey ||
+            category.trim() != initialCategory ||
+            pinned != initialPinned
+    }
+
+    fun maybeAutoSave() {
+        val snap = snapshotDoc()
+        if (DocumentSaveRules.isWorthSaving(title, blocks)) {
+            onSave(snap)
+        }
+    }
 
     fun commitBlocks(next: List<NoteBlock>, recordUndo: Boolean = true) {
         val safe = if (next.isEmpty()) listOf(NoteBlock()) else next
@@ -305,7 +324,7 @@ fun DocEditorScreen(
         }
         commitBlocks(mutable)
         selectedIdx = insertAt
-        onSave(snapshotDoc())
+        maybeAutoSave()
     }
 
     fun updateBlock(idx: Int, recordUndo: Boolean = true, transform: (NoteBlock) -> NoteBlock) {
@@ -346,7 +365,7 @@ fun DocEditorScreen(
             if (savedFile != null) {
                 if (targetReplace != null && targetReplace in blocks.indices) {
                     updateBlock(targetReplace) { it.copy(mediaPath = savedFile.absolutePath) }
-                    onSave(snapshotDoc())
+                    maybeAutoSave()
                 } else {
                     insertBlockAfterSelected(
                         NoteBlock(type = NoteBlockType.IMAGE, mediaPath = savedFile.absolutePath)
@@ -467,12 +486,45 @@ fun DocEditorScreen(
         }
     }
 
-    fun handleBack() {
+    fun handleSaveAndExit() {
+        if (isExiting) return
+        val snap = snapshotDoc()
+        if (!DocumentSaveRules.isWorthSaving(title, blocks)) {
+            onShowMessage(
+                if (isRtl) "أدخل 3 أحرف على الأقل لحفظ المستند"
+                else "Mindestens 3 Zeichen zum Speichern"
+            )
+            return
+        }
+        isExiting = true
         if (isRecording) {
             audioRecorder.cancel()
             isRecording = false
         }
-        onBack(snapshotDoc())
+        onSaveAndExit(snap)
+    }
+
+    fun handleBack() {
+        if (isExiting) return
+        isExiting = true
+        if (isRecording) {
+            audioRecorder.cancel()
+            isRecording = false
+        }
+        val snap = snapshotDoc()
+        val worthSaving = DocumentSaveRules.isWorthSaving(title, blocks)
+        when {
+            worthSaving && (document.id == 0L || hasUnsavedChanges()) -> onBack(snap)
+            worthSaving -> onBack(null)
+            document.id == 0L -> onBack(null)
+            else -> {
+                onShowMessage(
+                    if (isRtl) "لم يتم حفظ التعديل: أقل من 3 أحرف"
+                    else "Änderung verworfen: mind. 3 Zeichen"
+                )
+                onBack(null)
+            }
+        }
     }
 
     BackHandler(onBack = ::handleBack)
@@ -582,10 +634,8 @@ fun DocEditorScreen(
                     }
 
                     TextButton(
-                        onClick = {
-                            onSave(snapshotDoc())
-                            onShowMessage(if (isRtl) "تم حفظ المستند" else "Gespeichert")
-                        },
+                        onClick = ::handleSaveAndExit,
+                        enabled = !isExiting,
                         modifier = Modifier.testTag("doc_editor_save_btn")
                     ) {
                         Text(strings.save, fontWeight = FontWeight.Bold)
@@ -622,7 +672,7 @@ fun DocEditorScreen(
                                 onClick = {
                                     showMoreMenu = false
                                     pinned = !pinned
-                                    onSave(snapshotDoc())
+                                    maybeAutoSave()
                                 }
                             )
                             DropdownMenuItem(
@@ -1037,7 +1087,7 @@ fun DocEditorScreen(
                 TextButton(onClick = {
                     category = draft.trim()
                     showCategoryDialog = false
-                    onSave(snapshotDoc())
+                    maybeAutoSave()
                 }) { Text(strings.save) }
             },
             dismissButton = {

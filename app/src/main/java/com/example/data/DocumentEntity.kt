@@ -115,6 +115,19 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): DocumentEntity?
 
+    @Query(
+        "SELECT * FROM documents " +
+            "WHERE title = :title AND content = :content AND category = :category " +
+            "AND createdAt >= :minCreatedAt " +
+            "ORDER BY id DESC LIMIT 1"
+    )
+    suspend fun findRecentDuplicate(
+        title: String,
+        content: String,
+        category: String,
+        minCreatedAt: Long
+    ): DocumentEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(doc: DocumentEntity): Long
 

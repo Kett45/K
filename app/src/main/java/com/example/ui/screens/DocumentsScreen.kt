@@ -77,6 +77,7 @@ import com.example.data.DocumentEntity
 import com.example.export.DocumentExporter
 import com.example.localization.LocalAppStrings
 import com.example.ui.DocumentsUiState
+import com.example.ui.components.DocumentSaveRules
 import com.example.ui.components.RichNoteCodec
 import com.example.ui.components.ScreenContentSkeleton
 import com.example.util.DateKey
@@ -84,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 private val DocCardShape = RoundedCornerShape(16.dp)
 private val DocPillShape = RoundedCornerShape(999.dp)
@@ -104,16 +106,23 @@ fun DocumentsScreen(
     val scope = rememberCoroutineScope()
 
     var editingDoc by remember { mutableStateOf<DocumentEntity?>(null) }
+    var editorSessionSeq by remember { mutableIntStateOf(0) }
+    val activeDocIdRef = remember(editorSessionSeq) { AtomicLong(editingDoc?.id ?: 0L) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var menuDoc by remember { mutableStateOf<DocumentEntity?>(null) }
     var scheduleDoc by remember { mutableStateOf<DocumentEntity?>(null) }
 
+    fun openDoc(doc: DocumentEntity) {
+        editorSessionSeq++
+        editingDoc = doc
+    }
+
     LaunchedEffect(initialDocId, uiState.documents) {
         if (initialDocId != null && initialDocId > 0L) {
             val found = uiState.documents.firstOrNull { it.id == initialDocId }
             if (found != null) {
-                editingDoc = found
+                openDoc(found)
                 onInitialDocConsumed()
             }
         }
@@ -146,30 +155,50 @@ fun DocumentsScreen(
     // Active Google Docs–style editor
     val activeDoc = editingDoc
     if (activeDoc != null) {
+        fun saveWithTrackedId(saved: DocumentEntity, afterSaved: ((Long) -> Unit)? = null) {
+            val trackedId = activeDocIdRef.get()
+            val stamped = saved.copy(id = trackedId)
+            if (!DocumentSaveRules.isWorthSaving(stamped)) return
+            onSaveDocument(stamped) { newId ->
+                if (newId > 0L) {
+                    activeDocIdRef.compareAndSet(0L, newId)
+                }
+                afterSaved?.invoke(newId)
+            }
+        }
+
         DocEditorScreen(
             document = activeDoc,
             isRtl = isRtl,
             onBack = { saved ->
-                onSaveDocument(saved, null)
+                if (saved != null) {
+                    saveWithTrackedId(saved)
+                }
                 editingDoc = null
             },
             onSave = { saved ->
-                onSaveDocument(saved) { newId ->
-                    if (editingDoc?.id == 0L) {
-                        editingDoc = saved.copy(id = newId)
-                    }
-                }
+                saveWithTrackedId(saved)
+            },
+            onSaveAndExit = { saved ->
+                saveWithTrackedId(saved)
+                onShowMessage(if (isRtl) "تم حفظ المستند" else "Gespeichert")
+                editingDoc = null
             },
             onExport = { saved, format ->
-                onSaveDocument(saved, null)
-                exportAndShare(saved, format)
+                val stamped = saved.copy(id = activeDocIdRef.get())
+                saveWithTrackedId(stamped)
+                exportAndShare(stamped, format)
             },
             onOpenSchedule = { saved ->
-                onSaveDocument(saved, null)
-                scheduleDoc = saved
+                val stamped = saved.copy(id = activeDocIdRef.get())
+                saveWithTrackedId(stamped)
+                scheduleDoc = stamped
             },
             onDelete = { docToDelete ->
-                onDeleteDocument(docToDelete)
+                val trackedId = activeDocIdRef.get()
+                onDeleteDocument(
+                    if (trackedId > 0L) docToDelete.copy(id = trackedId) else docToDelete
+                )
                 editingDoc = null
             },
             onShowMessage = onShowMessage
@@ -180,8 +209,7 @@ fun DocumentsScreen(
                 document = target,
                 isRtl = isRtl,
                 onSave = { updated ->
-                    onSaveDocument(updated, null)
-                    editingDoc = updated
+                    saveWithTrackedId(updated)
                     scheduleDoc = null
                 },
                 onDismiss = { scheduleDoc = null }
@@ -221,11 +249,13 @@ fun DocumentsScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    editingDoc = DocumentEntity(
-                        title = "",
-                        content = "",
-                        category = selectedCategory.orEmpty(),
-                        repeatType = "UNSCHEDULED"
+                    openDoc(
+                        DocumentEntity(
+                            title = "",
+                            content = "",
+                            category = selectedCategory.orEmpty(),
+                            repeatType = "UNSCHEDULED"
+                        )
                     )
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -361,7 +391,7 @@ fun DocumentsScreen(
                                 color = if (doc.pinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                                 else MaterialTheme.colorScheme.outlineVariant
                             ),
-                            onClick = { editingDoc = doc },
+                            onClick = { openDoc(doc) },
                             modifier = Modifier.fillMaxWidth().testTag("doc_card_${doc.id}")
                         ) {
                             Row(

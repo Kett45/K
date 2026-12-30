@@ -7,12 +7,15 @@ import com.example.alarm.AlarmScheduler
 import com.example.export.ExportBackupManager
 import com.example.export.ExportScope
 import com.example.streak.StreakEngine
+import com.example.ui.components.DocumentSaveRules
 import com.example.util.DateKey
 import com.example.util.MonthKey
 import com.example.widget.WidgetUpdater
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 enum class DayCompletionState { EMPTY, GOOD, MIXED, BAD }
@@ -60,12 +63,38 @@ class AdatyRepository(
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
     val clock: ClockRepository = ClockRepository(context, db, settingsStore)
 
-    suspend fun saveDocument(doc: DocumentEntity): Long {
+    private val documentSaveMutex = Mutex()
+
+    suspend fun saveDocument(doc: DocumentEntity): Long = documentSaveMutex.withLock {
+        val cleanedTitle = DocumentSaveRules.effectiveTitle(doc.title)
+        val normalizedDoc = doc.copy(
+            title = cleanedTitle,
+            category = doc.category.trim()
+        )
+        if (!DocumentSaveRules.isWorthSaving(normalizedDoc)) {
+            return@withLock normalizedDoc.id
+        }
         val now = System.currentTimeMillis()
-        return if (doc.id == 0L) {
-            db.documentDao().insert(doc.copy(createdAt = now, updatedAt = now))
+        if (normalizedDoc.id == 0L) {
+            val recent = db.documentDao().findRecentDuplicate(
+                title = normalizedDoc.title,
+                content = normalizedDoc.content,
+                category = normalizedDoc.category,
+                minCreatedAt = now - 10_000L
+            )
+            if (recent != null) {
+                val merged = normalizedDoc.copy(
+                    id = recent.id,
+                    createdAt = recent.createdAt,
+                    updatedAt = now
+                )
+                db.documentDao().update(merged)
+                recent.id
+            } else {
+                db.documentDao().insert(normalizedDoc.copy(createdAt = now, updatedAt = now))
+            }
         } else {
-            val updated = doc.copy(updatedAt = now)
+            val updated = normalizedDoc.copy(updatedAt = now)
             db.documentDao().update(updated)
             updated.id
         }
