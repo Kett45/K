@@ -7,6 +7,17 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+import com.example.wellbeing.AppProductivityEntity
+import com.example.wellbeing.MovementAnalyticsDao
+import com.example.wellbeing.MovementDailySummaryEntity
+import com.example.wellbeing.MovementSensorStateEntity
+import com.example.wellbeing.MovementSessionEntity
+import com.example.wellbeing.ProductivityDao
+import com.example.wellbeing.UsageAnalyticsDao
+import com.example.wellbeing.UsageDailyAppEntity
+import com.example.wellbeing.UsageDailySummaryEntity
+import com.example.wellbeing.UsageSessionEntity
+
 @Database(
     entities = [
         SlotEntity::class,
@@ -23,9 +34,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimerPresetEntity::class,
         WorldCityEntity::class,
         SyncMetadataEntity::class,
-        DocumentEntity::class
+        DocumentEntity::class,
+        UsageDailySummaryEntity::class,
+        UsageDailyAppEntity::class,
+        UsageSessionEntity::class,
+        MovementDailySummaryEntity::class,
+        MovementSessionEntity::class,
+        MovementSensorStateEntity::class,
+        AppProductivityEntity::class
     ],
-    version = 14,
+    version = 17,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -44,6 +62,9 @@ abstract class AdatyDatabase : RoomDatabase() {
     abstract fun worldCityDao(): WorldCityDao
     abstract fun syncMetadataDao(): SyncMetadataDao
     abstract fun documentDao(): DocumentDao
+    abstract fun usageAnalyticsDao(): UsageAnalyticsDao
+    abstract fun movementAnalyticsDao(): MovementAnalyticsDao
+    abstract fun productivityDao(): ProductivityDao
 
     companion object {
         @Volatile
@@ -273,6 +294,129 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `usage_daily_summaries` (
+                        `dateIso` TEXT NOT NULL,
+                        `totalForegroundMs` INTEGER NOT NULL,
+                        `unlockCount` INTEGER NOT NULL,
+                        `sessionCount` INTEGER NOT NULL,
+                        `longestSessionMs` INTEGER NOT NULL,
+                        `uniqueAppsCount` INTEGER NOT NULL,
+                        `hourlyForegroundMsCsv` TEXT NOT NULL,
+                        `hourlyUnlocksCsv` TEXT NOT NULL,
+                        `lastUpdatedMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`dateIso`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `usage_daily_apps` (
+                        `dateIso` TEXT NOT NULL,
+                        `packageName` TEXT NOT NULL,
+                        `appLabel` TEXT NOT NULL,
+                        `foregroundMs` INTEGER NOT NULL,
+                        `launchCount` INTEGER NOT NULL,
+                        `lastUsedAtMs` INTEGER NOT NULL,
+                        `hourlyForegroundMsCsv` TEXT NOT NULL,
+                        PRIMARY KEY(`dateIso`, `packageName`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_daily_apps_dateIso` ON `usage_daily_apps` (`dateIso`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_daily_apps_packageName` ON `usage_daily_apps` (`packageName`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `usage_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `dateIso` TEXT NOT NULL,
+                        `startTimeMs` INTEGER NOT NULL,
+                        `endTimeMs` INTEGER NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `primaryPackageName` TEXT NOT NULL,
+                        `primaryAppLabel` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_sessions_dateIso` ON `usage_sessions` (`dateIso`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_sessions_primaryPackageName` ON `usage_sessions` (`primaryPackageName`)")
+            }
+        }
+
+        internal val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `movement_daily_summaries` (
+                        `dateIso` TEXT NOT NULL,
+                        `steps` INTEGER NOT NULL,
+                        `estimatedDistanceMeters` REAL NOT NULL,
+                        `walkingDurationMs` INTEGER NOT NULL,
+                        `phoneWhileWalkingSteps` INTEGER NOT NULL,
+                        `phoneWhileWalkingMs` INTEGER NOT NULL,
+                        `phoneWhileWalkingSessions` INTEGER NOT NULL,
+                        `hourlyStepsCsv` TEXT NOT NULL,
+                        `hourlyPhoneWalkMsCsv` TEXT NOT NULL,
+                        `lastUpdatedMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`dateIso`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `movement_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `dateIso` TEXT NOT NULL,
+                        `startTimeMs` INTEGER NOT NULL,
+                        `endTimeMs` INTEGER NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `steps` INTEGER NOT NULL,
+                        `distanceMeters` REAL NOT NULL,
+                        `isPhoneWhileWalking` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_movement_sessions_dateIso` ON `movement_sessions` (`dateIso`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_movement_sessions_isPhoneWhileWalking` ON `movement_sessions` (`isPhoneWhileWalking`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `movement_sensor_state` (
+                        `id` INTEGER NOT NULL,
+                        `lastRawBootCounter` INTEGER NOT NULL,
+                        `lastSampleTimeMs` INTEGER NOT NULL,
+                        `lastSampleDateIso` TEXT NOT NULL,
+                        `strideLengthMeters` REAL NOT NULL,
+                        `dailyStepGoal` INTEGER NOT NULL,
+                        `screenOnActive` INTEGER NOT NULL,
+                        `screenOnStartTimeMs` INTEGER NOT NULL,
+                        `screenOnStartBootCounter` INTEGER NOT NULL,
+                        `trackingStartedDateIso` TEXT NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        internal val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_productivity_categories` (
+                        `packageName` TEXT NOT NULL,
+                        `appLabel` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`packageName`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -293,7 +437,10 @@ abstract class AdatyDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
+                        MIGRATION_15_16,
+                        MIGRATION_16_17
                     )
                     .build()
                     .also { INSTANCE = it }

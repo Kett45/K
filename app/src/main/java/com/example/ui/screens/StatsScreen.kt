@@ -105,7 +105,8 @@ fun StatsScreen(
     onRenameVoiceNote: (VoiceNoteEntity, String) -> Unit,
     onDeleteVoiceNote: (VoiceNoteEntity) -> Unit,
     onExportZip: (ExportScope) -> Unit,
-    onCopyForAi: (ExportScope) -> Unit
+    onCopyForAi: (ExportScope) -> Unit,
+    embeddedInHub: Boolean = false
 ) {
     if (!uiState.isLoaded) {
         ScreenContentSkeleton(cardHeights = listOf(52, 160, 180, 120))
@@ -173,33 +174,37 @@ fun StatsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("stats_back_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back, modifier = Modifier.size(20.dp))
+                if (!embeddedInHub) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("stats_back_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back, modifier = Modifier.size(20.dp))
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = strings.statsTitle,
+                        text = if (embeddedInHub) "${strings.monthName(monthKey.month)} ${monthKey.year}" else strings.statsTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${strings.monthName(monthKey.month)} ${monthKey.year}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    if (!embeddedInHub) {
+                        Text(
+                            text = "${strings.monthName(monthKey.month)} ${monthKey.year}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             Row {
-                IconButton(onClick = { onShiftMonth(-1) }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onShiftMonth(-1) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month", modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { onShiftMonth(1) }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onShiftMonth(1) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month", modifier = Modifier.size(20.dp))
                 }
             }

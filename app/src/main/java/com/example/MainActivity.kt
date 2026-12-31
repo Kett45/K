@@ -532,7 +532,8 @@ fun AdatyAppRoot(
                 bottomBar = {
                     val isStandaloneFullPage = currentRoute == AdatyRoutes.DOCUMENTS ||
                         currentRoute == AdatyRoutes.GOALS ||
-                        currentRoute == AdatyRoutes.ANALYTICS
+                        currentRoute == AdatyRoutes.ANALYTICS ||
+                        currentRoute == AdatyRoutes.STATS
                     if (!isStandaloneFullPage) {
                         val onOpenQuickCamera = remember(modalState) {
                             { modalState.showQuickCamera = true }
@@ -881,16 +882,34 @@ private fun AdatyNavHostContent(
         }
 
         composable(AdatyRoutes.STATS) {
+            val context = LocalContext.current
+            val app = context.applicationContext as AdatyApplication
+            val wellbeingVm: com.example.ui.wellbeing.WellbeingAnalyticsViewModel = viewModel(
+                factory = remember(app) {
+                    com.example.ui.wellbeing.WellbeingAnalyticsViewModel.Factory(
+                        app.usageAnalyticsRepository,
+                        app.movementAnalyticsRepository,
+                        app.productivityRepository
+                    )
+                }
+            )
             val uiState by viewModel.statsUiStateFlow.collectAsStateWithLifecycle()
-            StatsScreen(
-                uiState = uiState,
+            com.example.ui.wellbeing.WellbeingAnalyticsHubScreen(
+                viewModel = wellbeingVm,
                 onBack = onBack,
-                onShiftMonth = remember(viewModel) { { viewModel.shiftMonth(it) } },
-                onOpenDay = onOpenDay,
-                onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
-                onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
-                onExportZip = handleExportZip,
-                onCopyForAi = handleCopyForAi
+                habitsTabContent = {
+                    StatsScreen(
+                        uiState = uiState,
+                        onBack = onBack,
+                        onShiftMonth = remember(viewModel) { { viewModel.shiftMonth(it) } },
+                        onOpenDay = onOpenDay,
+                        onRenameVoiceNote = remember(viewModel) { { note, title -> viewModel.renameVoiceNote(note, title) } },
+                        onDeleteVoiceNote = remember(viewModel) { { note -> viewModel.deleteVoiceNote(note) } },
+                        onExportZip = handleExportZip,
+                        onCopyForAi = handleCopyForAi,
+                        embeddedInHub = true
+                    )
+                }
             )
         }
 

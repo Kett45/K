@@ -6,6 +6,9 @@ import com.example.cloud.CloudSyncEngine
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
 import com.example.data.SettingsStore
+import com.example.wellbeing.MovementAnalyticsRepository
+import com.example.wellbeing.ProductivityRepository
+import com.example.wellbeing.UsageAnalyticsRepository
 import com.example.widget.WidgetUpdater
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -33,6 +36,15 @@ class AdatyApplication : Application() {
     lateinit var cloudSyncEngine: CloudSyncEngine
         private set
 
+    lateinit var usageAnalyticsRepository: UsageAnalyticsRepository
+        private set
+
+    lateinit var movementAnalyticsRepository: MovementAnalyticsRepository
+        private set
+
+    lateinit var productivityRepository: ProductivityRepository
+        private set
+
     private var lastAuthUid: String? = null
 
     override fun onCreate() {
@@ -41,6 +53,14 @@ class AdatyApplication : Application() {
         settingsStore = SettingsStore(this)
         repository = AdatyRepository(this, database, settingsStore)
         cloudSyncEngine = CloudSyncEngine(this, database, settingsStore)
+        usageAnalyticsRepository = UsageAnalyticsRepository(this, database.usageAnalyticsDao())
+        movementAnalyticsRepository = MovementAnalyticsRepository(this, database.movementAnalyticsDao())
+        productivityRepository = ProductivityRepository(
+            productivityDao = database.productivityDao(),
+            habitDao = database.habitDao(),
+            dayEntryDao = database.dayEntryDao()
+        )
+        movementAnalyticsRepository.ensureScreenTrackerRegistered()
 
         runCatching {
             val auth = Firebase.auth
