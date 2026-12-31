@@ -1,5 +1,6 @@
 package com.example.ui.wellbeing
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,12 +96,14 @@ fun CustomDateRangePickerSheet(
         mutableStateOf<MonthKey?>(MonthKey(initialRange.endDate.year, initialRange.endDate.month))
     }
 
+    val wp = LocalWellbeingPalette.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = wp.surface,
         tonalElevation = 0.dp
     ) {
+        ProvideWellbeingPalette {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Column(
                 modifier = Modifier
@@ -141,12 +144,13 @@ fun CustomDateRangePickerSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Mode Switcher
+                // Mode Switcher — crisp calm blue family
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(wp.blueContainer.copy(alpha = if (wp.isDark) 0.65f else 0.7f))
+                        .border(1.dp, wp.borderAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -158,8 +162,8 @@ fun CustomDateRangePickerSheet(
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
+                                    if (selected) wp.bluePrimary
+                                    else androidx.compose.ui.graphics.Color.Transparent
                                 )
                                 .clickable { mode = tab }
                                 .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -169,8 +173,7 @@ fun CustomDateRangePickerSheet(
                                 text = tab.titleAr,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) wp.onBluePrimary else wp.onBlueContainer,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -251,11 +254,12 @@ fun CustomDateRangePickerSheet(
                 val prevRange = draftRange.previousEqualPeriod()
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    shape = RoundedCornerShape(14.dp),
+                    color = wp.blueContainer.copy(alpha = if (wp.isDark) 0.55f else 0.7f),
+                    border = BorderStroke(1.dp, wp.borderAccent)
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
@@ -267,30 +271,36 @@ fun CustomDateRangePickerSheet(
                                 text = draftRange.labelArabic(),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = wp.onBlueContainer
                             )
-                            Text(
-                                text = "${draftRange.dayCount} يوم",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = wp.bluePrimary
+                            ) {
+                                Text(
+                                    text = "${draftRange.dayCount} يوم",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = wp.onBluePrimary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                         Text(
-                            text = "تُقارَن تلقائياً بـ: ${prevRange.labelArabic()}",
+                            text = "المقارنة التلقائية: ${prevRange.labelArabic()}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = wp.textSecondary
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Button(
                     onClick = { onApplyRange(draftRange) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("apply_date_range_button"),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -301,6 +311,7 @@ fun CustomDateRangePickerSheet(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -363,6 +374,7 @@ private fun FreeRangeCalendarSection(
         }
         Spacer(modifier = Modifier.height(4.dp))
 
+        val wp = LocalWellbeingPalette.current
         weeks.forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.days.forEach { day ->
@@ -371,40 +383,56 @@ private fun FreeRangeCalendarSection(
                     val isEnd = day == draftRange.endDate
                     val inRange = draftRange.contains(day)
                     val isToday = day == today
+                    val isSingleDay = draftRange.startDate == draftRange.endDate
 
-                    val bg = when {
-                        isStart || isEnd -> MaterialTheme.colorScheme.primary
-                        inRange -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.surface
+                    // Connected continuous soft-blue strip for dates inside the selected range
+                    val bandShape = when {
+                        isSingleDay -> CircleShape
+                        isStart -> RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+                        isEnd -> RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+                        else -> RoundedCornerShape(0.dp)
+                    }
+                    val bandBg = if (inRange && !isSingleDay) wp.blueContainer else androidx.compose.ui.graphics.Color.Transparent
+
+                    val circleBg = when {
+                        isStart || isEnd -> wp.bluePrimary
+                        else -> androidx.compose.ui.graphics.Color.Transparent
                     }
                     val fg = when {
-                        isStart || isEnd -> MaterialTheme.colorScheme.onPrimary
-                        inRange -> MaterialTheme.colorScheme.onPrimaryContainer
-                        inMonth -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        isStart || isEnd -> wp.onBluePrimary
+                        inRange -> wp.onBlueContainer
+                        inMonth -> wp.textPrimary
+                        else -> wp.textSecondary.copy(alpha = 0.38f)
                     }
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(bg)
-                            .then(
-                                if (isToday && !isStart && !isEnd) {
-                                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                } else Modifier
-                            )
+                            .padding(vertical = 2.dp)
+                            .background(bandBg, shape = bandShape)
                             .clickable { onDayClicked(day) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = day.day.toString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isStart || isEnd || isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = fg
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(circleBg)
+                                .then(
+                                    if (isToday && !isStart && !isEnd) {
+                                        Modifier.border(1.5.dp, wp.blueMid, CircleShape)
+                                    } else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = day.day.toString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isStart || isEnd || inRange || isToday) FontWeight.Bold else FontWeight.Medium,
+                                color = fg
+                            )
+                        }
                     }
                 }
             }
@@ -437,22 +465,26 @@ private fun WeekInMonthSection(
             onNext = { onChangeMonth(1) }
         )
 
+        val wp = LocalWellbeingPalette.current
         weeks.forEach { slice ->
             val selected = draftRange == slice.range
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .heightIn(min = 50.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelectWeek(slice) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) wp.blueContainer else wp.surfaceSubtle,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) wp.bluePrimary else wp.border.copy(alpha = 0.55f)
+                )
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -460,14 +492,13 @@ private fun WeekInMonthSection(
                         text = slice.labelArabic,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurface
+                        color = if (selected) wp.onBlueContainer else wp.textPrimary
                     )
                     Text(
                         text = "${slice.range.dayCount} أيام",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) wp.bluePrimary else wp.textSecondary
                     )
                 }
             }
@@ -583,23 +614,28 @@ private fun RangeEndpointPill(
     highlighted: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val wp = LocalWellbeingPalette.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceVariant
+        color = if (highlighted) wp.blueContainer else wp.surfaceSubtle,
+        border = BorderStroke(
+            width = if (highlighted) 1.5.dp else 1.dp,
+            color = if (highlighted) wp.bluePrimary else wp.border.copy(alpha = 0.6f)
+        )
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (highlighted) wp.bluePrimary else wp.textSecondary,
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                color = if (highlighted) wp.onBlueContainer else wp.textPrimary,
                 maxLines = 1
             )
         }

@@ -1,5 +1,6 @@
 package com.example.ui.wellbeing
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,7 +63,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.LocalAdatyColors
 import com.example.wellbeing.AppProductivityCategory
 import com.example.wellbeing.ProductivityBreakdown
 import com.example.wellbeing.ProductivityChartBucket
@@ -111,7 +111,7 @@ fun ProductivityTabContent(
     onSetAppCategory: (packageName: String, appLabel: String, category: AppProductivityCategory) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     val cs = MaterialTheme.colorScheme
     var searchQuery by remember { mutableStateOf("") }
     var filterCategory by remember { mutableStateOf<AppProductivityCategory?>(null) }
@@ -130,9 +130,9 @@ fun ProductivityTabContent(
     val score = productivity.breakdown.scoreOrNull
     val prevScore = productivity.previousScoreOrNull
     val totalMs = productivity.breakdown.totalMs
-    val productiveColor = ext.emeraldAccent
-    val neutralColor = cs.primary
-    val distractingColor = ext.badDayFg
+    val productiveColor = wp.tealAccent
+    val neutralColor = wp.slateNeutral
+    val distractingColor = wp.distractingMuted
 
     val donutSlices = remember(productivity.breakdown, productiveColor, neutralColor, distractingColor) {
         listOfNotNull(
@@ -167,23 +167,23 @@ fun ProductivityTabContent(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Hero Score Card with transparent formula
+        // 1. High-contrast Calm Focus-Blue Hero Score Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = Color.Transparent
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(ext.heroStart, ext.heroEnd)))
-                        .padding(20.dp)
+                        .background(Brush.linearGradient(listOf(wp.heroStart, wp.heroEnd)))
+                        .padding(16.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -196,27 +196,27 @@ fun ProductivityTabContent(
                                 Text(
                                     text = "درجة الإنتاجية",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    color = wp.heroTextMuted
                                 )
                                 Text(
                                     text = if (score != null) "$score / 100" else "—",
-                                    style = MaterialTheme.typography.headlineLarge,
+                                    style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = wp.heroText
                                 )
                                 if (score != null && prevScore != null) {
                                     val diff = score - prevScore
                                     val sign = if (diff > 0) "+" else if (diff < 0) "-" else ""
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = Color.White.copy(alpha = 0.18f)
+                                        color = wp.heroChipBg
                                     ) {
                                         Text(
                                             text = "$sign${abs(diff)} نقطة عن السابقة",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            color = wp.heroText,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -225,10 +225,10 @@ fun ProductivityTabContent(
                                 score = score ?: 0,
                                 hasScore = score != null,
                                 ringColor = when {
-                                    score == null -> Color.White.copy(alpha = 0.3f)
-                                    score >= 60 -> ext.emeraldAccent
-                                    score >= 45 -> ext.mixedDayFg
-                                    else -> ext.badDayFg
+                                    score == null -> wp.heroText.copy(alpha = 0.35f)
+                                    score >= 60 -> wp.tealAccent
+                                    score >= 45 -> Color(0xFFFBBF24)
+                                    else -> Color(0xFFFB7185)
                                 }
                             )
                         }
@@ -261,24 +261,24 @@ fun ProductivityTabContent(
                         // Formula transparency strip
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.11f)
+                            shape = RoundedCornerShape(10.dp),
+                            color = wp.heroChipBg
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Functions,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.9f),
-                                    modifier = Modifier.size(16.dp)
+                                    tint = wp.heroText,
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "المعادلة: ${ProductivityMath.FORMULA_ARABIC}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.88f)
+                                    color = wp.heroTextMuted
                                 )
                             }
                         }
@@ -407,21 +407,21 @@ fun ProductivityTabContent(
                         productivity.tips.forEach { tip ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (tip.isPositive) ext.goodDayBg.copy(alpha = 0.65f)
-                                else ext.mixedDayBg.copy(alpha = 0.65f)
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (tip.isPositive) wp.positiveBg
+                                else wp.warningBg
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     Icon(
                                         imageVector = if (tip.isPositive) Icons.Rounded.TipsAndUpdates else Icons.Rounded.Lightbulb,
                                         contentDescription = null,
-                                        tint = if (tip.isPositive) ext.goodDayFg else ext.mixedDayFg,
+                                        tint = if (tip.isPositive) wp.positiveFg else wp.warningFg,
                                         modifier = Modifier
                                             .padding(top = 2.dp)
-                                            .size(20.dp)
+                                            .size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -536,16 +536,16 @@ private fun AppClassifierRow(
     onSelectCategory: (AppProductivityCategory) -> Unit
 ) {
     val icon = remember(row.packageName) { loadAppIcon(row.packageName) }
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     val cs = MaterialTheme.colorScheme
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("classify_row_${row.packageName}"),
-        shape = RoundedCornerShape(16.dp),
-        color = cs.surface,
-        tonalElevation = 1.dp
+        shape = RoundedCornerShape(14.dp),
+        color = wp.surface,
+        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -604,9 +604,14 @@ private fun AppClassifierRow(
                 AppProductivityCategory.entries.forEach { cat ->
                     val selected = row.category == cat
                     val activeBg = when (cat) {
-                        AppProductivityCategory.PRODUCTIVE -> ext.emeraldAccent
-                        AppProductivityCategory.NEUTRAL -> cs.primary
-                        AppProductivityCategory.DISTRACTING -> ext.badDayFg
+                        AppProductivityCategory.PRODUCTIVE -> wp.tealAccent
+                        AppProductivityCategory.NEUTRAL -> wp.slateNeutral
+                        AppProductivityCategory.DISTRACTING -> wp.distractingMuted
+                    }
+                    val activeFg = when (cat) {
+                        AppProductivityCategory.PRODUCTIVE -> wp.onTealAccent
+                        AppProductivityCategory.NEUTRAL -> Color.White
+                        AppProductivityCategory.DISTRACTING -> wp.onDistractingMuted
                     }
                     Box(
                         modifier = Modifier
@@ -622,7 +627,7 @@ private fun AppClassifierRow(
                             text = cat.labelAr,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else cs.onSurfaceVariant,
+                            color = if (selected) activeFg else wp.textSecondary,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -638,15 +643,16 @@ private fun ProductivityScoreRing(
     hasScore: Boolean,
     ringColor: Color
 ) {
-    val track = Color.White.copy(alpha = 0.2f)
+    val wp = LocalWellbeingPalette.current
+    val track = wp.heroText.copy(alpha = 0.22f)
     Box(
         modifier = Modifier
-            .size(84.dp)
+            .size(64.dp)
             .semantics { contentDescription = "درجة الإنتاجية ${if (hasScore) score else "غير متوفرة"}" },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(84.dp)) {
-            val stroke = 8.dp.toPx()
+        Canvas(modifier = Modifier.size(64.dp)) {
+            val stroke = 6.dp.toPx()
             val d = minOf(size.width, size.height) - stroke
             val topLeft = Offset((size.width - d) / 2f, (size.height - d) / 2f)
             val arcSize = Size(d, d)
@@ -674,14 +680,14 @@ private fun ProductivityScoreRing(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = if (hasScore) "$score" else "—",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = wp.heroText
             )
             Text(
                 text = "من 100",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f)
+                color = wp.heroTextMuted
             )
         }
     }
@@ -694,25 +700,26 @@ private fun ProductivityHeroPill(
     totalMs: Long,
     modifier: Modifier = Modifier
 ) {
+    val wp = LocalWellbeingPalette.current
     val pct = if (totalMs > 0L) ((ms.toDouble() / totalMs.toDouble()) * 100.0).roundToInt() else 0
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(wp.heroChipBg)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Column {
             Text(
                 text = "$label ($pct%)",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.8f),
+                color = wp.heroTextMuted,
                 maxLines = 1
             )
             Text(
                 text = UsageRangeMath.formatDurationCompact(ms),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = wp.heroText,
                 maxLines = 1
             )
         }
@@ -770,7 +777,7 @@ private fun ProductivityHabitScatterChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(130.dp)
+                .height(112.dp)
                 .semantics { contentDescription = "مخطط العلاقة بين الإنتاجية وإنجاز العادات" }
         ) {
             val w = size.width
@@ -820,21 +827,22 @@ private fun ProductivitySectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val wp = LocalWellbeingPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        shape = RoundedCornerShape(16.dp),
+        color = wp.surface,
+        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = wp.textPrimary
             )
             content()
         }

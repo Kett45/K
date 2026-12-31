@@ -5,6 +5,9 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,7 +74,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.theme.LocalAdatyColors
 import com.example.wellbeing.UsageBucketGranularity
 import com.example.wellbeing.UsageDateRange
 import com.example.wellbeing.UsageDelta
@@ -111,50 +113,51 @@ fun WellbeingAnalyticsHubScreen(
         onPauseOrDispose { }
     }
 
-    // Sub-screens take full priority cleanly with BackHandler
-    val detail = state.selectedAppDetail
-    if (detail != null) {
-        WellbeingAppDetailScreen(
-            detail = detail,
-            range = state.selectedRange,
-            loadAppIcon = viewModel::loadAppIcon,
-            onBack = viewModel::closeAppDetail
-        )
-        return
-    }
+    ProvideWellbeingPalette {
+        val wp = LocalWellbeingPalette.current
 
-    if (state.showPermissionsScreen) {
-        WellbeingPermissionsScreen(
-            hasUsageAccess = state.hasUsageAccess,
-            hasStepSensor = state.movement.hasStepSensor,
-            hasActivityPermission = state.movement.hasActivityPermission,
-            onBack = viewModel::closePermissionsScreen,
-            onOpenUsageAccessSettings = viewModel::openUsageAccessSettings,
-            onRequestActivityPermission = requestActivityPermission,
-            onContinueWithoutPermission = viewModel::continueWithoutPermission
-        )
-        return
-    }
+        // Sub-screens take full priority cleanly with BackHandler
+        val detail = state.selectedAppDetail
+        if (detail != null) {
+            WellbeingAppDetailScreen(
+                detail = detail,
+                range = state.selectedRange,
+                loadAppIcon = viewModel::loadAppIcon,
+                onBack = viewModel::closeAppDetail
+            )
+            return@ProvideWellbeingPalette
+        }
 
-    BackHandler { onBack() }
+        if (state.showPermissionsScreen) {
+            WellbeingPermissionsScreen(
+                hasUsageAccess = state.hasUsageAccess,
+                hasStepSensor = state.movement.hasStepSensor,
+                hasActivityPermission = state.movement.hasActivityPermission,
+                onBack = viewModel::closePermissionsScreen,
+                onOpenUsageAccessSettings = viewModel::openUsageAccessSettings,
+                onRequestActivityPermission = requestActivityPermission,
+                onContinueWithoutPermission = viewModel::continueWithoutPermission
+            )
+            return@ProvideWellbeingPalette
+        }
 
-    val ext = LocalAdatyColors.current
+        BackHandler { onBack() }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // Hub Top Bar
-            Row(
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .background(wp.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
+                // Hub Top Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier.testTag("analytics_hub_back_button")
@@ -212,26 +215,36 @@ fun WellbeingAnalyticsHubScreen(
                         if (missingAnyPerm) {
                             Box(
                                 modifier = Modifier
-                                    .size(9.dp)
+                                    .size(8.dp)
                                     .align(Alignment.TopEnd)
                                     .clip(CircleShape)
-                                    .background(ext.mixedDayFg)
+                                    .background(wp.warningFg)
                             )
                         }
                     }
                 }
             }
 
-            // 4-tab bar
+            // Calm blue cohesive tab bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 WellbeingHubTab.entries.forEach { tab ->
                     val selected = state.selectedTab == tab
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) wp.bluePrimary else wp.blueContainer,
+                        animationSpec = spring(stiffness = 450f),
+                        label = "tab_bg_${tab.name}"
+                    )
+                    val pillFg by animateColorAsState(
+                        targetValue = if (selected) wp.onBluePrimary else wp.onBlueContainer,
+                        animationSpec = spring(stiffness = 450f),
+                        label = "tab_fg_${tab.name}"
+                    )
                     Surface(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -239,26 +252,29 @@ fun WellbeingAnalyticsHubScreen(
                             .clickable { viewModel.selectTab(tab) }
                             .testTag("analytics_tab_${tab.name.lowercase()}"),
                         shape = RoundedCornerShape(999.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surfaceVariant
+                        color = pillBg,
+                        border = if (selected) null else BorderStroke(
+                            width = 0.8.dp,
+                            color = wp.borderAccent.copy(alpha = if (wp.isDark) 0.55f else 0.7f)
+                        )
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = tab.titleAr,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = pillFg,
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             if (state.selectedTab == WellbeingHubTab.HABITS) {
                 Box(modifier = Modifier.weight(1f)) {
@@ -340,12 +356,13 @@ fun WellbeingAnalyticsHubScreen(
         }
     }
 
-    if (state.showDatePickerSheet) {
-        CustomDateRangePickerSheet(
-            initialRange = state.selectedRange,
-            onDismiss = viewModel::closeDatePicker,
-            onApplyRange = viewModel::applyDateRange
-        )
+        if (state.showDatePickerSheet) {
+            CustomDateRangePickerSheet(
+                initialRange = state.selectedRange,
+                onDismiss = viewModel::closeDatePicker,
+                onApplyRange = viewModel::applyDateRange
+            )
+        }
     }
 }
 
@@ -356,12 +373,13 @@ private fun FlexibleDateRangeBar(
     onNext: () -> Unit,
     onOpenPicker: () -> Unit
 ) {
+    val wp = LocalWellbeingPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         IconButton(
             onClick = onPrev,
@@ -369,7 +387,8 @@ private fun FlexibleDateRangeBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "الفترة السابقة"
+                contentDescription = "الفترة السابقة",
+                tint = wp.bluePrimary
             )
         }
 
@@ -381,37 +400,44 @@ private fun FlexibleDateRangeBar(
                 .clickable { onOpenPicker() }
                 .testTag("open_date_range_picker_button"),
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp
+            color = wp.surface,
+            border = BorderStroke(1.dp, wp.borderAccent)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.CalendarMonth,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    tint = wp.bluePrimary,
+                    modifier = Modifier.size(17.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = range.labelArabic(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = wp.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "(${range.dayCount}ي)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = wp.blueContainer
+                ) {
+                    Text(
+                        text = "${range.dayCount} ي",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = wp.onBlueContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
 
@@ -421,7 +447,8 @@ private fun FlexibleDateRangeBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                contentDescription = "الفترة التالية"
+                contentDescription = "الفترة التالية",
+                tint = wp.bluePrimary
             )
         }
     }
@@ -433,12 +460,12 @@ private fun PermissionMissingBanner(
     onOpenSettings: () -> Unit,
     onGoToHabits: () -> Unit
 ) {
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -452,15 +479,15 @@ private fun PermissionMissingBanner(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(ext.mixedDayBg),
+                        .background(wp.warningBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Shield,
                         contentDescription = null,
-                        tint = ext.mixedDayFg
+                        tint = wp.warningFg
                     )
                 }
                 Text(
@@ -546,7 +573,7 @@ private fun ScreenTimeTabContent(
     state: WellbeingAnalyticsUiState,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     val palette = rememberWellbeingSeriesColors()
     val donutSlices = remember(state.donutApps, state.otherAppsMs, palette) {
         val list = state.donutApps.mapIndexed { idx, app ->
@@ -577,66 +604,66 @@ private fun ScreenTimeTabContent(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Hero Screen Time Card
+        // High-contrast Calm Focus-Blue Hero Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = Color.Transparent
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.linearGradient(listOf(ext.heroStart, ext.heroEnd))
+                            Brush.linearGradient(listOf(wp.heroStart, wp.heroEnd))
                         )
-                        .padding(20.dp)
+                        .padding(16.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "إجمالي وقت الشاشة",
+                                text = "وقت الشاشة",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White.copy(alpha = 0.85f)
+                                color = wp.heroTextMuted
                             )
                             DeltaChip(delta = state.screenTimeDelta)
                         }
 
                         Text(
                             text = UsageRangeMath.formatDurationArabic(state.totalForegroundMs),
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = wp.heroText
                         )
 
                         Text(
                             text = if (state.previousTotalForegroundMs > 0L) {
-                                "مقارنةً بـ ${UsageRangeMath.formatDurationArabic(state.previousTotalForegroundMs)} في الفترة السابقة"
+                                "السابقة: ${UsageRangeMath.formatDurationArabic(state.previousTotalForegroundMs)}"
                             } else {
-                                "لا توجد بيانات للفترة السابقة للمقارنة بعد"
+                                "لا توجد فترة سابقة للمقارنة"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = wp.heroTextMuted
                         )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HeroMiniStat(
-                                title = "المتوسط اليومي",
+                                title = "المتوسط/يوم",
                                 value = UsageRangeMath.formatDurationCompact(state.dailyAverageMs),
                                 modifier = Modifier.weight(1f)
                             )
                             HeroMiniStat(
-                                title = "مرات الفتح",
+                                title = "الفتح",
                                 value = state.totalUnlocks.toString(),
                                 modifier = Modifier.weight(1f)
                             )
@@ -668,19 +695,19 @@ private fun ScreenTimeTabContent(
 
         // Bar Chart Card
         item {
-            SectionCard(title = "الاستخدام عبر الفترة ($granularityTitle)") {
+            SectionCard(title = "الاستخدام ($granularityTitle)") {
                 UsageBarChart(
                     buckets = state.chartBuckets,
                     valueSelector = { it.totalForegroundMs },
                     peakFormatter = { UsageRangeMath.formatDurationCompact(it) },
-                    accentColor = MaterialTheme.colorScheme.primary
+                    accentColor = wp.bluePrimary
                 )
             }
         }
 
         // Line Chart Trend Card
         item {
-            SectionCard(title = "اتجاه وقت الشاشة") {
+            SectionCard(title = "الاتجاه") {
                 UsageLineChart(
                     buckets = state.chartBuckets,
                     previousAverageMs = state.previousDailyAverageMs * if (
@@ -688,12 +715,12 @@ private fun ScreenTimeTabContent(
                     ) 7L else if (
                         UsageRangeMath.bucketGranularity(state.selectedRange.dayCount) == UsageBucketGranularity.MONTHLY
                     ) 30L else 1L,
-                    accentColor = ext.emeraldAccent
+                    accentColor = wp.tealAccent
                 )
             }
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
     }
 }
 
@@ -772,15 +799,16 @@ private fun AppUsageListRow(
     val icon = remember(row.packageName) { loadAppIcon(row.packageName) }
     val sharePct = (row.shareFraction * 100f).roundToInt()
 
+    val wp = LocalWellbeingPalette.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() }
             .testTag("app_usage_row_${row.packageName}"),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        shape = RoundedCornerShape(14.dp),
+        color = wp.surface,
+        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier
@@ -1000,21 +1028,22 @@ private fun SectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val wp = LocalWellbeingPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        shape = RoundedCornerShape(16.dp),
+        color = wp.surface,
+        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = wp.textPrimary
             )
             content()
         }
@@ -1027,24 +1056,25 @@ private fun HeroMiniStat(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val wp = LocalWellbeingPalette.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(wp.heroChipBg)
+            .padding(horizontal = 8.dp, vertical = 7.dp)
     ) {
         Column {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f),
+                color = wp.heroTextMuted,
                 maxLines = 1
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = wp.heroText,
                 maxLines = 1
             )
         }
@@ -1053,17 +1083,17 @@ private fun HeroMiniStat(
 
 @Composable
 private fun DeltaChip(delta: UsageDelta) {
+    val wp = LocalWellbeingPalette.current
     val pct = delta.percentChange ?: return
     val sign = if (pct > 0) "+" else if (pct < 0) "-" else ""
     val label = "$sign${abs(pct)}%"
-    val bg = Color.White.copy(alpha = 0.18f)
-    Surface(shape = RoundedCornerShape(999.dp), color = bg) {
+    Surface(shape = RoundedCornerShape(999.dp), color = wp.heroChipBg) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            color = wp.heroText,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -1076,40 +1106,41 @@ private fun MetricTile(
     subtitle: String?,
     modifier: Modifier = Modifier
 ) {
+    val wp = LocalWellbeingPalette.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        shape = RoundedCornerShape(14.dp),
+        color = wp.surface,
+        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
+                tint = wp.bluePrimary,
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = wp.textPrimary,
                 maxLines = 1
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = wp.textSecondary,
                 maxLines = 1
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = wp.bluePrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

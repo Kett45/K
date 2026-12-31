@@ -1,5 +1,6 @@
 package com.example.ui.wellbeing
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.LocalAdatyColors
 import com.example.wellbeing.MovementChartBucket
 import com.example.wellbeing.MovementMath
 import com.example.wellbeing.MovementSensorStateEntity
@@ -125,7 +125,7 @@ fun MovementTabContent(
         return
     }
 
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     val granularity = UsageRangeMath.bucketGranularity(rangeDayCount)
     val granularityTitle = when (granularity) {
         UsageBucketGranularity.DAILY -> "يومياً"
@@ -160,8 +160,8 @@ fun MovementTabContent(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Honest tracking baseline note
         if (movement.trackingStartedDateIso.isNotBlank()) {
@@ -192,20 +192,20 @@ fun MovementTabContent(
             }
         }
 
-        // Hero Movement Card with Goal Ring
+        // High-contrast Calm Focus-Blue Hero Movement Card with compact Goal Ring
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = Color.Transparent
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(ext.heroStart, ext.heroEnd)))
-                        .padding(20.dp)
+                        .background(Brush.linearGradient(listOf(wp.heroStart, wp.heroEnd)))
+                        .padding(16.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -218,50 +218,50 @@ fun MovementTabContent(
                                 Text(
                                     text = "إجمالي الخطوات",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    color = wp.heroTextMuted
                                 )
                                 Text(
                                     text = MovementMath.formatStepsArabic(movement.totalSteps),
-                                    style = MaterialTheme.typography.headlineLarge,
+                                    style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = wp.heroText
                                 )
                                 MovementDeltaChip(delta = movement.stepsDelta)
                             }
                             GoalProgressRing(
                                 progress = goalProgress,
                                 centerValue = "${(goalProgress * 100f).roundToInt()}%",
-                                centerLabel = "من الهدف",
-                                ringColor = ext.emeraldAccent
+                                centerLabel = "الهدف",
+                                ringColor = wp.tealAccent
                             )
                         }
 
                         Text(
                             text = if (movement.previousTotalSteps > 0) {
-                                "مقارنةً بـ ${MovementMath.formatStepsArabic(movement.previousTotalSteps)} خطوة في الفترة السابقة"
+                                "السابقة: ${MovementMath.formatStepsArabic(movement.previousTotalSteps)} خطوة"
                             } else {
-                                "لا توجد بيانات للفترة السابقة للمقارنة بعد"
+                                "لا توجد فترة سابقة للمقارنة"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = wp.heroTextMuted
                         )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             MovementMiniHeroStat(
-                                title = "المسافة المقدرة",
+                                title = "المسافة",
                                 value = MovementMath.formatDistanceArabic(movement.totalDistanceMeters),
                                 modifier = Modifier.weight(1f)
                             )
                             MovementMiniHeroStat(
-                                title = "مدة المشي",
+                                title = "المشي",
                                 value = UsageRangeMath.formatDurationCompact(movement.totalWalkingMs),
                                 modifier = Modifier.weight(1f)
                             )
                             MovementMiniHeroStat(
-                                title = "متوسط يومي",
+                                title = "المتوسط/يوم",
                                 value = MovementMath.formatStepsArabic(movement.dailyAverageSteps),
                                 modifier = Modifier.weight(1f)
                             )
@@ -343,7 +343,7 @@ fun MovementTabContent(
                                     text = UsageRangeMath.formatDurationArabic(s.durationMs),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = ext.emeraldAccent
+                                    color = wp.tealAccent
                                 )
                             }
                         }
@@ -354,12 +354,12 @@ fun MovementTabContent(
 
         // Steps Bar Chart
         item {
-            MovementSectionCard(title = "الخطوات عبر الفترة ($granularityTitle)") {
+            MovementSectionCard(title = "الخطوات ($granularityTitle)") {
                 UsageBarChart(
                     buckets = adaptedBuckets,
                     valueSelector = { it.totalForegroundMs },
                     peakFormatter = { MovementMath.formatStepsArabic(it.toInt()) },
-                    accentColor = ext.emeraldAccent
+                    accentColor = wp.bluePrimary
                 )
             }
         }
@@ -375,17 +375,17 @@ fun MovementTabContent(
                 StepsTrendLineChart(
                     buckets = adaptedBuckets,
                     previousAverageSteps = movement.previousDailyAverageSteps.toLong() * multiplier,
-                    accentColor = MaterialTheme.colorScheme.primary
+                    accentColor = wp.tealAccent
                 )
             }
         }
 
         // 24h Distribution Chart
         item {
-            MovementSectionCard(title = "توزيع الخطوات حسب ساعات اليوم") {
+            MovementSectionCard(title = "توزيع الخطوات حسب الساعة") {
                 AppHourlyBarChart(
                     hourlyMs = hourlyAsLongs,
-                    accentColor = ext.emeraldAccent
+                    accentColor = wp.blueMid
                 )
             }
         }
@@ -528,29 +528,29 @@ private fun MovementPermissionMissingCard(
     onGoToHabits: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalAdatyColors.current
-    Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
+    val wp = LocalWellbeingPalette.current
+    Column(modifier = modifier.fillMaxWidth().padding(14.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp
+            shape = RoundedCornerShape(18.dp),
+            color = wp.surface,
+            border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(ext.mixedDayBg),
+                        .background(wp.warningBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
                         contentDescription = null,
-                        tint = ext.mixedDayFg
+                        tint = wp.warningFg
                     )
                 }
                 Text(
@@ -609,15 +609,16 @@ private fun GoalProgressRing(
     centerLabel: String,
     ringColor: Color
 ) {
-    val track = Color.White.copy(alpha = 0.2f)
+    val wp = LocalWellbeingPalette.current
+    val track = wp.heroText.copy(alpha = 0.22f)
     Box(
         modifier = Modifier
-            .size(84.dp)
+            .size(64.dp)
             .semantics { contentDescription = "$centerLabel $centerValue" },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(84.dp)) {
-            val stroke = 8.dp.toPx()
+        Canvas(modifier = Modifier.size(64.dp)) {
+            val stroke = 6.dp.toPx()
             val d = minOf(size.width, size.height) - stroke
             val topLeft = Offset((size.width - d) / 2f, (size.height - d) / 2f)
             val arcSize = Size(d, d)
@@ -645,14 +646,14 @@ private fun GoalProgressRing(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = centerValue,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = wp.heroText
             )
             Text(
                 text = centerLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f)
+                color = wp.heroTextMuted
             )
         }
     }
@@ -771,21 +772,22 @@ private fun MovementSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val wp = LocalWellbeingPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        shape = RoundedCornerShape(16.dp),
+        color = wp.surface,
+        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = wp.textPrimary
             )
             content()
         }
@@ -798,24 +800,25 @@ private fun MovementMiniHeroStat(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val wp = LocalWellbeingPalette.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(wp.heroChipBg)
+            .padding(horizontal = 8.dp, vertical = 7.dp)
     ) {
         Column {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f),
+                color = wp.heroTextMuted,
                 maxLines = 1
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = wp.heroText,
                 maxLines = 1
             )
         }
@@ -824,15 +827,16 @@ private fun MovementMiniHeroStat(
 
 @Composable
 private fun MovementDeltaChip(delta: UsageDelta) {
+    val wp = LocalWellbeingPalette.current
     val pct = delta.percentChange ?: return
     val sign = if (pct > 0) "+" else if (pct < 0) "-" else ""
-    Surface(shape = RoundedCornerShape(999.dp), color = Color.White.copy(alpha = 0.18f)) {
+    Surface(shape = RoundedCornerShape(999.dp), color = wp.heroChipBg) {
         Text(
             text = "$sign${abs(pct)}%",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            color = wp.heroText,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.example.ui.wellbeing
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.LocalAdatyColors
 import com.example.wellbeing.UsageDateRange
 import com.example.wellbeing.UsageRangeMath
 import kotlin.math.roundToInt
@@ -57,7 +57,7 @@ fun WellbeingAppDetailScreen(
     BackHandler { onBack() }
 
     val iconBitmap = remember(detail.packageName) { loadAppIcon(detail.packageName) }
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     val sharePct = (detail.shareFraction * 100f).roundToInt()
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -236,7 +236,7 @@ fun WellbeingAppDetailScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             AppHourlyBarChart(
                                 hourlyMs = detail.hourlyMs,
-                                accentColor = ext.emeraldAccent
+                                accentColor = wp.tealAccent
                             )
                         }
                     }
@@ -244,9 +244,9 @@ fun WellbeingAppDetailScreen(
                     // Filtered sessions list
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
+                        shape = RoundedCornerShape(16.dp),
+                        color = wp.surface,
+                        border = BorderStroke(1.dp, wp.border.copy(alpha = 0.75f))
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),

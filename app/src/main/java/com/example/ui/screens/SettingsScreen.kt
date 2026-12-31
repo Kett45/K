@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +25,14 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -39,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.AppFontStyle
 import com.example.data.SlotEntity
+import com.example.data.ThemeMode
 import com.example.localization.LocalAppStrings
 import com.example.ui.SettingsUiState
 import com.example.ui.components.AccountSyncCard
@@ -89,7 +96,8 @@ fun SettingsScreen(
     onCreateFullBackup: (Uri) -> Unit = {},
     onRestoreFullBackup: (Uri) -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
-    onSetFontStyle: (AppFontStyle) -> Unit = {}
+    onSetFontStyle: (AppFontStyle) -> Unit = {},
+    onSetThemeMode: (ThemeMode) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -111,6 +119,7 @@ fun SettingsScreen(
     var editingSlot by remember { mutableStateOf<SlotEntity?>(null) }
     var addingSlot by remember { mutableStateOf(false) }
     var slotToDelete by remember { mutableStateOf<SlotEntity?>(null) }
+    var showThemeDialog by remember { mutableStateOf(false) }
 
     if (!uiState.isLoaded) {
         ScreenContentSkeleton(cardHeights = listOf(42, 160, 148, 180))
@@ -164,6 +173,55 @@ fun SettingsScreen(
         // --- Google Account & Cloud Sync (Compact) ---
         item(key = "settings_account_card") {
             AccountSyncCard()
+        }
+
+        // --- Appearance / Theme Mode Selector (System / Light / Dark) ---
+        item(key = "settings_theme_card") {
+            val currentThemeLabel = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> "تبع النظام"
+                ThemeMode.LIGHT -> "فاتح"
+                ThemeMode.DARK -> "داكن"
+            }
+            val currentThemeIcon = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                ThemeMode.LIGHT -> Icons.Filled.LightMode
+                ThemeMode.DARK -> Icons.Filled.DarkMode
+            }
+            SettingsCard(title = "المظهر", icon = Icons.Filled.Palette) {
+                OutlinedButton(
+                    onClick = { showThemeDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("settings_theme_mode_button")
+                ) {
+                    Icon(
+                        imageVector = currentThemeIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "مظهر التطبيق",
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Start
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = currentThemeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
         }
 
         // --- Sleep & Wake Schedule ---
@@ -510,6 +568,18 @@ fun SettingsScreen(
         )
     }
 
+    // Theme Mode Selection Dialog (System / Light / Dark)
+    if (showThemeDialog) {
+        ThemeModePickerDialog(
+            selectedMode = settings.themeMode,
+            onDismiss = { showThemeDialog = false },
+            onSelectMode = { mode ->
+                onSetThemeMode(mode)
+                showThemeDialog = false
+            }
+        )
+    }
+
     // Delete Slot Confirm
     slotToDelete?.let { slot ->
         AlertDialog(
@@ -527,6 +597,96 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun ThemeModePickerDialog(
+    selectedMode: ThemeMode,
+    onDismiss: () -> Unit,
+    onSelectMode: (ThemeMode) -> Unit
+) {
+    val options = remember {
+        listOf(
+            Triple(ThemeMode.SYSTEM, "تبع النظام (الافتراضي)", "يتطابق تلقائياً مع إعدادات الجهاز"),
+            Triple(ThemeMode.LIGHT, "فاتح", "مظهر هادئ ومريح للنهار"),
+            Triple(ThemeMode.DARK, "داكن", "خلفية عميقة لراحة العين ليلاً")
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "اختيار مظهر التطبيق",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { (mode, title, subtitle) ->
+                    val isSelected = selectedMode == mode
+                    val icon = when (mode) {
+                        ThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                        ThemeMode.LIGHT -> Icons.Filled.LightMode
+                        ThemeMode.DARK -> Icons.Filled.DarkMode
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectMode(mode) }
+                            .testTag("theme_option_${mode.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { onSelectMode(mode) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إغلاق", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable

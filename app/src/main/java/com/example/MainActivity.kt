@@ -1147,7 +1147,8 @@ private fun AdatyNavHostContent(
                     }
                 },
                 onOpenAnalytics = onOpenAnalytics,
-                onSetFontStyle = remember(viewModel) { { viewModel.setFontStyle(it) } }
+                onSetFontStyle = remember(viewModel) { { viewModel.setFontStyle(it) } },
+                onSetThemeMode = remember(viewModel) { { viewModel.setThemeMode(it) } }
             )
         }
 

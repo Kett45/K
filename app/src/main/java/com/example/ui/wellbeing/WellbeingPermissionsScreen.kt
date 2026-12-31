@@ -1,6 +1,7 @@
 package com.example.ui.wellbeing
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.LocalAdatyColors
+
 
 @Composable
 fun WellbeingPermissionsScreen(
@@ -59,7 +60,7 @@ fun WellbeingPermissionsScreen(
 ) {
     BackHandler { onBack() }
 
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
@@ -244,13 +245,13 @@ fun WellbeingPermissionsScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(ext.emeraldSoft),
+                                    .background(wp.positiveBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
                                     contentDescription = null,
-                                    tint = ext.emeraldAccent
+                                    tint = wp.positiveFg
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -340,9 +341,9 @@ fun WellbeingPermissionsScreen(
 
 @Composable
 private fun StatusBadge(label: String, active: Boolean) {
-    val ext = LocalAdatyColors.current
-    val bg = if (active) ext.goodDayBg else ext.mixedDayBg
-    val fg = if (active) ext.goodDayFg else ext.mixedDayFg
+    val wp = LocalWellbeingPalette.current
+    val bg = if (active) wp.positiveBg else wp.warningBg
+    val fg = if (active) wp.positiveFg else wp.warningFg
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = bg
@@ -374,13 +375,13 @@ private fun PermissionDetailGroup(
     items: List<String>,
     positive: Boolean
 ) {
-    val ext = LocalAdatyColors.current
+    val wp = LocalWellbeingPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = if (positive) ext.emeraldAccent else MaterialTheme.colorScheme.onSurface
+            color = if (positive) wp.tealAccent else wp.textPrimary
         )
         items.forEach { item ->
             Row(
@@ -390,7 +391,7 @@ private fun PermissionDetailGroup(
                 Icon(
                     imageVector = if (positive) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = if (positive) ext.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (positive) wp.tealAccent else wp.textSecondary,
                     modifier = Modifier
                         .padding(top = 2.dp)
                         .size(16.dp)

@@ -1,6 +1,6 @@
 # عاداتي | Adaty
 
-**رابط التحميل المباشر الدائم من المستودع (يعمل فوراً بعد المزامنة — الإصدار الحالي `v4.1` Build `31`):**
+**رابط التحميل المباشر الدائم من المستودع (يعمل فوراً بعد المزامنة — الإصدار الحالي `v4.2` Build `32`):**
 [تحميل Adaty.apk مباشرة](https://github.com/Kett45/K/raw/main/releases/Adaty.apk)
 https://github.com/Kett45/K/raw/main/releases/Adaty.apk
 

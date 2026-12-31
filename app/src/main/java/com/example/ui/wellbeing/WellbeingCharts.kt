@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.LocalAdatyColors
 import com.example.wellbeing.UsageChartBucket
 import com.example.wellbeing.UsageRangeMath
 import kotlin.math.roundToInt
@@ -54,19 +53,7 @@ data class DonutSlice(
 
 @Composable
 fun rememberWellbeingSeriesColors(): List<Color> {
-    val cs = MaterialTheme.colorScheme
-    val ext = LocalAdatyColors.current
-    return remember(cs, ext) {
-        listOf(
-            cs.primary,
-            ext.emeraldAccent,
-            cs.tertiary,
-            ext.mixedDayFg,
-            ext.badDayFg,
-            cs.secondary,
-            cs.onSurfaceVariant
-        )
-    }
+    return LocalWellbeingPalette.current.chartSeries
 }
 
 @Composable
@@ -77,19 +64,20 @@ fun UsageDonutChart(
     modifier: Modifier = Modifier
 ) {
     val total = remember(slices) { slices.sumOf { it.valueMs.coerceAtLeast(0L) } }
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val wp = LocalWellbeingPalette.current
+    val trackColor = wp.surfaceSubtle
     val summaryDescription = "$centerLabel: $centerValue"
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
-                .size(188.dp)
+                .size(148.dp)
                 .align(Alignment.CenterHorizontally)
                 .semantics { contentDescription = summaryDescription },
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(188.dp)) {
-                val strokeWidth = 22.dp.toPx()
+            Canvas(modifier = Modifier.size(148.dp)) {
+                val strokeWidth = 16.dp.toPx()
                 val diameter = minOf(size.width, size.height) - strokeWidth
                 val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                 val arcSize = Size(diameter, diameter)
@@ -128,21 +116,21 @@ fun UsageDonutChart(
                 Text(
                     text = centerLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = wp.textSecondary
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = centerValue,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = wp.textPrimary
                 )
             }
         }
 
         if (slices.isNotEmpty() && total > 0L) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 slices.forEach { slice ->
                     val pct = ((slice.valueMs.toDouble() / total.toDouble()) * 100.0).roundToInt()
                     Row(
@@ -151,30 +139,31 @@ fun UsageDonutChart(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(9.dp)
                                 .clip(CircleShape)
                                 .background(slice.color)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = slice.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = wp.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "$pct%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = wp.textSecondary,
                             modifier = Modifier.padding(horizontal = 8.dp)
                         )
                         Text(
                             text = UsageRangeMath.formatDurationCompact(slice.valueMs),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = wp.textPrimary
                         )
                     }
                 }
@@ -225,7 +214,7 @@ fun UsageBarChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(150.dp)
+                .height(124.dp)
                 .semantics { contentDescription = "رسم بياني بالأعمدة" }
         ) {
             if (buckets.isEmpty()) return@Canvas
@@ -298,8 +287,8 @@ fun UsageBarChart(
 fun UsageLineChart(
     buckets: List<UsageChartBucket>,
     previousAverageMs: Long,
-    accentColor: Color = LocalAdatyColors.current.emeraldAccent,
-    comparisonColor: Color = MaterialTheme.colorScheme.outline,
+    accentColor: Color = LocalWellbeingPalette.current.tealAccent,
+    comparisonColor: Color = LocalWellbeingPalette.current.border,
     showLegend: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -352,7 +341,7 @@ fun UsageLineChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(144.dp)
+                .height(118.dp)
                 .semantics { contentDescription = "رسم بياني خطي لاتجاه وقت الشاشة" }
         ) {
             if (buckets.isEmpty()) return@Canvas
@@ -445,8 +434,9 @@ fun HourlyHeatmapChart(
     matrix: Array<LongArray>,
     modifier: Modifier = Modifier
 ) {
-    val baseColor = MaterialTheme.colorScheme.primary
-    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
+    val wp = LocalWellbeingPalette.current
+    val baseColor = wp.heatmapBase
+    val emptyColor = wp.heatmapEmpty
     val dayLabels = remember { listOf("سبت", "أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة") }
     val maxVal = remember(matrix) {
         var m = 0L
@@ -458,7 +448,7 @@ fun HourlyHeatmapChart(
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentDescription = "خريطة حرارية لاستخدام الهاتف حسب الساعة واليوم" },
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         matrix.forEachIndexed { rowIdx, hours ->
             Row(
@@ -468,8 +458,8 @@ fun HourlyHeatmapChart(
                 Text(
                     text = dayLabels.getOrElse(rowIdx) { "" },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(38.dp),
+                    color = wp.textSecondary,
+                    modifier = Modifier.width(36.dp),
                     maxLines = 1
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -479,11 +469,11 @@ fun HourlyHeatmapChart(
                 ) {
                     for (h in 0 until 24) {
                         val v = hours.getOrElse(h) { 0L }
-                        val alpha = if (v <= 0L) 0f else (0.18f + 0.82f * (v.toFloat() / maxVal.toFloat())).coerceIn(0.18f, 1f)
+                        val alpha = if (v <= 0L) 0f else (0.20f + 0.80f * (v.toFloat() / maxVal.toFloat())).coerceIn(0.20f, 1f)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(16.dp)
+                                .height(14.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(if (v <= 0L) emptyColor else baseColor.copy(alpha = alpha))
                         )
@@ -551,7 +541,7 @@ fun AppHourlyBarChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(92.dp)
                 .semantics { contentDescription = "توزيع استخدام التطبيق على مدار 24 ساعة" }
         ) {
             val w = size.width
