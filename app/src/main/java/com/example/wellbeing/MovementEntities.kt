@@ -12,8 +12,9 @@ import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Local-only Room storage for Phase 2 Movement Analytics.
- * Strictly isolated from Firestore/cloud sync and automatically pruned after 365 days.
+ * Room storage for Movement Analytics (daily summaries and walking/phone-while-walking sessions).
+ * Synced to Firestore by the Primary device so linked Secondary devices see all sessions.
+ * Automatically pruned after 365 days.
  */
 @Immutable
 @Entity(tableName = "movement_daily_summaries")
@@ -95,11 +96,30 @@ interface MovementAnalyticsDao {
     @Query("SELECT * FROM movement_sensor_state WHERE id = 1 LIMIT 1")
     suspend fun getSensorState(): MovementSensorStateEntity?
 
+    @Query("SELECT * FROM movement_sessions WHERE dateIso = :dateIso ORDER BY startTimeMs DESC")
+    suspend fun getSessionsForDate(dateIso: String): List<MovementSessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSummary(summary: MovementDailySummaryEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: MovementSessionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSessions(sessions: List<MovementSessionEntity>)
+
+    @Query("DELETE FROM movement_sessions WHERE dateIso = :dateIso")
+    suspend fun deleteSessionsForDate(dateIso: String)
+
+    @Transaction
+    suspend fun replaceDaySnapshot(
+        summary: MovementDailySummaryEntity,
+        sessions: List<MovementSessionEntity>
+    ) {
+        upsertSummary(summary)
+        deleteSessionsForDate(summary.dateIso)
+        if (sessions.isNotEmpty()) insertSessions(sessions)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSensorState(state: MovementSensorStateEntity)

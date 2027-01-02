@@ -20,6 +20,12 @@
             "timer_preset",
             "world_city",
             "streak_freeze",
+            "document",
+            "app_productivity",
+            "usage_day",
+            "movement_day",
+            "movement_settings",
+            "stopwatch",
             "settings"
           ]
         },
@@ -131,6 +137,31 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DeviceInfo": {
+      "title": "DeviceInfo",
+      "description": "Linked device entry registering whether a device is the authoritative PRIMARY Firebase source of truth or a SECONDARY synced device.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["PRIMARY", "SECONDARY"] },
+        "linkedAtMs": { "type": "integer", "minimum": 0 },
+        "lastSeenAtMs": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp() on create; immutable on update." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp() on create and update." }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "deviceName",
+        "role",
+        "linkedAtMs",
+        "lastSeenAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "auth": {
@@ -152,6 +183,10 @@
     "/users/{userId}/activeAlerts/{alertId}": {
       "schema": { "$ref": "#/entities/ActiveAlert" },
       "description": "Per-user active ringing alerts for remote dismissal/snooze/done across devices."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceInfo" },
+      "description": "Per-user linked device registry defining the authoritative PRIMARY device and SECONDARY devices."
     }
   }
 }

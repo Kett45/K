@@ -12,8 +12,9 @@ import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Local-only Room storage for Phase 1 Digital Wellbeing Analytics.
- * Strictly isolated from Firestore/cloud sync and automatically pruned after 365 days.
+ * Room storage for Digital Wellbeing Analytics (summaries, per-app stats, and sessions).
+ * Synced to Firestore by the Primary device so linked Secondary devices see the full history.
+ * Automatically pruned after 365 days.
  */
 @Immutable
 @Entity(tableName = "usage_daily_summaries")
@@ -77,6 +78,12 @@ interface UsageAnalyticsDao {
 
     @Query("SELECT * FROM usage_daily_apps WHERE packageName = :packageName AND dateIso BETWEEN :startIso AND :endIso ORDER BY dateIso ASC")
     suspend fun getAppHistory(packageName: String, startIso: String, endIso: String): List<UsageDailyAppEntity>
+
+    @Query("SELECT * FROM usage_daily_apps WHERE dateIso = :dateIso ORDER BY foregroundMs DESC")
+    suspend fun getAppsForDate(dateIso: String): List<UsageDailyAppEntity>
+
+    @Query("SELECT * FROM usage_sessions WHERE dateIso = :dateIso ORDER BY startTimeMs DESC")
+    suspend fun getSessionsForDate(dateIso: String): List<UsageSessionEntity>
 
     @Query("SELECT * FROM usage_sessions WHERE dateIso BETWEEN :startIso AND :endIso ORDER BY startTimeMs DESC LIMIT :limit")
     suspend fun getSessionsInRange(startIso: String, endIso: String, limit: Int = 500): List<UsageSessionEntity>

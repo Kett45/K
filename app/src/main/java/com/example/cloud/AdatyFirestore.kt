@@ -14,6 +14,7 @@ object AdatyFirestore {
     const val COLLECTION_MEDIA_FILES = "mediaFiles"
     const val COLLECTION_CHUNKS = "chunks"
     const val COLLECTION_ACTIVE_ALERTS = "activeAlerts"
+    const val COLLECTION_DEVICES = "devices"
 
     fun isConfigured(context: Context): Boolean =
         context.applicationContext.getString(R.string.firestore_database_id).isNotBlank()

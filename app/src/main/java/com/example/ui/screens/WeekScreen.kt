@@ -121,9 +121,7 @@ fun WeekScreen(
                 ) {
                     IconButton(
                         onClick = onBack,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("week_back_button")
+                        modifier = Modifier.testTag("week_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -176,10 +174,10 @@ fun WeekScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { onSelectWeek(prevWeekKey) }, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { onSelectWeek(prevWeekKey) }) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous week", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = { onSelectWeek(nextWeekKey) }, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { onSelectWeek(nextWeekKey) }) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next week", modifier = Modifier.size(20.dp))
                     }
                 }

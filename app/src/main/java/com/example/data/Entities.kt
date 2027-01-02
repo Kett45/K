@@ -336,8 +336,17 @@ data class ReminderEntity(
     val soundUri: String? = null,
     val backgroundImageUri: String? = null,
     val snoozeMinutes: Int = 10,
-    val vibrate: Boolean = true
+    val vibrate: Boolean = true,
+    val followUpType: String = FollowUpType.NONE.name, // NONE | URL | LOCAL_VIDEO | LOCAL_AUDIO
+    val followUpUri: String? = null,
+    val followUpLabel: String? = null
 ) {
+    fun followUpSpec(): FollowUpSpec = FollowUpSpec(
+        type = FollowUpType.fromName(followUpType),
+        uri = followUpUri,
+        label = followUpLabel
+    )
+
     fun soundTypeEnum(): AlarmSoundType = when (soundType) {
         "FILE" -> AlarmSoundType.FILE
         "RECORDING" -> AlarmSoundType.RECORDING
@@ -431,12 +440,17 @@ data class AppSettings(
     val cloudWifiOnlyMedia: Boolean = true,
     val cloudRemoteAlarmEnabled: Boolean = true,
     val lastSyncedAtMs: Long = 0L,
-    val deviceId: String = ""
+    val deviceId: String = "",
+    val deviceRole: String = "",
+    val primaryDeviceId: String = ""
 ) {
     fun resolvedStartIsoDay(): Int = when (firstDayMode) {
         FirstDayMode.AUTO -> 1
         FirstDayMode.SATURDAY -> 6
         FirstDayMode.MONDAY -> 1
     }
+
+    fun isPrimaryDevice(): Boolean = deviceRole == "PRIMARY"
+    fun isSecondaryDevice(): Boolean = deviceRole == "SECONDARY"
 }
 

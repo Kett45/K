@@ -24,12 +24,14 @@ object WidgetDeepLink {
     const val EXTRA_NAV_GOAL_SCOPE = "adaty_nav_goal_scope"
     const val EXTRA_OPEN_ADD_HABIT = "adaty_open_add_habit"
     const val EXTRA_OPEN_ADD_ALARM = "adaty_open_add_alarm"
+    const val EXTRA_NAV_PDF_ID = "adaty_nav_pdf_id"
 
     const val TARGET_MONTH = "month"
     const val TARGET_WEEK = "week"
     const val TARGET_DAY = "day"
     const val TARGET_CLOCK = "clock"
     const val TARGET_GOALS = "goals"
+    const val TARGET_PDF = "pdf"
 
     fun buildOpenMainIntent(
         context: Context,
@@ -39,7 +41,8 @@ object WidgetDeepLink {
         monthIso: String? = null,
         goalScope: String? = null,
         openAddHabit: Boolean = false,
-        openAddAlarm: Boolean = false
+        openAddAlarm: Boolean = false,
+        pdfId: Long? = null
     ): Intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(EXTRA_NAV_TARGET, target)
@@ -49,6 +52,7 @@ object WidgetDeepLink {
         if (goalScope != null) putExtra(EXTRA_NAV_GOAL_SCOPE, goalScope)
         if (openAddHabit) putExtra(EXTRA_OPEN_ADD_HABIT, true)
         if (openAddAlarm) putExtra(EXTRA_OPEN_ADD_ALARM, true)
+        if (pdfId != null && pdfId > 0L) putExtra(EXTRA_NAV_PDF_ID, pdfId)
     }
 }
 
@@ -156,6 +160,17 @@ object WidgetUpdater {
         }
     }
 
+    fun refreshPdfWidgets(context: Context) {
+        val appContext = context.applicationContext
+        updaterScope.launch {
+            val mgr = AppWidgetManager.getInstance(appContext)
+            val pdfIds = mgr.getAppWidgetIds(ComponentName(appContext, PdfReaderWidgetProvider::class.java))
+            if (pdfIds.isNotEmpty()) {
+                PdfReaderWidgetProvider.updateWidgetsSync(appContext, mgr, pdfIds)
+            }
+        }
+    }
+
     private suspend fun performRefreshAllOnIo(appContext: Context) {
         runCatching {
             val mgr = AppWidgetManager.getInstance(appContext)
@@ -167,6 +182,12 @@ object WidgetUpdater {
             val clockIds = mgr.getAppWidgetIds(ComponentName(appContext, ClockWidgetProvider::class.java))
             if (clockIds.isNotEmpty()) {
                 ClockWidgetProvider.updateWidgets(appContext, mgr, clockIds)
+            }
+
+            // 6. PDF Reader Widgets
+            val pdfIds = mgr.getAppWidgetIds(ComponentName(appContext, PdfReaderWidgetProvider::class.java))
+            if (pdfIds.isNotEmpty()) {
+                PdfReaderWidgetProvider.updateWidgetsSync(appContext, mgr, pdfIds)
             }
         }
     }

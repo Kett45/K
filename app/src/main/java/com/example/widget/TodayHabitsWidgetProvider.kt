@@ -5,12 +5,14 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
-import androidx.core.content.ContextCompat
 import com.example.AdatyApplication
 import com.example.R
 import com.example.data.AdatyDatabase
@@ -21,6 +23,7 @@ import com.example.data.HabitType
 import com.example.data.SettingsStore
 import com.example.localization.localizedSlotName
 import com.example.localization.stringsFor
+import com.example.ui.components.habitEmojiFor
 import com.example.util.DateKey
 import com.example.util.formatNumberClean
 import com.example.util.formatTimeMinutes
@@ -47,6 +50,20 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                 pending.finish()
             }
         }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateWidgets(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { WidgetStyleStore.clearStyle(context, it) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -188,6 +205,7 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
             val strings = stringsFor(settings.language)
             val today = DateKey.today()
             val todayIso = today.toIsoString()
+            val density = context.resources.displayMetrics.density
 
             val habits = db.habitDao().observeAll().first()
             val entriesForToday = db.dayEntryDao().observeForDate(todayIso).first()
@@ -207,22 +225,60 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
             }
 
             for (widgetId in appWidgetIds) {
+                val custom = WidgetStyleStore.getStyle(context, widgetId, WidgetKind.TODAY_HABITS)
+                val isLight = custom.isLightBackground()
+                val textScale = custom.textScalePercent / 100f
+
+                val opts = appWidgetManager.getAppWidgetOptions(widgetId)
+                val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).coerceAtLeast(160)
+                val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180).coerceAtLeast(100)
+
                 val views = RemoteViews(context.packageName, R.layout.widget_today_habits)
+
+                val bgBmp = WidgetCardRenderer.renderCardBitmap(context, custom, minW, minH)
+                views.setImageViewBitmap(R.id.widget_bg_image, bgBmp)
+
+                val padPx = ((if (custom.compactPadding) 6 else 10) * density).toInt()
+                views.setViewPadding(R.id.widget_habits_root, padPx, padPx, padPx, padPx)
+
+                val pillBgRes = if (isLight) R.drawable.widget_pill_subtle else R.drawable.widget_dark_pill_subtle
+                val plusBgRes = if (isLight) R.drawable.widget_today_plus_button else R.drawable.widget_dark_plus_button
+                views.setInt(R.id.txt_habits_progress, "setBackgroundResource", pillBgRes)
+                views.setInt(R.id.btn_habits_add, "setBackgroundResource", plusBgRes)
+
+                views.setViewVisibility(
+                    R.id.widget_habits_header,
+                    if (custom.showHeader) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.txt_habits_progress,
+                    if (custom.showSecondaryInfo) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.btn_habits_add,
+                    if (custom.showQuickAdd) View.VISIBLE else View.GONE
+                )
+
                 views.setTextViewText(
                     R.id.txt_habits_title,
                     "${strings.weekdayFull(today.isoDayOfWeek())} • ${today.day} ${strings.monthName(today.month)}"
                 )
+                views.setTextColor(R.id.txt_habits_title, custom.textColor)
+                views.setTextViewTextSize(R.id.txt_habits_title, TypedValue.COMPLEX_UNIT_SP, 13.5f * textScale)
                 views.setTextViewText(
                     R.id.txt_habits_progress,
                     "${summary.completedHabits}/${summary.totalHabits}"
                 )
+                views.setTextColor(R.id.txt_habits_progress, custom.textColor)
+                views.setTextColor(R.id.btn_habits_add, custom.textColor)
                 views.setTextViewText(R.id.txt_habits_empty, emptyMessage)
+                views.setTextColor(R.id.txt_habits_empty, custom.secondaryTextColor)
                 views.setTextViewText(R.id.btn_habits_open_app, strings.widgetOpenApp)
+                views.setInt(R.id.btn_habits_open_app, "setBackgroundColor", custom.accentColor)
+                views.setTextColor(R.id.btn_habits_open_app, WidgetCardRenderer.readableOnColor(custom.accentColor))
 
-                // Tap header or empty-state button -> open Day screen
                 val openDayPi = PendingIntent.getActivity(
-                    context,
-                    widgetId * 50 + 1,
+                    context, widgetId * 50 + 1,
                     WidgetDeepLink.buildOpenMainIntent(
                         context = context,
                         target = WidgetDeepLink.TARGET_DAY,
@@ -234,10 +290,8 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.layout_habits_empty, openDayPi)
                 views.setOnClickPendingIntent(R.id.btn_habits_open_app, openDayPi)
 
-                // Tap + -> open Add Habit
                 val addPi = PendingIntent.getActivity(
-                    context,
-                    widgetId * 50 + 2,
+                    context, widgetId * 50 + 2,
                     WidgetDeepLink.buildOpenMainIntent(
                         context = context,
                         target = WidgetDeepLink.TARGET_DAY,
@@ -248,7 +302,6 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                 )
                 views.setOnClickPendingIntent(R.id.btn_habits_add, addPi)
 
-                // Bind RemoteViewsService for scrollable grouped habits list
                 val serviceIntent = Intent(context, TodayHabitsRemoteViewsService::class.java).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                     data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
@@ -256,17 +309,13 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
                 views.setRemoteAdapter(R.id.list_today_habits, serviceIntent)
                 views.setEmptyView(R.id.list_today_habits, R.id.layout_habits_empty)
 
-                // PendingIntent template for clicking any habit row
                 val clickTemplateIntent = Intent(context, TodayHabitsWidgetProvider::class.java).apply {
                     action = ACTION_HABIT_CLICK
                 }
                 val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-                val clickFlags = PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
                 val clickTemplatePi = PendingIntent.getBroadcast(
-                    context,
-                    widgetId * 50 + 3,
-                    clickTemplateIntent,
-                    clickFlags
+                    context, widgetId * 50 + 3, clickTemplateIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
                 )
                 views.setPendingIntentTemplate(R.id.list_today_habits, clickTemplatePi)
 
@@ -277,8 +326,13 @@ class TodayHabitsWidgetProvider : AppWidgetProvider() {
 }
 
 class TodayHabitsRemoteViewsService : RemoteViewsService() {
-    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
-        TodayHabitsRemoteViewsFactory(applicationContext)
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
+        val widgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        return TodayHabitsRemoteViewsFactory(applicationContext, widgetId)
+    }
 }
 
 private sealed interface HabitsWidgetRow {
@@ -293,14 +347,17 @@ private sealed interface HabitsWidgetRow {
 }
 
 private class TodayHabitsRemoteViewsFactory(
-    private val context: Context
+    private val context: Context,
+    private val appWidgetId: Int
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var rows: List<HabitsWidgetRow> = emptyList()
+    private var style: WidgetCustomStyle = WidgetStyleStore.defaultForKind(WidgetKind.TODAY_HABITS)
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
+        style = WidgetStyleStore.getStyle(context, appWidgetId, WidgetKind.TODAY_HABITS)
         runBlocking(Dispatchers.IO) {
             val app = context.applicationContext as? AdatyApplication
             val db = app?.database ?: AdatyDatabase.getInstance(context)
@@ -359,12 +416,14 @@ private class TodayHabitsRemoteViewsFactory(
                 }
 
                 if (visibleItems.isEmpty()) continue
-                built.add(
-                    HabitsWidgetRow.SlotHeader(
-                        title = localizedSlotName(slot, strings),
-                        timeText = formatTimeMinutes(slot.timeMinutes)
+                if (style.showSecondaryInfo) {
+                    built.add(
+                        HabitsWidgetRow.SlotHeader(
+                            title = localizedSlotName(slot, strings),
+                            timeText = formatTimeMinutes(slot.timeMinutes)
+                        )
                     )
-                )
+                }
                 built.addAll(visibleItems)
             }
             rows = built
@@ -379,39 +438,53 @@ private class TodayHabitsRemoteViewsFactory(
 
     override fun getViewAt(position: Int): RemoteViews {
         val row = rows.getOrNull(position) ?: return RemoteViews(context.packageName, R.layout.widget_item_slot_header)
+        val textScale = style.textScalePercent / 100f
         return when (row) {
             is HabitsWidgetRow.SlotHeader -> {
                 RemoteViews(context.packageName, R.layout.widget_item_slot_header).apply {
                     setTextViewText(R.id.txt_slot_header_name, row.title)
+                    setTextColor(R.id.txt_slot_header_name, style.accentColor)
+                    setTextViewTextSize(R.id.txt_slot_header_name, TypedValue.COMPLEX_UNIT_SP, 10.5f * textScale)
                     setTextViewText(R.id.txt_slot_header_time, row.timeText)
+                    setTextColor(R.id.txt_slot_header_time, style.secondaryTextColor)
                 }
             }
             is HabitsWidgetRow.HabitItem -> {
                 RemoteViews(context.packageName, R.layout.widget_item_habit).apply {
+                    setTextViewText(R.id.txt_habit_emoji, habitEmojiFor(row.habit.iconKey))
+                    setTextViewTextSize(R.id.txt_habit_emoji, TypedValue.COMPLEX_UNIT_SP, 14f * textScale)
                     setTextViewText(R.id.txt_habit_name, row.habit.name)
+                    setTextViewTextSize(R.id.txt_habit_name, TypedValue.COMPLEX_UNIT_SP, 12.5f * textScale)
 
                     if (row.completed) {
-                        setInt(R.id.widget_habit_row_root, "setBackgroundResource", R.drawable.widget_habit_checked)
+                        val onAccent = WidgetCardRenderer.readableOnColor(style.accentColor)
+                        setInt(R.id.widget_habit_row_root, "setBackgroundColor", style.accentColor)
                         setTextViewText(R.id.txt_habit_check_mark, "✓")
-                        setTextColor(R.id.txt_habit_check_mark, ContextCompat.getColor(context, R.color.widget_checked_fg))
-                        setTextColor(R.id.txt_habit_name, ContextCompat.getColor(context, R.color.widget_checked_fg))
+                        setTextColor(R.id.txt_habit_check_mark, onAccent)
+                        setTextColor(R.id.txt_habit_name, onAccent)
                         setViewVisibility(R.id.layout_streak_badge, View.GONE)
                     } else {
-                        setInt(R.id.widget_habit_row_root, "setBackgroundResource", R.drawable.widget_habit_unchecked)
+                        val rowTint = WidgetCardRenderer.pillTintForCard(style)
+                        setInt(R.id.widget_habit_row_root, "setBackgroundColor", rowTint)
                         setTextViewText(
                             R.id.txt_habit_check_mark,
                             if (row.habit.habitTypeEnum() == HabitType.NUMBER) "#" else "○"
                         )
-                        setTextColor(R.id.txt_habit_check_mark, ContextCompat.getColor(context, R.color.widget_text_secondary))
-                        setTextColor(R.id.txt_habit_name, ContextCompat.getColor(context, R.color.widget_text_primary))
+                        setTextColor(R.id.txt_habit_check_mark, style.secondaryTextColor)
+                        setTextColor(R.id.txt_habit_name, style.textColor)
 
-                        // Show motivational flame badge on all uncompleted habits
-                        setViewVisibility(R.id.layout_streak_badge, View.VISIBLE)
-                        if (row.streakDays > 0) {
-                            setViewVisibility(R.id.txt_habit_streak, View.VISIBLE)
-                            setTextViewText(R.id.txt_habit_streak, row.streakDays.toString())
+                        if (style.showStreakBadges) {
+                            setViewVisibility(R.id.layout_streak_badge, View.VISIBLE)
+                            setInt(R.id.img_habit_flame, "setColorFilter", style.accentColor)
+                            if (row.streakDays > 0) {
+                                setViewVisibility(R.id.txt_habit_streak, View.VISIBLE)
+                                setTextViewText(R.id.txt_habit_streak, row.streakDays.toString())
+                                setTextColor(R.id.txt_habit_streak, style.accentColor)
+                            } else {
+                                setViewVisibility(R.id.txt_habit_streak, View.GONE)
+                            }
                         } else {
-                            setViewVisibility(R.id.txt_habit_streak, View.GONE)
+                            setViewVisibility(R.id.layout_streak_badge, View.GONE)
                         }
                     }
 
@@ -420,10 +493,8 @@ private class TodayHabitsRemoteViewsFactory(
                         setTextViewText(R.id.txt_habit_value, row.numberDisplay)
                         setTextColor(
                             R.id.txt_habit_value,
-                            ContextCompat.getColor(
-                                context,
-                                if (row.completed) R.color.widget_checked_fg else R.color.widget_accent
-                            )
+                            if (row.completed) WidgetCardRenderer.readableOnColor(style.accentColor)
+                            else style.accentColor
                         )
                     } else {
                         setViewVisibility(R.id.txt_habit_value, View.GONE)
@@ -433,6 +504,10 @@ private class TodayHabitsRemoteViewsFactory(
                         R.id.btn_habit_dismiss,
                         if (row.completed) View.GONE else View.VISIBLE
                     )
+                    if (!row.completed) {
+                        setInt(R.id.btn_habit_dismiss, "setBackgroundColor", Color.TRANSPARENT)
+                        setTextColor(R.id.btn_habit_dismiss, style.secondaryTextColor)
+                    }
 
                     val fillInDone = Intent().apply {
                         putExtra(TodayHabitsWidgetProvider.EXTRA_HABIT_ID, row.habit.id)

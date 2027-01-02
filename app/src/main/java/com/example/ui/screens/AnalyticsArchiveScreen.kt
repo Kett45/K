@@ -89,6 +89,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -104,6 +105,7 @@ import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.TimelineDayDot
 import com.example.ui.components.TimelineRangeSliderCard
 import com.example.ui.components.TimelineZoomLevel
+import com.example.ui.components.HabitSymbol
 import com.example.ui.components.habitIconFor
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
@@ -896,11 +898,11 @@ fun AnalyticsArchiveScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Icon(
-                                                        imageVector = habitIconFor(habit.iconKey),
-                                                        contentDescription = null,
+                                                    HabitSymbol(
+                                                        iconKey = habit.iconKey,
                                                         tint = hColor,
-                                                        modifier = Modifier.size(13.dp)
+                                                        iconSize = 13.dp,
+                                                        emojiSize = 13.sp
                                                     )
                                                     val valSuffix = if (habit.habitTypeEnum() == HabitType.NUMBER && numVal != null) {
                                                         " (${formatNumberClean(numVal)})"
@@ -1066,11 +1068,11 @@ fun AnalyticsArchiveScreen(
                                                 .border(1.dp, hColor.copy(alpha = 0.6f), AnalyticsShape11),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = habitIconFor(item.habit.iconKey),
-                                                contentDescription = null,
+                                            HabitSymbol(
+                                                iconKey = item.habit.iconKey,
                                                 tint = hColor,
-                                                modifier = Modifier.size(20.dp)
+                                                iconSize = 20.dp,
+                                                emojiSize = 20.sp
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))

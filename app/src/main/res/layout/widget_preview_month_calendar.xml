@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_preview_card_dark"
+    android:layoutDirection="ltr"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:background="@drawable/widget_dark_pill_subtle"
+            android:gravity="center"
+            android:text="‹"
+            android:textColor="#F1F5F9"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="ديسمبر 2026"
+            android:textColor="#F1F5F9"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:background="@drawable/widget_dark_pill_subtle"
+            android:gravity="center"
+            android:text="›"
+            android:textColor="#F1F5F9"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/widget_dark_plus_button"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#F1F5F9"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Weekday Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView android:layout_width="22dp" android:layout_height="match_parent" android:gravity="center" android:text="W" android:textColor="#64748B" android:textSize="9sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ج" android:textColor="#38BDF8" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="خ" android:textColor="#94A3B8" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ر" android:textColor="#94A3B8" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ث" android:textColor="#94A3B8" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ن" android:textColor="#94A3B8" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ح" android:textColor="#94A3B8" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="س" android:textColor="#94A3B8" android:textSize="10sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Week 1 -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+        <TextView android:layout_width="22dp" android:layout_height="match_parent" android:background="@drawable/widget_dark_week_pill" android:gravity="center" android:text="49" android:textColor="#64748B" android:textSize="9sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="4" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="3" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="2" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="1" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+    </LinearLayout>
+
+    <!-- Week 2 -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+        <TextView android:layout_width="22dp" android:layout_height="match_parent" android:background="@drawable/widget_dark_week_pill" android:gravity="center" android:text="50" android:textColor="#64748B" android:textSize="9sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="11" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="10" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="9" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="8" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="7" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="6" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="5" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Week 3 (Today = 15 highlighted) -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+        <TextView android:layout_width="22dp" android:layout_height="match_parent" android:background="@drawable/widget_dark_week_pill" android:gravity="center" android:text="51" android:textColor="#64748B" android:textSize="9sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="18" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="17" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="16" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_preview_accent_pill" android:gravity="center" android:text="15" android:textColor="#0F172A" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="14" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="13" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="12" android:textColor="#475569" android:textSize="10.5sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Week 4 -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="2dp">
+        <TextView android:layout_width="22dp" android:layout_height="match_parent" android:background="@drawable/widget_dark_week_pill" android:gravity="center" android:text="52" android:textColor="#64748B" android:textSize="9sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="25" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="24" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="23" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="22" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="21" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="20" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginHorizontal="1dp" android:layout_weight="1" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="19" android:textColor="#F1F5F9" android:textSize="10.5sp" android:textStyle="bold" />
+    </LinearLayout>
+
+</LinearLayout>

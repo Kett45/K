@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.alarm.AlarmScheduler
 import com.example.clock.WorldCitySpec
 import com.example.widget.WidgetUpdater
@@ -68,7 +69,14 @@ class ClockRepository(
 
     suspend fun deleteClockAlarm(alarm: ClockAlarmEntity) {
         AlarmScheduler.cancelClockAlarm(context, alarm.id)
-        db.clockAlarmDao().delete(alarm)
+        db.withTransaction {
+            SyncMetadataHelper.markDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.CLOCK_ALARM,
+                alarm.id.toString()
+            )
+            db.clockAlarmDao().delete(alarm)
+        }
         WidgetUpdater.refreshAll(context)
     }
 
@@ -201,7 +209,14 @@ class ClockRepository(
     suspend fun deleteTimer(timer: TimerEntity) {
         AlarmScheduler.cancelTimer(context, timer.id)
         com.example.alarm.TimerNotificationHelper.cancel(context, timer.id)
-        db.timerDao().delete(timer)
+        db.withTransaction {
+            SyncMetadataHelper.markDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.TIMER,
+                timer.id.toString()
+            )
+            db.timerDao().delete(timer)
+        }
     }
 
     // --- Timer Presets ---
@@ -231,20 +246,40 @@ class ClockRepository(
     suspend fun replaceQuickMinutePresets(minutesList: List<Int>) {
         val valid = minutesList.map { it.coerceIn(1, 1440) }.distinct()
         if (valid.isEmpty()) return
-        db.timerPresetDao().deleteAll()
-        db.timerPresetDao().insertAll(
-            valid.mapIndexed { idx, mins ->
-                TimerPresetEntity(
-                    label = "$mins",
-                    durationSeconds = mins * 60L,
-                    sortOrder = idx
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val metaDao = db.syncMetadataDao()
+            val oldPresets = db.timerPresetDao().getAll()
+            oldPresets.forEach { old ->
+                SyncMetadataHelper.markDeletedForSync(
+                    metaDao,
+                    SyncEntityType.TIMER_PRESET,
+                    old.id.toString(),
+                    now
                 )
             }
-        )
+            db.timerPresetDao().deleteAll()
+            db.timerPresetDao().insertAll(
+                valid.mapIndexed { idx, mins ->
+                    TimerPresetEntity(
+                        label = "$mins",
+                        durationSeconds = mins * 60L,
+                        sortOrder = idx
+                    )
+                }
+            )
+        }
     }
 
     suspend fun deleteTimerPreset(preset: TimerPresetEntity) {
-        db.timerPresetDao().delete(preset)
+        db.withTransaction {
+            SyncMetadataHelper.markDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.TIMER_PRESET,
+                preset.id.toString()
+            )
+            db.timerPresetDao().delete(preset)
+        }
     }
 
     // --- Stopwatch (DataStore timestamp persistence) ---
@@ -313,7 +348,14 @@ class ClockRepository(
     }
 
     suspend fun deleteWorldCity(city: WorldCityEntity) {
-        db.worldCityDao().delete(city)
+        db.withTransaction {
+            SyncMetadataHelper.markDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.WORLD_CITY,
+                city.cityKey
+            )
+            db.worldCityDao().delete(city)
+        }
     }
 
     suspend fun moveWorldCity(cities: List<WorldCityEntity>, fromIndex: Int, toIndex: Int) {

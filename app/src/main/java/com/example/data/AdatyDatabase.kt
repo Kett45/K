@@ -41,9 +41,10 @@ import com.example.wellbeing.UsageSessionEntity
         MovementDailySummaryEntity::class,
         MovementSessionEntity::class,
         MovementSensorStateEntity::class,
-        AppProductivityEntity::class
+        AppProductivityEntity::class,
+        PdfDocumentEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class AdatyDatabase : RoomDatabase() {
@@ -65,6 +66,7 @@ abstract class AdatyDatabase : RoomDatabase() {
     abstract fun usageAnalyticsDao(): UsageAnalyticsDao
     abstract fun movementAnalyticsDao(): MovementAnalyticsDao
     abstract fun productivityDao(): ProductivityDao
+    abstract fun pdfDocumentDao(): PdfDocumentDao
 
     companion object {
         @Volatile
@@ -417,6 +419,34 @@ abstract class AdatyDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pdf_documents` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `localPath` TEXT NOT NULL,
+                        `pageCount` INTEGER NOT NULL,
+                        `currentPage` INTEGER NOT NULL,
+                        `bookmarkPage` INTEGER NOT NULL,
+                        `fileSizeBytes` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        `lastOpenedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pdf_documents_lastOpenedAt` ON `pdf_documents` (`lastOpenedAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pdf_documents_addedAt` ON `pdf_documents` (`addedAt`)")
+                db.execSQL("ALTER TABLE `clock_alarms` ADD COLUMN `followUpType` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `clock_alarms` ADD COLUMN `followUpUri` TEXT")
+                db.execSQL("ALTER TABLE `clock_alarms` ADD COLUMN `followUpLabel` TEXT")
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `followUpType` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `followUpUri` TEXT")
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `followUpLabel` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): AdatyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -440,7 +470,8 @@ abstract class AdatyDatabase : RoomDatabase() {
                         MIGRATION_13_14,
                         MIGRATION_14_15,
                         MIGRATION_15_16,
-                        MIGRATION_16_17
+                        MIGRATION_16_17,
+                        MIGRATION_17_18
                     )
                     .build()
                     .also { INSTANCE = it }

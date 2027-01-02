@@ -41,7 +41,8 @@ object UsageEventAggregator {
     const val EVENT_DEVICE_SHUTDOWN = 26       // UsageEvents.Event.DEVICE_SHUTDOWN
 
     private const val MAX_SINGLE_APP_INTERVAL_MS = 4L * 60L * 60L * 1000L // 4 hours safety cap
-    private const val MIN_SESSION_DURATION_MS = 2_000L
+    private const val MIN_SESSION_DURATION_MS = 5_000L
+    private const val MIN_SCREEN_OFF_FOR_WAKE_MS = 10_000L
     private const val RELAUNCH_DEDUP_WINDOW_MS = 3_000L
 
     private class MutableAppAccumulator(val packageName: String, val label: String) {
@@ -68,8 +69,11 @@ object UsageEventAggregator {
             .toList()
 
         val appMap = HashMap<String, MutableAppAccumulator>()
-        val hourlyUnlocks = IntArray(24)
-        var unlockCount = 0
+        val hourlyKeyguardUnlocks = IntArray(24)
+        val hourlyScreenWakes = IntArray(24)
+        var keyguardUnlockCount = 0
+        var screenWakeCount = 0
+        var lastScreenOffMs = 0L
 
         val sessions = mutableListOf<UsageSessionEntity>()
         var longestSessionMs = 0L
@@ -146,6 +150,12 @@ object UsageEventAggregator {
             val ts = event.timestampMs
             when (event.eventType) {
                 EVENT_SCREEN_INTERACTIVE -> {
+                    val wasOffLongEnough = lastScreenOffMs == 0L || (ts - lastScreenOffMs) >= MIN_SCREEN_OFF_FOR_WAKE_MS
+                    if (wasOffLongEnough && ts in dayBounds.startMs until effectiveEndMs) {
+                        screenWakeCount++
+                        val h = hourIndexFor(ts, dayBounds.hourBoundariesMs)
+                        hourlyScreenWakes[h]++
+                    }
                     if (sessionStartMs == null && ts < effectiveEndMs) {
                         sessionStartMs = ts
                     }
@@ -153,9 +163,9 @@ object UsageEventAggregator {
 
                 EVENT_KEYGUARD_HIDDEN -> {
                     if (ts in dayBounds.startMs until effectiveEndMs) {
-                        unlockCount++
+                        keyguardUnlockCount++
                         val h = hourIndexFor(ts, dayBounds.hourBoundariesMs)
-                        hourlyUnlocks[h]++
+                        hourlyKeyguardUnlocks[h]++
                     }
                     if (sessionStartMs == null && ts < effectiveEndMs) {
                         sessionStartMs = ts
@@ -165,6 +175,9 @@ object UsageEventAggregator {
                 EVENT_SCREEN_NON_INTERACTIVE,
                 EVENT_KEYGUARD_SHOWN,
                 EVENT_DEVICE_SHUTDOWN -> {
+                    if (event.eventType == EVENT_SCREEN_NON_INTERACTIVE || event.eventType == EVENT_DEVICE_SHUTDOWN) {
+                        lastScreenOffMs = ts
+                    }
                     closeCurrentApp(ts)
                     closeCurrentSession(ts)
                 }
@@ -230,15 +243,34 @@ object UsageEventAggregator {
         val totalForegroundMs = appEntities.sumOf { it.foregroundMs }
         val sortedSessions = sessions.sortedByDescending { it.startTimeMs }
 
+        // On many OEM / biometric devices KEYGUARD_HIDDEN is omitted or heavily suppressed.
+        // Fall back to deduplicated screen-wake counts (or session count if neither was emitted).
+        val effectiveUnlocks: Int
+        val effectiveHourlyUnlocks: IntArray
+        when {
+            keyguardUnlockCount > 0 && keyguardUnlockCount * 4 >= screenWakeCount -> {
+                effectiveUnlocks = keyguardUnlockCount
+                effectiveHourlyUnlocks = hourlyKeyguardUnlocks
+            }
+            screenWakeCount > 0 -> {
+                effectiveUnlocks = screenWakeCount
+                effectiveHourlyUnlocks = hourlyScreenWakes
+            }
+            else -> {
+                effectiveUnlocks = sortedSessions.size
+                effectiveHourlyUnlocks = hourlyScreenWakes
+            }
+        }
+
         val summary = UsageDailySummaryEntity(
             dateIso = dayBounds.dateIso,
             totalForegroundMs = totalForegroundMs,
-            unlockCount = unlockCount,
+            unlockCount = effectiveUnlocks,
             sessionCount = sortedSessions.size,
             longestSessionMs = longestSessionMs,
             uniqueAppsCount = appEntities.size,
             hourlyForegroundMsCsv = UsageRangeMath.encodeLongsCsv(hourlyTotal),
-            hourlyUnlocksCsv = UsageRangeMath.encodeIntsCsv(hourlyUnlocks),
+            hourlyUnlocksCsv = UsageRangeMath.encodeIntsCsv(effectiveHourlyUnlocks),
             lastUpdatedMs = nowMs
         )
 

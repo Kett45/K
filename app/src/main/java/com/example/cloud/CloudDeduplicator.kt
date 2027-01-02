@@ -3,6 +3,7 @@ package com.example.cloud
 import com.example.data.AdatyDatabase
 import com.example.data.ClockAlarmEntity
 import com.example.data.DayEntryEntity
+import com.example.data.DocumentEntity
 import com.example.data.GoalEntity
 import com.example.data.HabitEntity
 import com.example.data.MediaCloudStatus
@@ -10,6 +11,7 @@ import com.example.data.ReminderEntity
 import com.example.data.SlotEntity
 import com.example.data.SyncEntityType
 import com.example.data.SyncMetadataEntity
+import com.example.data.SyncMetadataHelper
 import com.example.data.TimerPresetEntity
 import java.util.Locale
 
@@ -19,10 +21,12 @@ data class DeduplicationReport(
     val remindersMerged: Int = 0,
     val goalsMerged: Int = 0,
     val clockAlarmsMerged: Int = 0,
-    val presetsMerged: Int = 0
+    val presetsMerged: Int = 0,
+    val documentsMerged: Int = 0,
+    val orphansCleaned: Int = 0
 ) {
     val totalMerged: Int
-        get() = slotsMerged + habitsMerged + remindersMerged + goalsMerged + clockAlarmsMerged + presetsMerged
+        get() = slotsMerged + habitsMerged + remindersMerged + goalsMerged + clockAlarmsMerged + presetsMerged + documentsMerged + orphansCleaned
 }
 
 /**
@@ -79,6 +83,9 @@ object CloudDeduplicator {
 
     fun timerPresetSignature(p: TimerPresetEntity): String =
         "${norm(p.label)}|${p.durationSeconds}"
+
+    fun documentSignature(d: DocumentEntity): String =
+        "${norm(d.title)}|${norm(d.category)}|${d.content.trim()}|${d.repeatType}|${d.startDate.orEmpty()}|${d.endDate.orEmpty()}"
 
     /**
      * Merges two DayEntryEntity rows for the same (date, habitId) without losing progress:
@@ -147,18 +154,7 @@ object CloudDeduplicator {
         val metaDao = room.syncMetadataDao()
 
         suspend fun tombstoneOrDropMeta(entityType: String, localKey: String) {
-            val meta = metaDao.getByLocal(entityType, localKey) ?: return
-            if (meta.cloudStatus == MediaCloudStatus.SYNCED.name) {
-                metaDao.upsert(
-                    meta.copy(
-                        deleted = true,
-                        updatedAtMs = maxOf(meta.updatedAtMs + 1L, now),
-                        remoteSha256 = "tombstone_${now}"
-                    )
-                )
-            } else {
-                metaDao.deleteByLocal(entityType, localKey)
-            }
+            SyncMetadataHelper.markDeletedForSync(metaDao, entityType, localKey, now)
         }
 
         val allMetaByKey = metaDao.getAll().associateBy { "${it.entityType}:${it.localKey}" }
@@ -362,14 +358,82 @@ object CloudDeduplicator {
             }
         }
 
+        // 7. Deduplicate Documents
+        var documentsMerged = 0
+        val documents = room.documentDao().getAll()
+        val documentGroups = documents.groupBy { documentSignature(it) }.values.filter { it.size > 1 }
+        for (group in documentGroups) {
+            val winnerIdx = pickWinnerIndex(
+                items = group,
+                isSynced = { isSynced(SyncEntityType.DOCUMENT, it.id.toString()) },
+                priorityFlag = { it.pinned },
+                createdAt = { it.createdAt },
+                localId = { it.id }
+            )
+            val winner = group[winnerIdx]
+            for (loser in group) {
+                if (loser.id == winner.id) continue
+                tombstoneOrDropMeta(SyncEntityType.DOCUMENT, loser.id.toString())
+                room.documentDao().delete(loser)
+                documentsMerged++
+            }
+        }
+
+        // 8. Sweep orphaned sync_metadata rows whose local Room entity no longer exists
+        val orphansCleaned = cleanOrphanedSyncMetadata(room, now)
+
         return DeduplicationReport(
             slotsMerged = slotsMerged,
             habitsMerged = habitsMerged,
             remindersMerged = remindersMerged,
             goalsMerged = goalsMerged,
             clockAlarmsMerged = clockAlarmsMerged,
-            presetsMerged = presetsMerged
+            presetsMerged = presetsMerged,
+            documentsMerged = documentsMerged,
+            orphansCleaned = orphansCleaned
         )
+    }
+
+    /**
+     * Cleans up dangling structured `sync_metadata` rows whose local Room entity was removed
+     * directly (e.g. via SQLite ON DELETE CASCADE or prior app versions without tombstones).
+     * Unsynced orphans are deleted immediately; synced orphans are tombstoned so Firestore
+     * drops the stale record too.
+     */
+    suspend fun cleanOrphanedSyncMetadata(
+        room: AdatyDatabase,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val metaDao = room.syncMetadataDao()
+        val allMeta = metaDao.getAll()
+        if (allMeta.isEmpty()) return 0
+
+        val liveKeysByType: Map<String, Set<String>> = mapOf(
+            SyncEntityType.SLOT to room.slotDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.HABIT to room.habitDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.DAY_ENTRY to room.dayEntryDao().getAll().mapTo(HashSet()) { "${it.date}_${it.habitId}" },
+            SyncEntityType.DAY_NOTE to room.dayNoteDao().getAll().mapTo(HashSet()) { it.date },
+            SyncEntityType.GOAL to room.goalDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.REMINDER to room.reminderDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.CLOCK_ALARM to room.clockAlarmDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.TIMER to room.timerDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.TIMER_PRESET to room.timerPresetDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.WORLD_CITY to room.worldCityDao().getAll().mapTo(HashSet()) { it.cityKey },
+            SyncEntityType.STREAK_FREEZE to room.streakFreezeDao().getAll().mapTo(HashSet()) { "${it.date}_${it.habitId}" },
+            SyncEntityType.DOCUMENT to room.documentDao().getAll().mapTo(HashSet()) { it.id.toString() },
+            SyncEntityType.APP_PRODUCTIVITY to room.productivityDao().getAll().mapTo(HashSet()) { it.packageName }
+        )
+
+        var cleaned = 0
+        for (meta in allMeta) {
+            if (meta.deleted) continue
+            val liveKeys = liveKeysByType[meta.entityType] ?: continue
+            if (meta.localKey !in liveKeys) {
+                SyncMetadataHelper.markDeletedForSync(metaDao, meta.entityType, meta.localKey, nowMs)
+                cleaned++
+            }
+        }
+        return cleaned
     }
 
     /**
@@ -403,5 +467,10 @@ object CloudDeduplicator {
     suspend fun findLocalTimerPresetMatch(room: AdatyDatabase, incoming: TimerPresetEntity): Long? {
         val sig = timerPresetSignature(incoming)
         return room.timerPresetDao().getAll().firstOrNull { timerPresetSignature(it) == sig }?.id
+    }
+
+    suspend fun findLocalDocumentMatch(room: AdatyDatabase, incoming: DocumentEntity): Long? {
+        val sig = documentSignature(incoming)
+        return room.documentDao().getAll().firstOrNull { documentSignature(it) == sig }?.id
     }
 }

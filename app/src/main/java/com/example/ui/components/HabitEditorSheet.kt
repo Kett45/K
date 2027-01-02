@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -484,10 +485,12 @@ fun HabitEditorSheet(
                             }
                         },
                         enabled = name.isNotBlank() && !invalidOrder && !sleepConflict,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.testTag("save_habit_button")
+                        shape = AdatyButtonTokens.PillShape,
+                        modifier = Modifier
+                            .heightIn(min = AdatyButtonTokens.MinTouchHeight)
+                            .testTag("save_habit_button")
                     ) {
-                        Text(strings.save, maxLines = 1)
+                        Text(strings.save, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
 
@@ -545,11 +548,10 @@ fun HabitEditorSheet(
                                     .clip(CircleShape)
                                     .background(Color(colorHex))
                             ) {
-                                Icon(
-                                    imageVector = habitIconFor(iconKey),
-                                    contentDescription = null,
+                                HabitSymbol(
+                                    iconKey = iconKey,
                                     tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
+                                    iconSize = 16.dp
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
@@ -561,7 +563,7 @@ fun HabitEditorSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = iconKey.replaceFirstChar { it.uppercase() },
+                                    text = habitSymbolDisplayLabel(iconKey),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,

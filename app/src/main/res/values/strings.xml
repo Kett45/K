@@ -10,5 +10,8 @@
     <string name="widget_week_goals_desc">قائمة مدمجة بأهداف الأسبوع برقم الأسبوع</string>
     <string name="widget_clock_name">عاداتي — الساعة والمنبه</string>
     <string name="widget_clock_desc">ساعة بأشكال متعددة مع المنبه القادم وفتح سريع للمنبهات</string>
+    <string name="widget_pdf_name">عاداتي — قارئ PDF</string>
+    <string name="widget_pdf_desc">عرض صفحة كاملة من ملف PDF مع أزرار تقليب وحفظ علامة القراءة</string>
     <string name="habit_missed_desc">تعيين العادة كغير منفذة</string>
+    <string name="widget_config_title">تخصيص الودجت</string>
 </resources>

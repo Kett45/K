@@ -154,6 +154,9 @@ fun ClockAlarmEditorSheet(
     var bgImageUri by remember(existingAlarm) {
         mutableStateOf(existingAlarm?.backgroundImageUri)
     }
+    var followUpSpec by remember(existingAlarm) {
+        mutableStateOf(existingAlarm?.followUpSpec() ?: com.example.data.FollowUpSpec())
+    }
     var isTransformingImage by remember { mutableStateOf(false) }
 
     val recorderHelper = remember { AudioRecorderHelper(context) }
@@ -815,6 +818,13 @@ fun ClockAlarmEditorSheet(
                 }
             }
 
+            HorizontalDivider()
+
+            com.example.ui.components.FollowUpAttachmentSection(
+                spec = followUpSpec,
+                onSpecChange = { followUpSpec = it }
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -833,6 +843,19 @@ fun ClockAlarmEditorSheet(
                     onClick = {
                         recorderHelper.releaseAll()
                         ringtonePlayer.stop()
+                        val cleanedFollowUp = when (followUpSpec.type) {
+                            com.example.data.FollowUpType.URL -> {
+                                val normalized = com.example.data.FollowUpHelper.normalizeWebUrl(followUpSpec.uri)
+                                if (normalized != null) followUpSpec.copy(uri = normalized)
+                                else com.example.data.FollowUpSpec()
+                            }
+                            com.example.data.FollowUpType.LOCAL_VIDEO,
+                            com.example.data.FollowUpType.LOCAL_AUDIO -> {
+                                if (!followUpSpec.uri.isNullOrBlank()) followUpSpec
+                                else com.example.data.FollowUpSpec()
+                            }
+                            com.example.data.FollowUpType.NONE -> com.example.data.FollowUpSpec()
+                        }
                         onSave(
                             ClockAlarmEntity(
                                 id = existingAlarm?.id ?: 0L,
@@ -849,7 +872,10 @@ fun ClockAlarmEditorSheet(
                                 snoozeMinutes = snoozeMinutes,
                                 snoozeMaxCount = snoozeMaxCount,
                                 skipNext = false,
-                                linkedHabitId = linkedHabitId
+                                linkedHabitId = linkedHabitId,
+                                followUpType = cleanedFollowUp.type.name,
+                                followUpUri = cleanedFollowUp.uri,
+                                followUpLabel = cleanedFollowUp.label?.trim()?.takeIf { it.isNotEmpty() }
                             )
                         )
                     },

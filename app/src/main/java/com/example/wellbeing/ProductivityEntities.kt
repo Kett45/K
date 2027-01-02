@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * User-defined classification for Digital Wellbeing Phase 3 (Productivity).
- * Stored strictly locally in Room with zero cloud sync and zero content inspection.
+ * Stored in Room and synced across the user's devices via Firestore (zero content inspection;
+ * raw device usage and sensor telemetry remain strictly local on-device).
  */
 enum class AppProductivityCategory(val labelAr: String, val weight: Int) {
     PRODUCTIVE("منتج", 1),

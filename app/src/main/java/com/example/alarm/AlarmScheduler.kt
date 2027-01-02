@@ -37,6 +37,9 @@ object AlarmScheduler {
     const val EXTRA_IS_TEST = "extra_is_test"
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
     const val EXTRA_RING_SESSION_ID = "extra_ring_session_id"
+    const val EXTRA_FOLLOW_UP_TYPE = "extra_follow_up_type"
+    const val EXTRA_FOLLOW_UP_URI = "extra_follow_up_uri"
+    const val EXTRA_FOLLOW_UP_LABEL = "extra_follow_up_label"
 
     const val DEFAULT_HABIT_SNOOZE_MAX_COUNT = 3
 
@@ -88,6 +91,9 @@ object AlarmScheduler {
             putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, false)
+            putExtra(EXTRA_FOLLOW_UP_TYPE, reminder.followUpType)
+            putExtra(EXTRA_FOLLOW_UP_URI, reminder.followUpUri)
+            putExtra(EXTRA_FOLLOW_UP_LABEL, reminder.followUpLabel)
         }
 
         val pendingIntent = PendingIntent.getBroadcast(
@@ -111,7 +117,10 @@ object AlarmScheduler {
         snoozeMinutes: Int,
         snoozeMaxCount: Int = DEFAULT_HABIT_SNOOZE_MAX_COUNT,
         snoozeUsedCount: Int = 0,
-        vibrate: Boolean = true
+        vibrate: Boolean = true,
+        followUpType: String = "NONE",
+        followUpUri: String? = null,
+        followUpLabel: String? = null
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
@@ -129,6 +138,9 @@ object AlarmScheduler {
             putExtra(EXTRA_SNOOZE_USED_COUNT, snoozeUsedCount)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, true)
+            putExtra(EXTRA_FOLLOW_UP_TYPE, followUpType)
+            putExtra(EXTRA_FOLLOW_UP_URI, followUpUri)
+            putExtra(EXTRA_FOLLOW_UP_LABEL, followUpLabel)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -182,6 +194,9 @@ object AlarmScheduler {
             putExtra(EXTRA_SNOOZE_USED_COUNT, 0)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, false)
+            putExtra(EXTRA_FOLLOW_UP_TYPE, alarm.followUpType)
+            putExtra(EXTRA_FOLLOW_UP_URI, alarm.followUpUri)
+            putExtra(EXTRA_FOLLOW_UP_LABEL, alarm.followUpLabel)
         }
 
         val pendingIntent = PendingIntent.getBroadcast(
@@ -207,7 +222,10 @@ object AlarmScheduler {
         gradualVolume: Boolean,
         snoozeMinutes: Int,
         snoozeMaxCount: Int,
-        snoozeUsedCount: Int
+        snoozeUsedCount: Int,
+        followUpType: String = "NONE",
+        followUpUri: String? = null,
+        followUpLabel: String? = null
     ) {
         val triggerAt = System.currentTimeMillis() + snoozeMinutes.coerceAtLeast(1) * 60_000L
         val intent = Intent(context, AlarmTriggerReceiver::class.java).apply {
@@ -226,6 +244,9 @@ object AlarmScheduler {
             putExtra(EXTRA_SNOOZE_USED_COUNT, snoozeUsedCount)
             putExtra(EXTRA_IS_TEST, false)
             putExtra(EXTRA_IS_SNOOZE, true)
+            putExtra(EXTRA_FOLLOW_UP_TYPE, followUpType)
+            putExtra(EXTRA_FOLLOW_UP_URI, followUpUri)
+            putExtra(EXTRA_FOLLOW_UP_LABEL, followUpLabel)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,

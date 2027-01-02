@@ -75,6 +75,10 @@ import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.AppSettings
 import com.example.data.ClockAlertKind
+import com.example.data.FollowUpHelper
+import com.example.data.FollowUpLaunchResult
+import com.example.data.FollowUpSpec
+import com.example.data.FollowUpType
 import com.example.data.SettingsStore
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
@@ -107,8 +111,17 @@ class AlarmActivity : ComponentActivity() {
         val snoozeMaxCount: Int = 0,
         val snoozeUsedCount: Int = 0,
         val isTest: Boolean = false,
-        val ringSessionId: Long = -1L
-    )
+        val ringSessionId: Long = -1L,
+        val followUpType: String = FollowUpType.NONE.name,
+        val followUpUri: String? = null,
+        val followUpLabel: String? = null
+    ) {
+        fun followUpSpec(): FollowUpSpec = FollowUpSpec(
+            type = FollowUpType.fromName(followUpType),
+            uri = followUpUri,
+            label = followUpLabel
+        )
+    }
 
     private var payloadState by mutableStateOf(AlarmPayload())
 
@@ -129,7 +142,10 @@ class AlarmActivity : ComponentActivity() {
         snoozeMaxCount = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, 0) ?: 0,
         snoozeUsedCount = src?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0) ?: 0,
         isTest = src?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false,
-        ringSessionId = src?.getLongExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, -1L) ?: -1L
+        ringSessionId = src?.getLongExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, -1L) ?: -1L,
+        followUpType = src?.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_TYPE) ?: FollowUpType.NONE.name,
+        followUpUri = src?.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_URI),
+        followUpLabel = src?.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_LABEL)
     )
 
     private fun closeAndClearScreen() {
@@ -173,6 +189,18 @@ class AlarmActivity : ComponentActivity() {
                 putExtra(AlarmScheduler.EXTRA_HABIT_ID, payload.habitId)
                 putExtra(AlarmScheduler.EXTRA_IS_TEST, payload.isTest)
             })
+        }
+        // Launch follow-up URL/video/audio immediately from foreground AlarmActivity right on Dismiss
+        val followUp = payload.followUpSpec()
+        if (followUp.isActive) {
+            val result = FollowUpHelper.launch(this, followUp)
+            if (result is FollowUpLaunchResult.Failed) {
+                android.widget.Toast.makeText(
+                    applicationContext,
+                    result.messageAr,
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
         }
         closeAndClearScreen()
     }
@@ -236,6 +264,7 @@ class AlarmActivity : ComponentActivity() {
                         snoozeMinutes = payload.snoozeMinutes,
                         canSnooze = canSnooze,
                         showHabitDone = showHabitDone,
+                        followUpSpec = payload.followUpSpec(),
                         onDone = {
                             runCatching {
                                 startService(Intent(this, AlarmRingingService::class.java).apply {
@@ -264,6 +293,9 @@ class AlarmActivity : ComponentActivity() {
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_MINUTES, minutes)
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_MAX_COUNT, payload.snoozeMaxCount)
                                     putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, payload.snoozeUsedCount)
+                                    putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_TYPE, payload.followUpType)
+                                    putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_URI, payload.followUpUri)
+                                    putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_LABEL, payload.followUpLabel)
                                 })
                             }
                             closeAndClearScreen()
@@ -300,6 +332,7 @@ private fun AlarmFullScreenContent(
     snoozeMinutes: Int,
     canSnooze: Boolean,
     showHabitDone: Boolean,
+    followUpSpec: FollowUpSpec = FollowUpSpec(),
     onDone: () -> Unit,
     onSnooze: (Int) -> Unit,
     onTimerPlusOne: () -> Unit,
@@ -384,6 +417,28 @@ private fun AlarmFullScreenContent(
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
+                }
+
+                if (followUpSpec.isActive) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF0EA5E9).copy(alpha = 0.28f)
+                    ) {
+                        val iconText = when (followUpSpec.type) {
+                            FollowUpType.URL -> "🔗"
+                            FollowUpType.LOCAL_VIDEO -> "🎬"
+                            FollowUpType.LOCAL_AUDIO -> "🎧"
+                            FollowUpType.NONE -> ""
+                        }
+                        Text(
+                            text = "$iconText سيُفتح بعد الإغلاق: ${followUpSpec.displayTitle(isArabic = true)}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))

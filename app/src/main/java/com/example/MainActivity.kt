@@ -28,8 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.mandatorySystemGestures
-import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -120,6 +119,7 @@ import com.example.localization.GermanStrings
 import com.example.localization.LocalAppStrings
 import com.example.ui.AdatyViewModel
 import com.example.ui.clock.ClockHubScreen
+import com.example.ui.components.AdatyArtOrbButton
 import com.example.ui.components.HabitEditorSheet
 import com.example.ui.components.OnboardingGuideDialog
 import com.example.ui.components.PinnedDayTimelineBar
@@ -134,6 +134,7 @@ import com.example.ui.screens.DayScreen
 import com.example.ui.screens.DocumentsScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HabitsScreen
+import com.example.ui.screens.PdfLibraryScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.WeekScreen
@@ -158,6 +159,7 @@ object AdatyRoutes {
     const val ANALYTICS = "analytics"
     const val GOALS = "goals"
     const val DOCUMENTS = "documents"
+    const val PDF_LIBRARY = "pdf_library"
 }
 
 data class PendingDeepLink(
@@ -168,6 +170,7 @@ data class PendingDeepLink(
     val goalScope: String? = null,
     val openAddHabit: Boolean = false,
     val openAddAlarm: Boolean = false,
+    val pdfId: Long? = null,
     val id: Long = System.nanoTime()
 )
 
@@ -194,13 +197,18 @@ class MainActivity : ComponentActivity() {
                 SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
             } else {
                 SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (darkStart) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
             }
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !darkStart
+            isAppearanceLightNavigationBars = !darkStart
+            show(WindowInsetsCompat.Type.systemBars())
         }
-        applyImmersiveFullScreen()
         parseIntentDeepLink(intent)
 
         setContent {
@@ -260,13 +268,6 @@ class MainActivity : ComponentActivity() {
         runCatching { mode.finish() }
     }
 
-    private fun applyImmersiveFullScreen() {
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-    }
-
     private fun parseIntentDeepLink(intent: Intent?) {
         val target = intent?.getStringExtra(WidgetDeepLink.EXTRA_NAV_TARGET) ?: return
         deepLinkFlow.value = PendingDeepLink(
@@ -276,7 +277,8 @@ class MainActivity : ComponentActivity() {
             monthIso = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_MONTH),
             goalScope = intent.getStringExtra(WidgetDeepLink.EXTRA_NAV_GOAL_SCOPE),
             openAddHabit = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_HABIT, false),
-            openAddAlarm = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_ALARM, false)
+            openAddAlarm = intent.getBooleanExtra(WidgetDeepLink.EXTRA_OPEN_ADD_ALARM, false),
+            pdfId = intent.getLongExtra(WidgetDeepLink.EXTRA_NAV_PDF_ID, 0L).takeIf { it > 0L }
         )
     }
 }
@@ -338,6 +340,7 @@ private class AdatyModalState {
     var calendarAnchorDate by mutableStateOf(DateKey.today())
     var pendingGoalScope by mutableStateOf<GoalScope?>(null)
     var pendingOpenDocId by mutableStateOf<Long?>(null)
+    var pendingOpenPdfId by mutableStateOf<Long?>(null)
 }
 
 @Composable
@@ -385,7 +388,11 @@ fun AdatyAppRoot(
             WidgetDeepLink.TARGET_WEEK -> AdatyRoutes.WEEK
             WidgetDeepLink.TARGET_CLOCK -> AdatyRoutes.CLOCK
             WidgetDeepLink.TARGET_GOALS -> AdatyRoutes.GOALS
+            WidgetDeepLink.TARGET_PDF -> AdatyRoutes.PDF_LIBRARY
             else -> AdatyRoutes.MONTH
+        }
+        if (link.target == WidgetDeepLink.TARGET_PDF) {
+            modalState.pendingOpenPdfId = link.pdfId
         }
         if (link.target == WidgetDeepLink.TARGET_GOALS) {
             modalState.pendingGoalScope = link.goalScope?.let { raw ->
@@ -562,10 +569,26 @@ fun AdatyAppRoot(
                     SnackbarHost(hostState = snackbarHostState)
                 }
             ) { innerPadding ->
+                val handlesOwnStatusBar = currentRoute == AdatyRoutes.DAY ||
+                    currentRoute == AdatyRoutes.STATS ||
+                    currentRoute == AdatyRoutes.ANALYTICS ||
+                    currentRoute == AdatyRoutes.GOALS ||
+                    currentRoute == AdatyRoutes.DOCUMENTS
+                val statusBarBg = if (currentRoute == AdatyRoutes.MONTH) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.background
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .then(
+                            if (handlesOwnStatusBar) Modifier
+                            else Modifier
+                                .background(statusBarBg)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                        )
                 ) {
                     RemoteAlarmBannerHost(
                         deviceId = chromeConfig.settings.deviceId,
@@ -889,7 +912,8 @@ private fun AdatyNavHostContent(
                     com.example.ui.wellbeing.WellbeingAnalyticsViewModel.Factory(
                         app.usageAnalyticsRepository,
                         app.movementAnalyticsRepository,
-                        app.productivityRepository
+                        app.productivityRepository,
+                        app.settingsStore
                     )
                 }
             )
@@ -1147,6 +1171,13 @@ private fun AdatyNavHostContent(
                     }
                 },
                 onOpenAnalytics = onOpenAnalytics,
+                onOpenPdfLibrary = remember(navController) {
+                    {
+                        navController.navigate(AdatyRoutes.PDF_LIBRARY) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
                 onSetFontStyle = remember(viewModel) { { viewModel.setFontStyle(it) } },
                 onSetThemeMode = remember(viewModel) { { viewModel.setThemeMode(it) } }
             )
@@ -1249,6 +1280,22 @@ private fun AdatyNavHostContent(
                         )
                     }
                 },
+                onOpenPdfLibrary = remember(navController) {
+                    {
+                        navController.navigate(AdatyRoutes.PDF_LIBRARY) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onShowMessage = remember(viewModel) { { msg -> viewModel.showToast(msg) } }
+            )
+        }
+
+        composable(AdatyRoutes.PDF_LIBRARY) {
+            PdfLibraryScreen(
+                initialPdfId = modalState.pendingOpenPdfId,
+                onInitialPdfConsumed = remember(modalState) { { modalState.pendingOpenPdfId = null } },
+                onBack = onBack,
                 onShowMessage = remember(viewModel) { { msg -> viewModel.showToast(msg) } }
             )
         }
@@ -1264,7 +1311,9 @@ private fun AdatyAddHabitFab(
     val recordingState by VoiceRecordingService.state.collectAsStateWithLifecycle()
     if (recordingState.isRecording) return
 
-    FloatingActionButton(
+    AdatyArtOrbButton(
+        drawableRes = R.drawable.img_btn_focus_add,
+        contentDescription = addHabitContentDescription,
         onClick = {
             modalState.editingHabit = null
             modalState.preselectedSlotId = firstSlotId
@@ -1272,24 +1321,11 @@ private fun AdatyAddHabitFab(
             modalState.preselectedStartMinutes = null
             modalState.showHabitEditor = true
         },
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        elevation = FloatingActionButtonDefaults.elevation(
-            defaultElevation = 1.dp,
-            pressedElevation = 2.dp
-        ),
+        size = 58.dp,
         modifier = Modifier
             .padding(bottom = 12.dp)
-            .size(52.dp)
             .testTag("fab_add_habit")
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Add,
-            contentDescription = addHabitContentDescription,
-            modifier = Modifier.size(24.dp)
-        )
-    }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1368,13 +1404,11 @@ private fun AdatyBottomBarContainer(
     val pillShape = remember { RoundedCornerShape(15.dp) }
     val showCenterMic = showBottomMicButton || recordingState.isRecording
 
-    // In immersive full-screen mode WindowInsets.navigationBars collapses to 0dp,
-    // so read real physical bar/gesture insets ignoring visibility and enforce >=18dp lift.
-    val systemBottomInset = WindowInsets.navigationBarsIgnoringVisibility
-        .union(WindowInsets.mandatorySystemGestures)
+    // System bars remain visible (no immersive fullscreen), so use actual navigation bar insets.
+    val systemBottomInset = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
-    val safeBottomPadding = maxOf(systemBottomInset, 18.dp)
+    val safeBottomPadding = maxOf(systemBottomInset, 6.dp)
 
     // Solid opaque stacked bottom bar — lifted cleanly above gesture area
     Column(

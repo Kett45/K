@@ -71,8 +71,11 @@ import com.example.data.RecurrenceScope
 import com.example.data.ReminderEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.HabitsUiState
+import com.example.ui.components.AdatyArtEmblem
+import com.example.ui.components.AdatyPrimaryButton
 import com.example.ui.components.RecurringScopeDialog
 import com.example.ui.components.ScreenContentSkeleton
+import com.example.ui.components.HabitSymbol
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
@@ -132,32 +135,32 @@ fun HabitsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = strings.habitsManagerTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = onAddHabit,
-                    shape = HabitsShape12,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("habits_add_button")
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    AdatyArtEmblem(
+                        drawableRes = R.drawable.img_btn_habits_growth,
+                        contentDescription = null,
+                        size = 38.dp
+                    )
                     Text(
-                        text = strings.addHabit,
-                        style = MaterialTheme.typography.labelMedium,
+                        text = strings.habitsManagerTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                AdatyPrimaryButton(
+                    text = strings.addHabit,
+                    icon = Icons.Filled.Add,
+                    onClick = onAddHabit,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("habits_add_button")
+                )
             }
         }
 
@@ -431,11 +434,10 @@ private fun HabitManagerCard(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = habitIconFor(habit.iconKey),
-                        contentDescription = null,
+                    HabitSymbol(
+                        iconKey = habit.iconKey,
                         tint = accent,
-                        modifier = Modifier.size(17.dp)
+                        iconSize = 17.dp
                     )
                 }
 

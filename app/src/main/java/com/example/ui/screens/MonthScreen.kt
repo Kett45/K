@@ -302,9 +302,7 @@ fun MonthScreen(
                     }
                     IconButton(
                         onClick = { onShiftMonth(-1) },
-                        modifier = Modifier
-                            .size(34.dp)
-                            .testTag("month_prev_button")
+                        modifier = Modifier.testTag("month_prev_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -314,9 +312,7 @@ fun MonthScreen(
                     }
                     IconButton(
                         onClick = { onShiftMonth(1) },
-                        modifier = Modifier
-                            .size(34.dp)
-                            .testTag("month_next_button")
+                        modifier = Modifier.testTag("month_next_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

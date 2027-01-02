@@ -39,12 +39,93 @@ object SyncEntityType {
     const val STREAK_FREEZE = "streak_freeze"
     const val VOICE_NOTE = "voice_note"
     const val DAY_PHOTO = "day_photo"
+    const val DOCUMENT = "document"
+    const val APP_PRODUCTIVITY = "app_productivity"
+    const val USAGE_DAY = "usage_day"
+    const val MOVEMENT_DAY = "movement_day"
+    const val MOVEMENT_SETTINGS = "movement_settings"
+    const val STOPWATCH = "stopwatch"
     const val SETTINGS = "settings"
+
+    val STRUCTURED_LOCAL_TYPES: Set<String> = setOf(
+        SLOT,
+        HABIT,
+        DAY_ENTRY,
+        DAY_NOTE,
+        GOAL,
+        REMINDER,
+        CLOCK_ALARM,
+        TIMER,
+        TIMER_PRESET,
+        WORLD_CITY,
+        STREAK_FREEZE,
+        DOCUMENT,
+        APP_PRODUCTIVITY
+    )
+}
+
+/**
+ * Shared metadata helpers for safe deletion tombstones and Undo restores so repositories
+ * never leave zombie records in Firestore or orphaned rows in sync_metadata.
+ */
+object SyncMetadataHelper {
+    suspend fun markDeletedForSync(
+        metaDao: SyncMetadataDao,
+        entityType: String,
+        localKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val meta = metaDao.getByLocal(entityType, localKey) ?: return
+        if (meta.cloudStatus == MediaCloudStatus.SYNCED.name) {
+            metaDao.upsert(
+                meta.copy(
+                    deleted = true,
+                    updatedAtMs = maxOf(meta.updatedAtMs + 1L, nowMs),
+                    remoteSha256 = "tombstone_$nowMs"
+                )
+            )
+        } else {
+            metaDao.deleteByLocal(entityType, localKey)
+        }
+    }
+
+    suspend fun clearDeletedForSync(
+        metaDao: SyncMetadataDao,
+        entityType: String,
+        localKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val meta = metaDao.getByLocal(entityType, localKey) ?: return
+        metaDao.upsert(
+            meta.copy(
+                deleted = false,
+                updatedAtMs = maxOf(meta.updatedAtMs + 1L, nowMs),
+                remoteSha256 = null
+            )
+        )
+    }
+
+    suspend fun markDirtyForSync(
+        metaDao: SyncMetadataDao,
+        entityType: String,
+        localKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val meta = metaDao.getByLocal(entityType, localKey) ?: return
+        metaDao.upsert(
+            meta.copy(
+                deleted = false,
+                updatedAtMs = maxOf(meta.updatedAtMs + 1L, nowMs),
+                remoteSha256 = null
+            )
+        )
+    }
 }
 
 /**
  * Tracks cloud synchronization identity, LWW timestamp, tombstone state, and
- * chunked media transfer progress without altering any of the 13 existing Room tables.
+ * chunked media transfer progress for user-authored Room tables (raw device
+ * usage and sensor telemetry tables remain strictly local on-device).
  */
 @Immutable
 @Entity(

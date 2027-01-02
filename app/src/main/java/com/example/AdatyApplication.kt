@@ -69,6 +69,7 @@ class AdatyApplication : Application() {
                 val newUid = firebaseAuth.currentUser?.uid
                 if (newUid == null) {
                     cloudSyncEngine.stopSync()
+                    appScope.launch { settingsStore.clearDeviceLinkInfo() }
                 } else if (newUid != lastAuthUid) {
                     cloudSyncEngine.resetAndTriggerFullResync()
                 }

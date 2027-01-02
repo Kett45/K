@@ -101,7 +101,14 @@ class AdatyRepository(
     }
 
     suspend fun deleteDocument(doc: DocumentEntity) {
-        db.documentDao().delete(doc)
+        db.withTransaction {
+            SyncMetadataHelper.markDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.DOCUMENT,
+                doc.id.toString()
+            )
+            db.documentDao().delete(doc)
+        }
     }
 
     suspend fun getDocumentById(id: Long): DocumentEntity? = db.documentDao().getById(id)
@@ -181,6 +188,11 @@ class AdatyRepository(
             if (all.size <= 1) return@withTransaction false
             val fallback = all.first { it.id != slot.id }
             db.habitDao().moveHabitsToSlot(slot.id, fallback.id)
+            SyncMetadataHelper.markDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.SLOT,
+                slot.id.toString()
+            )
             db.slotDao().delete(slot)
             true
         }
@@ -268,7 +280,42 @@ class AdatyRepository(
         for (alarm in linkedAlarms) {
             AlarmScheduler.cancelClockAlarmSnooze(context, alarm.id)
         }
-        db.habitDao().delete(habit)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val metaDao = db.syncMetadataDao()
+            // Tombstone/drop cascaded child records before Room ON DELETE CASCADE removes them
+            db.dayEntryDao().getAll().filter { it.habitId == habit.id }.forEach { entry ->
+                SyncMetadataHelper.markDeletedForSync(
+                    metaDao,
+                    SyncEntityType.DAY_ENTRY,
+                    "${entry.date}_${entry.habitId}",
+                    now
+                )
+            }
+            db.streakFreezeDao().getAll().filter { it.habitId == habit.id }.forEach { freeze ->
+                SyncMetadataHelper.markDeletedForSync(
+                    metaDao,
+                    SyncEntityType.STREAK_FREEZE,
+                    "${freeze.date}_${freeze.habitId}",
+                    now
+                )
+            }
+            if (reminder != null) {
+                SyncMetadataHelper.markDeletedForSync(
+                    metaDao,
+                    SyncEntityType.REMINDER,
+                    reminder.id.toString(),
+                    now
+                )
+            }
+            SyncMetadataHelper.markDeletedForSync(
+                metaDao,
+                SyncEntityType.HABIT,
+                habit.id.toString(),
+                now
+            )
+            db.habitDao().delete(habit)
+        }
         WidgetUpdater.refreshAll(context)
         return HabitDeleteUndoSnapshot(
             previousHabit = habit,
@@ -328,17 +375,40 @@ class AdatyRepository(
     }
 
     suspend fun restoreHabitSnapshot(snapshot: HabitDeleteUndoSnapshot) {
+        val now = System.currentTimeMillis()
         if (snapshot.wasFullyDeleted) {
-            db.habitDao().insert(snapshot.previousHabit)
-            val prevRem = snapshot.previousReminder
-            if (prevRem != null) {
-                db.reminderDao().upsert(prevRem)
-                if (prevRem.enabled && snapshot.previousHabit.active) {
-                    AlarmScheduler.scheduleReminder(context, prevRem, snapshot.previousHabit.name)
+            db.withTransaction {
+                val metaDao = db.syncMetadataDao()
+                db.habitDao().insert(snapshot.previousHabit)
+                SyncMetadataHelper.clearDeletedForSync(
+                    metaDao,
+                    SyncEntityType.HABIT,
+                    snapshot.previousHabit.id.toString(),
+                    now
+                )
+                val prevRem = snapshot.previousReminder
+                if (prevRem != null) {
+                    db.reminderDao().upsert(prevRem)
+                    SyncMetadataHelper.clearDeletedForSync(
+                        metaDao,
+                        SyncEntityType.REMINDER,
+                        prevRem.id.toString(),
+                        now
+                    )
                 }
+            }
+            val prevRem = snapshot.previousReminder
+            if (prevRem != null && prevRem.enabled && snapshot.previousHabit.active) {
+                AlarmScheduler.scheduleReminder(context, prevRem, snapshot.previousHabit.name)
             }
         } else {
             db.habitDao().update(snapshot.previousHabit)
+            SyncMetadataHelper.markDirtyForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.HABIT,
+                snapshot.previousHabit.id.toString(),
+                now
+            )
             if (snapshot.previousHabit.active) {
                 val reminder = db.reminderDao().getForHabit(snapshot.previousHabit.id)
                 if (reminder != null && reminder.enabled) {
@@ -504,19 +574,39 @@ class AdatyRepository(
     }
 
     suspend fun setNumberHabitValue(dateIso: String, habit: HabitEntity, value: Double?) {
+        val now = System.currentTimeMillis()
+        val entryKey = "${dateIso}_${habit.id}"
         if (value == null || value <= 0.0) {
-            db.dayEntryDao().delete(dateIso, habit.id)
+            db.withTransaction {
+                SyncMetadataHelper.markDeletedForSync(
+                    db.syncMetadataDao(),
+                    SyncEntityType.DAY_ENTRY,
+                    entryKey,
+                    now
+                )
+                db.dayEntryDao().delete(dateIso, habit.id)
+            }
         } else {
             val isDone = isNumberValueCompleted(habit, value)
-            db.dayEntryDao().upsert(
-                DayEntryEntity(
-                    date = dateIso,
-                    habitId = habit.id,
-                    done = isDone,
-                    numberValue = value,
-                    updatedAt = System.currentTimeMillis()
+            db.withTransaction {
+                db.dayEntryDao().upsert(
+                    DayEntryEntity(
+                        date = dateIso,
+                        habitId = habit.id,
+                        done = isDone,
+                        numberValue = value,
+                        updatedAt = now
+                    )
                 )
-            )
+                if (db.syncMetadataDao().getByLocal(SyncEntityType.DAY_ENTRY, entryKey)?.deleted == true) {
+                    SyncMetadataHelper.clearDeletedForSync(
+                        db.syncMetadataDao(),
+                        SyncEntityType.DAY_ENTRY,
+                        entryKey,
+                        now
+                    )
+                }
+            }
         }
         WidgetUpdater.refreshHabitWidgets(context)
     }
@@ -527,19 +617,39 @@ class AdatyRepository(
         missed: Boolean = true,
         refreshWidgets: Boolean = true
     ) {
+        val now = System.currentTimeMillis()
+        val entryKey = "${dateIso}_${habitId}"
         if (missed) {
-            db.dayEntryDao().upsert(
-                DayEntryEntity(
-                    date = dateIso,
-                    habitId = habitId,
-                    done = false,
-                    numberValue = null,
-                    missed = true,
-                    updatedAt = System.currentTimeMillis()
+            db.withTransaction {
+                db.dayEntryDao().upsert(
+                    DayEntryEntity(
+                        date = dateIso,
+                        habitId = habitId,
+                        done = false,
+                        numberValue = null,
+                        missed = true,
+                        updatedAt = now
+                    )
                 )
-            )
+                if (db.syncMetadataDao().getByLocal(SyncEntityType.DAY_ENTRY, entryKey)?.deleted == true) {
+                    SyncMetadataHelper.clearDeletedForSync(
+                        db.syncMetadataDao(),
+                        SyncEntityType.DAY_ENTRY,
+                        entryKey,
+                        now
+                    )
+                }
+            }
         } else {
-            db.dayEntryDao().delete(dateIso, habitId)
+            db.withTransaction {
+                SyncMetadataHelper.markDeletedForSync(
+                    db.syncMetadataDao(),
+                    SyncEntityType.DAY_ENTRY,
+                    entryKey,
+                    now
+                )
+                db.dayEntryDao().delete(dateIso, habitId)
+            }
         }
         if (refreshWidgets) {
             WidgetUpdater.refreshHabitWidgets(context)
@@ -567,16 +677,35 @@ class AdatyRepository(
 
     // --- Day Notes ---
     suspend fun saveDayNote(dateIso: String, text: String) {
+        val now = System.currentTimeMillis()
         if (text.isBlank()) {
-            db.dayNoteDao().deleteByDate(dateIso)
-        } else {
-            db.dayNoteDao().upsert(
-                DayNoteEntity(
-                    date = dateIso,
-                    text = text,
-                    updatedAt = System.currentTimeMillis()
+            db.withTransaction {
+                SyncMetadataHelper.markDeletedForSync(
+                    db.syncMetadataDao(),
+                    SyncEntityType.DAY_NOTE,
+                    dateIso,
+                    now
                 )
-            )
+                db.dayNoteDao().deleteByDate(dateIso)
+            }
+        } else {
+            db.withTransaction {
+                db.dayNoteDao().upsert(
+                    DayNoteEntity(
+                        date = dateIso,
+                        text = text,
+                        updatedAt = now
+                    )
+                )
+                if (db.syncMetadataDao().getByLocal(SyncEntityType.DAY_NOTE, dateIso)?.deleted == true) {
+                    SyncMetadataHelper.clearDeletedForSync(
+                        db.syncMetadataDao(),
+                        SyncEntityType.DAY_NOTE,
+                        dateIso,
+                        now
+                    )
+                }
+            }
         }
     }
 
@@ -795,12 +924,22 @@ class AdatyRepository(
     }
 
     suspend fun deleteGoal(goal: GoalEntity): List<GoalEntity> {
+        val now = System.currentTimeMillis()
         val deleted = db.withTransaction {
             val allGoals = db.goalDao().getAll()
             val current = allGoals.firstOrNull { it.id == goal.id } ?: goal
             val toDelete = GoalTreeEngine.collectLinkedGroupForDelete(current, allGoals)
             val ids = toDelete.map { it.id }
             if (ids.isNotEmpty()) {
+                val metaDao = db.syncMetadataDao()
+                ids.forEach { id ->
+                    SyncMetadataHelper.markDeletedForSync(
+                        metaDao,
+                        SyncEntityType.GOAL,
+                        id.toString(),
+                        now
+                    )
+                }
                 db.goalDao().clearParentLinksForIds(ids)
                 db.goalDao().deleteGoals(toDelete)
             }
@@ -811,14 +950,33 @@ class AdatyRepository(
     }
 
     suspend fun restoreGoal(goal: GoalEntity) {
-        db.goalDao().insert(goal)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            db.goalDao().insert(goal)
+            SyncMetadataHelper.clearDeletedForSync(
+                db.syncMetadataDao(),
+                SyncEntityType.GOAL,
+                goal.id.toString(),
+                now
+            )
+        }
         WidgetUpdater.refreshGoalWidgets(context)
     }
 
     suspend fun restoreGoals(goals: List<GoalEntity>) {
         if (goals.isEmpty()) return
+        val now = System.currentTimeMillis()
         db.withTransaction {
+            val metaDao = db.syncMetadataDao()
             db.goalDao().insertAll(goals)
+            goals.forEach { g ->
+                SyncMetadataHelper.clearDeletedForSync(
+                    metaDao,
+                    SyncEntityType.GOAL,
+                    g.id.toString(),
+                    now
+                )
+            }
         }
         WidgetUpdater.refreshGoalWidgets(context)
     }

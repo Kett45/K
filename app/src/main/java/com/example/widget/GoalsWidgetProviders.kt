@@ -5,13 +5,16 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
-import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.AdatyDatabase
 import com.example.data.AdatyRepository
@@ -31,6 +34,66 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
+private fun applyGoalCardChrome(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    widgetId: Int,
+    views: RemoteViews,
+    custom: WidgetCustomStyle,
+    pct: Int
+) {
+    val isLight = custom.isLightBackground()
+    val textScale = custom.textScalePercent / 100f
+    val opts = appWidgetManager.getAppWidgetOptions(widgetId)
+    val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220).coerceAtLeast(150)
+    val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(90)
+    val density = context.resources.displayMetrics.density
+
+    val bgBmp = WidgetCardRenderer.renderCardBitmap(context, custom, minW, minH)
+    views.setImageViewBitmap(R.id.widget_bg_image, bgBmp)
+
+    val padPx = ((if (custom.compactPadding) 2 else 6) * density).toInt()
+    views.setViewPadding(R.id.widget_goals_root, padPx, padPx, padPx, padPx)
+
+    val pillBgRes = if (isLight) R.drawable.widget_ide_badge_bg else R.drawable.widget_dark_pill_subtle
+    views.setInt(R.id.btn_prev_period, "setBackgroundResource", pillBgRes)
+    views.setInt(R.id.btn_next_period, "setBackgroundResource", pillBgRes)
+    views.setInt(R.id.txt_goals_count, "setBackgroundResource", pillBgRes)
+
+    views.setTextColor(R.id.btn_prev_period, custom.secondaryTextColor)
+    views.setTextColor(R.id.btn_next_period, custom.secondaryTextColor)
+    views.setTextColor(R.id.txt_goals_title, custom.textColor)
+    views.setTextViewTextSize(R.id.txt_goals_title, TypedValue.COMPLEX_UNIT_SP, 12f * textScale)
+    views.setTextColor(R.id.txt_goals_count, custom.accentColor)
+    views.setTextColor(R.id.txt_goals_empty, custom.secondaryTextColor)
+
+    views.setViewVisibility(
+        R.id.goals_header_row,
+        if (custom.showHeader) View.VISIBLE else View.GONE
+    )
+    views.setViewVisibility(
+        R.id.txt_goals_count,
+        if (custom.showSecondaryInfo) View.VISIBLE else View.GONE
+    )
+    views.setViewVisibility(
+        R.id.progress_goals,
+        if (custom.showSecondaryInfo) View.VISIBLE else View.GONE
+    )
+    views.setProgressBar(R.id.progress_goals, 100, pct, false)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        views.setColorStateList(
+            R.id.progress_goals,
+            "setProgressTintList",
+            ColorStateList.valueOf(custom.accentColor)
+        )
+        views.setColorStateList(
+            R.id.progress_goals,
+            "setProgressBackgroundTintList",
+            ColorStateList.valueOf(WidgetCardRenderer.pillTintForCard(custom))
+        )
+    }
+}
+
 // ======================================================
 // 3. MONTH GOALS WIDGET
 // ======================================================
@@ -41,8 +104,21 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
         updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateWidgets(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { WidgetStateStore.clearWidget(context, it) }
+        appWidgetIds.forEach {
+            WidgetStateStore.clearWidget(context, it)
+            WidgetStyleStore.clearStyle(context, it)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -105,86 +181,86 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
         ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                val app = context.applicationContext as? com.example.AdatyApplication
-                val db = app?.database ?: AdatyDatabase.getInstance(context)
-                val settingsStore = app?.settingsStore ?: SettingsStore(context)
-                val settings = runCatching { settingsStore.settingsFlow.first() }
-                    .getOrDefault(AppSettings())
-                val strings = stringsFor(settings.language)
-                val isRtl = settings.language == AppLanguage.AR
+                    val app = context.applicationContext as? com.example.AdatyApplication
+                    val db = app?.database ?: AdatyDatabase.getInstance(context)
+                    val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                    val settings = runCatching { settingsStore.settingsFlow.first() }
+                        .getOrDefault(AppSettings())
+                    val strings = stringsFor(settings.language)
+                    val isRtl = settings.language == AppLanguage.AR
 
-                for (widgetId in appWidgetIds) {
-                    val offset = WidgetStateStore.getMonthOffset(context, widgetId)
-                    val monthKey = MonthKey.current().plusMonths(offset)
-                    val monthIso = monthKey.toIsoString()
-                    val goals = db.goalDao().getForPeriod(GoalScope.MONTH.name, monthIso)
-                    val done = goals.count { it.done }
-                    val total = goals.size
-                    val pct = if (total > 0) (done * 100) / total else 0
+                    for (widgetId in appWidgetIds) {
+                        val custom = WidgetStyleStore.getStyle(context, widgetId, WidgetKind.MONTH_GOALS)
+                        val offset = WidgetStateStore.getMonthOffset(context, widgetId)
+                        val monthKey = MonthKey.current().plusMonths(offset)
+                        val monthIso = monthKey.toIsoString()
+                        val goals = db.goalDao().getForPeriod(GoalScope.MONTH.name, monthIso)
+                        val done = goals.count { it.done }
+                        val total = goals.size
+                        val pct = if (total > 0) (done * 100) / total else 0
 
-                    val views = RemoteViews(context.packageName, R.layout.widget_goals)
-                    views.setTextViewText(R.id.txt_goals_title, "${strings.monthGoals} • ${strings.monthName(monthKey.month)}")
-                    views.setTextViewText(R.id.txt_goals_count, "$done/$total")
-                    views.setProgressBar(R.id.progress_goals, 100, pct, false)
-                    views.setTextViewText(R.id.txt_goals_empty, strings.widgetNoGoals)
+                        val views = RemoteViews(context.packageName, R.layout.widget_goals)
+                        applyGoalCardChrome(context, appWidgetManager, widgetId, views, custom, pct)
+                        views.setTextViewText(R.id.txt_goals_title, "${strings.monthGoals} • ${strings.monthName(monthKey.month)}")
+                        views.setTextViewText(R.id.txt_goals_count, "$done/$total")
+                        views.setTextViewText(R.id.txt_goals_empty, strings.widgetNoGoals)
 
-                    val prevIntent = Intent(context, MonthGoalsWidgetProvider::class.java).apply {
-                        action = if (isRtl) ACTION_NEXT else ACTION_PREV
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                    }
-                    val nextIntent = Intent(context, MonthGoalsWidgetProvider::class.java).apply {
-                        action = if (isRtl) ACTION_PREV else ACTION_NEXT
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                    }
-                    views.setOnClickPendingIntent(
-                        R.id.btn_prev_period,
-                        PendingIntent.getBroadcast(
-                            context, widgetId * 70 + 1, prevIntent,
+                        val prevIntent = Intent(context, MonthGoalsWidgetProvider::class.java).apply {
+                            action = if (isRtl) ACTION_NEXT else ACTION_PREV
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                        }
+                        val nextIntent = Intent(context, MonthGoalsWidgetProvider::class.java).apply {
+                            action = if (isRtl) ACTION_PREV else ACTION_NEXT
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                        }
+                        views.setOnClickPendingIntent(
+                            R.id.btn_prev_period,
+                            PendingIntent.getBroadcast(
+                                context, widgetId * 70 + 1, prevIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+                        views.setOnClickPendingIntent(
+                            R.id.btn_next_period,
+                            PendingIntent.getBroadcast(
+                                context, widgetId * 70 + 2, nextIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+
+                        val openPi = PendingIntent.getActivity(
+                            context, widgetId * 70 + 3,
+                            WidgetDeepLink.buildOpenMainIntent(
+                                context = context,
+                                target = WidgetDeepLink.TARGET_GOALS,
+                                monthIso = monthIso,
+                                goalScope = GoalScope.MONTH.name
+                            ),
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                         )
-                    )
-                    views.setOnClickPendingIntent(
-                        R.id.btn_next_period,
-                        PendingIntent.getBroadcast(
-                            context, widgetId * 70 + 2, nextIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        views.setOnClickPendingIntent(R.id.txt_goals_title, openPi)
+
+                        val serviceIntent = Intent(context, MonthGoalsRemoteViewsService::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                            data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                        }
+                        views.setRemoteAdapter(R.id.list_goals, serviceIntent)
+                        views.setEmptyView(R.id.list_goals, R.id.txt_goals_empty)
+
+                        val toggleTemplate = Intent(context, MonthGoalsWidgetProvider::class.java).apply {
+                            action = ACTION_TOGGLE_GOAL
+                        }
+                        val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                        views.setPendingIntentTemplate(
+                            R.id.list_goals,
+                            PendingIntent.getBroadcast(
+                                context, widgetId * 70 + 4, toggleTemplate,
+                                PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
+                            )
                         )
-                    )
 
-                    val openPi = PendingIntent.getActivity(
-                        context,
-                        widgetId * 70 + 3,
-                        WidgetDeepLink.buildOpenMainIntent(
-                            context = context,
-                            target = WidgetDeepLink.TARGET_GOALS,
-                            monthIso = monthIso,
-                            goalScope = GoalScope.MONTH.name
-                        ),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    views.setOnClickPendingIntent(R.id.txt_goals_title, openPi)
-
-                    val serviceIntent = Intent(context, MonthGoalsRemoteViewsService::class.java).apply {
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                        data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                        appWidgetManager.updateAppWidget(widgetId, views)
                     }
-                    views.setRemoteAdapter(R.id.list_goals, serviceIntent)
-                    views.setEmptyView(R.id.list_goals, R.id.txt_goals_empty)
-
-                    val toggleTemplate = Intent(context, MonthGoalsWidgetProvider::class.java).apply {
-                        action = ACTION_TOGGLE_GOAL
-                    }
-                    val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-                    views.setPendingIntentTemplate(
-                        R.id.list_goals,
-                        PendingIntent.getBroadcast(
-                            context, widgetId * 70 + 4, toggleTemplate,
-                            PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
-                        )
-                    )
-
-                    appWidgetManager.updateAppWidget(widgetId, views)
-                }
                 } finally {
                     onFinished?.invoke()
                 }
@@ -196,7 +272,7 @@ class MonthGoalsWidgetProvider : AppWidgetProvider() {
 class MonthGoalsRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        return GoalsRemoteViewsFactory(applicationContext, GoalScope.MONTH, widgetId)
+        return GoalsRemoteViewsFactory(applicationContext, GoalScope.MONTH, widgetId, WidgetKind.MONTH_GOALS)
     }
 }
 
@@ -210,8 +286,21 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
         updateWidgets(context, appWidgetManager, appWidgetIds) { pending.finish() }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateWidgets(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { WidgetStateStore.clearWidget(context, it) }
+        appWidgetIds.forEach {
+            WidgetStateStore.clearWidget(context, it)
+            WidgetStyleStore.clearStyle(context, it)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -273,86 +362,86 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
         ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                val app = context.applicationContext as? com.example.AdatyApplication
-                val db = app?.database ?: AdatyDatabase.getInstance(context)
-                val settingsStore = app?.settingsStore ?: SettingsStore(context)
-                val settings = runCatching { settingsStore.settingsFlow.first() }
-                    .getOrDefault(AppSettings())
-                val strings = stringsFor(settings.language)
-                val isRtl = settings.language == AppLanguage.AR
+                    val app = context.applicationContext as? com.example.AdatyApplication
+                    val db = app?.database ?: AdatyDatabase.getInstance(context)
+                    val settingsStore = app?.settingsStore ?: SettingsStore(context)
+                    val settings = runCatching { settingsStore.settingsFlow.first() }
+                        .getOrDefault(AppSettings())
+                    val strings = stringsFor(settings.language)
+                    val isRtl = settings.language == AppLanguage.AR
 
-                for (widgetId in appWidgetIds) {
-                    val offset = WidgetStateStore.getWeekOffset(context, widgetId)
-                    val weekKey = DateGridHelper.shiftWeekKey(DateKey.today().toIsoWeekKey(), offset)
-                    val wkNum = DateGridHelper.weekNumberFromKey(weekKey)
-                    val goals = db.goalDao().getForPeriod(GoalScope.WEEK.name, weekKey)
-                    val done = goals.count { it.done }
-                    val total = goals.size
-                    val pct = if (total > 0) (done * 100) / total else 0
+                    for (widgetId in appWidgetIds) {
+                        val custom = WidgetStyleStore.getStyle(context, widgetId, WidgetKind.WEEK_GOALS)
+                        val offset = WidgetStateStore.getWeekOffset(context, widgetId)
+                        val weekKey = DateGridHelper.shiftWeekKey(DateKey.today().toIsoWeekKey(), offset)
+                        val wkNum = DateGridHelper.weekNumberFromKey(weekKey)
+                        val goals = db.goalDao().getForPeriod(GoalScope.WEEK.name, weekKey)
+                        val done = goals.count { it.done }
+                        val total = goals.size
+                        val pct = if (total > 0) (done * 100) / total else 0
 
-                    val views = RemoteViews(context.packageName, R.layout.widget_goals)
-                    views.setTextViewText(R.id.txt_goals_title, "${strings.weekGoals} • ${strings.weekTitlePrefix} $wkNum")
-                    views.setTextViewText(R.id.txt_goals_count, "$done/$total")
-                    views.setProgressBar(R.id.progress_goals, 100, pct, false)
-                    views.setTextViewText(R.id.txt_goals_empty, strings.widgetNoGoals)
+                        val views = RemoteViews(context.packageName, R.layout.widget_goals)
+                        applyGoalCardChrome(context, appWidgetManager, widgetId, views, custom, pct)
+                        views.setTextViewText(R.id.txt_goals_title, "${strings.weekGoals} • ${strings.weekTitlePrefix} $wkNum")
+                        views.setTextViewText(R.id.txt_goals_count, "$done/$total")
+                        views.setTextViewText(R.id.txt_goals_empty, strings.widgetNoGoals)
 
-                    val prevIntent = Intent(context, WeekGoalsWidgetProvider::class.java).apply {
-                        action = if (isRtl) ACTION_NEXT else ACTION_PREV
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                    }
-                    val nextIntent = Intent(context, WeekGoalsWidgetProvider::class.java).apply {
-                        action = if (isRtl) ACTION_PREV else ACTION_NEXT
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                    }
-                    views.setOnClickPendingIntent(
-                        R.id.btn_prev_period,
-                        PendingIntent.getBroadcast(
-                            context, widgetId * 90 + 1, prevIntent,
+                        val prevIntent = Intent(context, WeekGoalsWidgetProvider::class.java).apply {
+                            action = if (isRtl) ACTION_NEXT else ACTION_PREV
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                        }
+                        val nextIntent = Intent(context, WeekGoalsWidgetProvider::class.java).apply {
+                            action = if (isRtl) ACTION_PREV else ACTION_NEXT
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                        }
+                        views.setOnClickPendingIntent(
+                            R.id.btn_prev_period,
+                            PendingIntent.getBroadcast(
+                                context, widgetId * 90 + 1, prevIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+                        views.setOnClickPendingIntent(
+                            R.id.btn_next_period,
+                            PendingIntent.getBroadcast(
+                                context, widgetId * 90 + 2, nextIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+
+                        val openPi = PendingIntent.getActivity(
+                            context, widgetId * 90 + 3,
+                            WidgetDeepLink.buildOpenMainIntent(
+                                context = context,
+                                target = WidgetDeepLink.TARGET_GOALS,
+                                weekKey = weekKey,
+                                goalScope = GoalScope.WEEK.name
+                            ),
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                         )
-                    )
-                    views.setOnClickPendingIntent(
-                        R.id.btn_next_period,
-                        PendingIntent.getBroadcast(
-                            context, widgetId * 90 + 2, nextIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        views.setOnClickPendingIntent(R.id.txt_goals_title, openPi)
+
+                        val serviceIntent = Intent(context, WeekGoalsRemoteViewsService::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                            data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                        }
+                        views.setRemoteAdapter(R.id.list_goals, serviceIntent)
+                        views.setEmptyView(R.id.list_goals, R.id.txt_goals_empty)
+
+                        val toggleTemplate = Intent(context, WeekGoalsWidgetProvider::class.java).apply {
+                            action = ACTION_TOGGLE_GOAL
+                        }
+                        val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                        views.setPendingIntentTemplate(
+                            R.id.list_goals,
+                            PendingIntent.getBroadcast(
+                                context, widgetId * 90 + 4, toggleTemplate,
+                                PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
+                            )
                         )
-                    )
 
-                    val openPi = PendingIntent.getActivity(
-                        context,
-                        widgetId * 90 + 3,
-                        WidgetDeepLink.buildOpenMainIntent(
-                            context = context,
-                            target = WidgetDeepLink.TARGET_GOALS,
-                            weekKey = weekKey,
-                            goalScope = GoalScope.WEEK.name
-                        ),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    views.setOnClickPendingIntent(R.id.txt_goals_title, openPi)
-
-                    val serviceIntent = Intent(context, WeekGoalsRemoteViewsService::class.java).apply {
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                        data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                        appWidgetManager.updateAppWidget(widgetId, views)
                     }
-                    views.setRemoteAdapter(R.id.list_goals, serviceIntent)
-                    views.setEmptyView(R.id.list_goals, R.id.txt_goals_empty)
-
-                    val toggleTemplate = Intent(context, WeekGoalsWidgetProvider::class.java).apply {
-                        action = ACTION_TOGGLE_GOAL
-                    }
-                    val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-                    views.setPendingIntentTemplate(
-                        R.id.list_goals,
-                        PendingIntent.getBroadcast(
-                            context, widgetId * 90 + 4, toggleTemplate,
-                            PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag
-                        )
-                    )
-
-                    appWidgetManager.updateAppWidget(widgetId, views)
-                }
                 } finally {
                     onFinished?.invoke()
                 }
@@ -364,21 +453,24 @@ class WeekGoalsWidgetProvider : AppWidgetProvider() {
 class WeekGoalsRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        return GoalsRemoteViewsFactory(applicationContext, GoalScope.WEEK, widgetId)
+        return GoalsRemoteViewsFactory(applicationContext, GoalScope.WEEK, widgetId, WidgetKind.WEEK_GOALS)
     }
 }
 
 private class GoalsRemoteViewsFactory(
     private val context: Context,
     private val scope: GoalScope,
-    private val appWidgetId: Int
+    private val appWidgetId: Int,
+    private val kind: WidgetKind
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var goalRows: List<WidgetGoalTreeRow> = emptyList()
+    private var style: WidgetCustomStyle = WidgetStyleStore.defaultForKind(kind)
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
+        style = WidgetStyleStore.getStyle(context, appWidgetId, kind)
         runBlocking(Dispatchers.IO) {
             val app = context.applicationContext as? com.example.AdatyApplication
             val db = app?.database ?: AdatyDatabase.getInstance(context)
@@ -413,6 +505,7 @@ private class GoalsRemoteViewsFactory(
             ?: return RemoteViews(context.packageName, R.layout.widget_item_goal)
         val goal = row.goal
         val isParentVisual = row.depth == 0 || row.hasChildren
+        val textScale = style.textScalePercent / 100f
         val treeCols = intArrayOf(
             R.id.tree_col_0,
             R.id.tree_col_1,
@@ -421,25 +514,30 @@ private class GoalsRemoteViewsFactory(
         )
 
         return RemoteViews(context.packageName, R.layout.widget_item_goal).apply {
-            // Draw real vector tree guide lines outside the goal card
             val depth = row.depth.coerceIn(0, treeCols.size)
             for (lvl in treeCols.indices) {
                 val colId = treeCols[lvl]
                 if (lvl < depth) {
-                    val isDirectParent = lvl == depth - 1
-                    if (isDirectParent) {
-                        setViewVisibility(colId, View.VISIBLE)
-                        setImageViewResource(
-                            colId,
-                            if (row.hasNextSibling) R.drawable.widget_tree_branch else R.drawable.widget_tree_corner
-                        )
+                    if (!style.showTreeLines) {
+                        setViewVisibility(colId, View.INVISIBLE)
                     } else {
-                        val continues = row.ancestorContinues.getOrNull(lvl) == true
-                        if (continues) {
+                        val isDirectParent = lvl == depth - 1
+                        if (isDirectParent) {
                             setViewVisibility(colId, View.VISIBLE)
-                            setImageViewResource(colId, R.drawable.widget_tree_vertical)
+                            setImageViewResource(
+                                colId,
+                                if (row.hasNextSibling) R.drawable.widget_tree_branch else R.drawable.widget_tree_corner
+                            )
+                            setInt(colId, "setColorFilter", WidgetCardRenderer.withAlpha(style.secondaryTextColor, 65))
                         } else {
-                            setViewVisibility(colId, View.INVISIBLE)
+                            val continues = row.ancestorContinues.getOrNull(lvl) == true
+                            if (continues) {
+                                setViewVisibility(colId, View.VISIBLE)
+                                setImageViewResource(colId, R.drawable.widget_tree_vertical)
+                                setInt(colId, "setColorFilter", WidgetCardRenderer.withAlpha(style.secondaryTextColor, 65))
+                            } else {
+                                setViewVisibility(colId, View.INVISIBLE)
+                            }
                         }
                     }
                 } else {
@@ -447,8 +545,8 @@ private class GoalsRemoteViewsFactory(
                 }
             }
 
-            val rowBgRes = if (goal.done) R.drawable.widget_ide_row_done_bg else 0
-            setInt(R.id.widget_goal_row_card, "setBackgroundResource", rowBgRes)
+            val rowBgColor = if (goal.done) WidgetCardRenderer.withAlpha(style.accentColor, 16) else Color.TRANSPARENT
+            setInt(R.id.widget_goal_row_card, "setBackgroundColor", rowBgColor)
 
             val checkIconRes = when {
                 goal.done -> R.drawable.ic_widget_goal_checked
@@ -456,43 +554,42 @@ private class GoalsRemoteViewsFactory(
                 else -> R.drawable.ic_widget_goal_unchecked_child
             }
             setImageViewResource(R.id.img_goal_checkbox, checkIconRes)
+            setInt(
+                R.id.img_goal_checkbox,
+                "setColorFilter",
+                if (goal.done) style.accentColor else style.secondaryTextColor
+            )
 
             setTextViewText(R.id.txt_goal_text, goal.text)
             setTextViewTextSize(
                 R.id.txt_goal_text,
-                android.util.TypedValue.COMPLEX_UNIT_SP,
-                if (isParentVisual) 12f else 11.4f
+                TypedValue.COMPLEX_UNIT_SP,
+                (if (isParentVisual) 12f else 11.4f) * textScale
             )
-            val textColor = ContextCompat.getColor(
-                context,
-                if (goal.done) R.color.widget_ide_text_muted else R.color.widget_ide_text
+            setTextColor(
+                R.id.txt_goal_text,
+                if (goal.done) style.secondaryTextColor else style.textColor
             )
-            setTextColor(R.id.txt_goal_text, textColor)
 
             val styleFlags = if (isParentVisual && !goal.done) {
                 Paint.ANTI_ALIAS_FLAG or Paint.FAKE_BOLD_TEXT_FLAG
             } else {
                 Paint.ANTI_ALIAS_FLAG
             }
-            val paintFlags = if (goal.done) {
-                styleFlags or Paint.STRIKE_THRU_TEXT_FLAG
-            } else {
-                styleFlags
-            }
+            val paintFlags = if (goal.done) styleFlags or Paint.STRIKE_THRU_TEXT_FLAG else styleFlags
             setInt(R.id.txt_goal_text, "setPaintFlags", paintFlags)
 
-            // Synced link icon badge
-            setViewVisibility(
-                R.id.img_goal_linked,
-                if (row.isLinked) View.VISIBLE else View.GONE
-            )
+            setViewVisibility(R.id.img_goal_linked, if (row.isLinked) View.VISIBLE else View.GONE)
+            setInt(R.id.img_goal_linked, "setColorFilter", style.accentColor)
 
-            // Direct children counter badge on parent goals
-            if (row.hasChildren) {
+            if (row.hasChildren && style.showSecondaryInfo) {
                 setViewVisibility(R.id.txt_goal_children_count, View.VISIBLE)
-                setTextViewText(
+                setTextViewText(R.id.txt_goal_children_count, "${row.directChildrenDone}/${row.directChildrenTotal}")
+                setTextColor(R.id.txt_goal_children_count, style.secondaryTextColor)
+                setInt(
                     R.id.txt_goal_children_count,
-                    "${row.directChildrenDone}/${row.directChildrenTotal}"
+                    "setBackgroundResource",
+                    if (style.isLightBackground()) R.drawable.widget_ide_badge_bg else R.drawable.widget_dark_pill_subtle
                 )
             } else {
                 setViewVisibility(R.id.txt_goal_children_count, View.GONE)

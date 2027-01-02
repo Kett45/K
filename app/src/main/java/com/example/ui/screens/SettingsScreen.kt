@@ -33,8 +33,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -64,16 +66,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.AppFontStyle
 import com.example.data.SlotEntity
 import com.example.data.ThemeMode
 import com.example.localization.LocalAppStrings
 import com.example.ui.SettingsUiState
 import com.example.ui.components.AccountSyncCard
+import com.example.ui.components.AlarmReadinessCard
+import com.example.ui.components.AdatyArtEmblem
+import com.example.ui.components.AdatyOutlinedButton
+import com.example.ui.components.AdatyPrimaryButton
+import com.example.ui.components.AdatySecondaryButton
 import com.example.ui.components.ScreenContentSkeleton
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.FredokaFontFamily
 import com.example.util.formatTimeMinutes
+import com.example.widget.WidgetGalleryDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,6 +105,7 @@ fun SettingsScreen(
     onCreateFullBackup: (Uri) -> Unit = {},
     onRestoreFullBackup: (Uri) -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
+    onOpenPdfLibrary: () -> Unit = {},
     onSetFontStyle: (AppFontStyle) -> Unit = {},
     onSetThemeMode: (ThemeMode) -> Unit = {}
 ) {
@@ -120,6 +130,7 @@ fun SettingsScreen(
     var addingSlot by remember { mutableStateOf(false) }
     var slotToDelete by remember { mutableStateOf<SlotEntity?>(null) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showWidgetGallery by remember { mutableStateOf(false) }
 
     if (!uiState.isLoaded) {
         ScreenContentSkeleton(cardHeights = listOf(42, 160, 148, 180))
@@ -222,6 +233,76 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // --- Widgets Gallery & Live Customization ---
+        item(key = "settings_widgets_card") {
+            SettingsCard(title = "الودجت والتخصيص", icon = Icons.Filled.Widgets) {
+                Text(
+                    text = "تصفح جميع الودجت بشكلها الحقيقي وخصص الألوان والشفافية والتفاصيل",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { showWidgetGallery = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("settings_open_widgets_gallery_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Widgets,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "معرض وتخصيص الودجت",
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Start
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "6 ودجت",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onOpenPdfLibrary,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("settings_open_pdf_library_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PictureAsPdf,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "مكتبة الـ PDF (ويدجت القراءة)",
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Start
+                    )
+                }
+            }
+        }
+
+        // --- Instant Full-Screen Alarm Readiness Diagnostics ---
+        item(key = "settings_alarm_readiness_card") {
+            AlarmReadinessCard()
         }
 
         // --- Sleep & Wake Schedule ---
@@ -365,17 +446,14 @@ fun SettingsScreen(
                     }
                 }
 
-                OutlinedButton(
+                AdatyOutlinedButton(
+                    text = strings.addSlot,
+                    icon = Icons.Filled.Add,
                     onClick = { addingSlot = true },
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_add_slot_btn")
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.addSlot)
-                }
+                )
             }
         }
 
@@ -428,34 +506,28 @@ fun SettingsScreen(
         // --- Full Backup & Restore (SAF single ZIP file) ---
         item(key = "settings_backup_card") {
             SettingsCard(title = strings.backupSectionTitle, icon = Icons.Filled.Backup) {
-                Button(
+                AdatyPrimaryButton(
+                    text = strings.backupCreateButton,
+                    icon = Icons.Filled.Backup,
                     onClick = {
                         val stamp = (BackupStampFormatter.get() ?: SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)).format(Date())
                         createBackupLauncher.launch("adaty_backup_$stamp.zip")
                     },
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_backup_create_btn")
-                ) {
-                    Icon(Icons.Filled.Backup, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.backupCreateButton, fontWeight = FontWeight.Bold)
-                }
+                )
 
-                OutlinedButton(
+                AdatySecondaryButton(
+                    text = strings.backupRestoreButton,
+                    icon = Icons.Filled.Restore,
                     onClick = {
                         openBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                     },
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_backup_restore_btn")
-                ) {
-                    Icon(Icons.Filled.Restore, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.backupRestoreButton, fontWeight = FontWeight.Bold)
-                }
+                )
             }
         }
 
@@ -479,36 +551,35 @@ fun SettingsScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Analysen & Medienarchiv",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AdatyArtEmblem(
+                            drawableRes = R.drawable.img_btn_analytics_calm,
+                            contentDescription = null,
+                            size = 40.dp
+                        )
+                        Text(
+                            text = "Analysen & Medienarchiv",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(
                         text = "Alle Tage, Gewohnheiten, aufgenommenen Fotos und Sprachaufnahmen in einem frei wählbaren Zeitraum übersichtlich durchsuchen.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(
+                    AdatyPrimaryButton(
+                        text = "Analysen & Medienarchiv öffnen",
+                        icon = Icons.Filled.CheckCircle,
                         onClick = onOpenAnalytics,
-                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
                             .testTag("settings_open_analytics_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Analysen & Medienarchiv öffnen",
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -578,6 +649,11 @@ fun SettingsScreen(
                 showThemeDialog = false
             }
         )
+    }
+
+    // Widgets Gallery & Customization Dialog
+    if (showWidgetGallery) {
+        WidgetGalleryDialog(onDismiss = { showWidgetGallery = false })
     }
 
     // Delete Slot Confirm

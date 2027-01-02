@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -74,6 +75,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.ui.components.AdatyArtEmblem
 import com.example.wellbeing.UsageBucketGranularity
 import com.example.wellbeing.UsageDateRange
 import com.example.wellbeing.UsageDelta
@@ -167,13 +170,23 @@ fun WellbeingAnalyticsHubScreen(
                         contentDescription = "رجوع"
                     )
                 }
-                Text(
-                    text = "التحليلات",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    AdatyArtEmblem(
+                        drawableRes = R.drawable.img_btn_analytics_calm,
+                        contentDescription = null,
+                        size = 32.dp
+                    )
+                    Text(
+                        text = "التحليلات",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
                 val isMovementTab = state.selectedTab == WellbeingHubTab.MOVEMENT
                 val canRefreshUsage = state.selectedTab != WellbeingHubTab.HABITS && !isMovementTab && state.hasUsageAccess
                 val canRefreshMovement = isMovementTab && state.movement.hasStepSensor && state.movement.hasActivityPermission
@@ -300,7 +313,7 @@ fun WellbeingAnalyticsHubScreen(
                         onUpdateDailyGoal = viewModel::updateDailyStepGoal,
                         modifier = Modifier.weight(1f)
                     )
-                } else if (!state.hasUsageAccess) {
+                } else if (!state.hasUsageAccess && state.earliestStoredIso == null && state.totalForegroundMs == 0L) {
                     PermissionMissingBanner(
                         onOpenPermissions = viewModel::openPermissionsScreen,
                         onOpenSettings = viewModel::openUsageAccessSettings,
@@ -322,6 +335,13 @@ fun WellbeingAnalyticsHubScreen(
                     when (state.selectedTab) {
                         WellbeingHubTab.SCREEN_TIME -> ScreenTimeTabContent(
                             state = state,
+                            onOpenSleepTab = { viewModel.selectTab(WellbeingHubTab.SLEEP) },
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        WellbeingHubTab.SLEEP -> SleepTabContent(
+                            sleep = state.sleep,
+                            onUpdateSleepSchedule = viewModel::updateSleepSchedule,
                             modifier = Modifier.weight(1f)
                         )
 
@@ -406,7 +426,7 @@ private fun FlexibleDateRangeBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -414,16 +434,23 @@ private fun FlexibleDateRangeBar(
                     imageVector = Icons.Rounded.CalendarMonth,
                     contentDescription = null,
                     tint = wp.bluePrimary,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
+                val labelText = range.labelArabic()
+                val labelStyle = if (labelText.length > 22) {
+                    MaterialTheme.typography.labelMedium
+                } else {
+                    MaterialTheme.typography.labelLarge
+                }
                 Text(
-                    text = range.labelArabic(),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = labelText,
+                    style = labelStyle.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = wp.textPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Surface(
@@ -432,10 +459,14 @@ private fun FlexibleDateRangeBar(
                 ) {
                     Text(
                         text = "${range.dayCount} ي",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = wp.onBlueContainer,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -571,6 +602,7 @@ private fun PartialHistoryNotice(text: String) {
 @Composable
 private fun ScreenTimeTabContent(
     state: WellbeingAnalyticsUiState,
+    onOpenSleepTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val wp = LocalWellbeingPalette.current
@@ -612,7 +644,8 @@ private fun ScreenTimeTabContent(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                color = Color.Transparent
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, wp.heroText.copy(alpha = 0.14f))
             ) {
                 Box(
                     modifier = Modifier
@@ -628,17 +661,39 @@ private fun ScreenTimeTabContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "وقت الشاشة",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = wp.heroTextMuted
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(wp.heroChipBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Smartphone,
+                                        contentDescription = null,
+                                        tint = wp.heroText,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "وقت الشاشة",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = wp.heroTextMuted
+                                )
+                            }
                             DeltaChip(delta = state.screenTimeDelta)
                         }
 
                         Text(
                             text = UsageRangeMath.formatDurationArabic(state.totalForegroundMs),
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = wp.heroText
                         )
@@ -649,7 +704,9 @@ private fun ScreenTimeTabContent(
                             } else {
                                 "لا توجد فترة سابقة للمقارنة"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = wp.heroTextMuted
                         )
 
@@ -676,6 +733,14 @@ private fun ScreenTimeTabContent(
                     }
                 }
             }
+        }
+
+        // Sleep Analytics Quick Peek Card
+        item {
+            SleepQuickPeekCard(
+                sleep = state.sleep,
+                onOpenSleepTab = onOpenSleepTab
+            )
         }
 
         // Donut Chart Card
@@ -863,7 +928,9 @@ private fun AppUsageListRow(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = UsageRangeMath.formatDurationArabic(row.totalForegroundMs),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -879,7 +946,9 @@ private fun AppUsageListRow(
 
                 Text(
                     text = "${row.launchCount} فتح • $sharePct% • آخر استخدام: ${UsageRangeMath.formatRelativeTimeArabic(row.lastUsedAtMs)}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1010,13 +1079,17 @@ private fun SessionTimelineRow(
             )
             Text(
                 text = "${UsageRangeMath.formatClockArabic(session.startTimeMs)} – ${UsageRangeMath.formatClockArabic(session.endTimeMs)} • ${UsageRangeMath.formatClockDateArabic(session.startTimeMs)}",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Text(
             text = UsageRangeMath.formatDurationArabic(session.durationMs),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFeatureSettings = "tnum"
+            ),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
@@ -1063,19 +1136,23 @@ private fun HeroMiniStat(
             .background(wp.heroChipBg)
             .padding(horizontal = 8.dp, vertical = 7.dp)
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
                 color = wp.heroTextMuted,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 fontWeight = FontWeight.Bold,
                 color = wp.heroText,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -1085,14 +1162,19 @@ private fun HeroMiniStat(
 private fun DeltaChip(delta: UsageDelta) {
     val wp = LocalWellbeingPalette.current
     val pct = delta.percentChange ?: return
+    val arrow = if (pct > 0) "↑" else if (pct < 0) "↓" else "•"
     val sign = if (pct > 0) "+" else if (pct < 0) "-" else ""
-    val label = "$sign${abs(pct)}%"
+    val label = "$arrow $sign${abs(pct)}%"
     Surface(shape = RoundedCornerShape(999.dp), color = wp.heroChipBg) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFeatureSettings = "tnum"
+            ),
             fontWeight = FontWeight.Bold,
             color = wp.heroText,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
@@ -1125,7 +1207,9 @@ private fun MetricTile(
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 fontWeight = FontWeight.Bold,
                 color = wp.textPrimary,
                 maxLines = 1
@@ -1139,7 +1223,9 @@ private fun MetricTile(
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = wp.bluePrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -38,10 +38,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
 import com.example.data.ClockAlarmEntity
 import com.example.data.ReminderEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.ClockViewModel
+import com.example.ui.components.AdatyArtOrbButton
 
 enum class ClockSubTab {
     TIMER,
@@ -82,24 +84,18 @@ fun ClockHubScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (selectedTab == ClockSubTab.ALARMS) {
-                FloatingActionButton(
+                AdatyArtOrbButton(
+                    drawableRes = R.drawable.img_btn_alarm_clock,
+                    contentDescription = strings.clockAddAlarm,
                     onClick = {
                         editingAlarm = null
                         showAlarmEditor = true
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    size = 58.dp,
                     modifier = Modifier
                         .padding(bottom = 16.dp)
-                        .size(52.dp)
                         .testTag("clock_add_alarm_fab")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = strings.clockAddAlarm
-                    )
-                }
+                )
             }
         }
     ) { innerPadding ->

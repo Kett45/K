@@ -39,6 +39,12 @@ service cloud.firestore {
         'timer_preset',
         'world_city',
         'streak_freeze',
+        'document',
+        'app_productivity',
+        'usage_day',
+        'movement_day',
+        'movement_settings',
+        'stopwatch',
         'settings'
       ];
     }
@@ -160,6 +166,27 @@ service cloud.firestore {
         isValidPastOrNowTimestamp(data.updatedAt);
     }
 
+    function isValidDevice(data, userId, deviceId) {
+      return data.keys().hasOnly([
+          'userId',
+          'deviceId',
+          'deviceName',
+          'role',
+          'linkedAtMs',
+          'lastSeenAtMs',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.deviceId is string && data.deviceId == deviceId &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.role in ['PRIMARY', 'SECONDARY'] &&
+        data.linkedAtMs is int && data.linkedAtMs >= 0 &&
+        data.lastSeenAtMs is int && data.lastSeenAtMs >= 0 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
     match /users/{userId} {
       match /syncItems/{itemId} {
         allow get: if isOwner(userId) && isValidId(itemId);
@@ -252,6 +279,25 @@ service cloud.firestore {
             'updatedAt'
           ]);
         allow delete: if isOwner(userId) && isValidId(alertId);
+      }
+
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(deviceId) && isValidDevice(incoming(), userId, deviceId);
+        allow update: if isOwner(userId) && isValidId(deviceId) &&
+          isValidDevice(incoming(), userId, deviceId) &&
+          incoming().userId == existing().userId &&
+          incoming().deviceId == existing().deviceId &&
+          incoming().linkedAtMs == existing().linkedAtMs &&
+          incoming().createdAt == existing().createdAt &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'deviceName',
+            'role',
+            'lastSeenAtMs',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(deviceId);
       }
     }
 

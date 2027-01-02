@@ -119,6 +119,7 @@ fun HabitReminderEditorSheet(
     var soundType by remember(reminder) { mutableStateOf(reminder.soundTypeEnum()) }
     var soundUri by remember(reminder) { mutableStateOf(reminder.soundUri) }
     var bgImageUri by remember(reminder) { mutableStateOf(reminder.backgroundImageUri) }
+    var followUpSpec by remember(reminder) { mutableStateOf(reminder.followUpSpec()) }
 
     val recorderHelper = remember { AudioRecorderHelper(context) }
     val ringtonePlayer = remember { RingtonePreviewPlayer(context) }
@@ -569,6 +570,13 @@ fun HabitReminderEditorSheet(
                 }
             }
 
+            HorizontalDivider()
+
+            com.example.ui.components.FollowUpAttachmentSection(
+                spec = followUpSpec,
+                onSpecChange = { followUpSpec = it }
+            )
+
             Spacer(modifier = Modifier.height(6.dp))
 
             Row(
@@ -589,6 +597,19 @@ fun HabitReminderEditorSheet(
                     onClick = {
                         recorderHelper.releaseAll()
                         ringtonePlayer.stop()
+                        val cleanedFollowUp = when (followUpSpec.type) {
+                            com.example.data.FollowUpType.URL -> {
+                                val normalized = com.example.data.FollowUpHelper.normalizeWebUrl(followUpSpec.uri)
+                                if (normalized != null) followUpSpec.copy(uri = normalized)
+                                else com.example.data.FollowUpSpec()
+                            }
+                            com.example.data.FollowUpType.LOCAL_VIDEO,
+                            com.example.data.FollowUpType.LOCAL_AUDIO -> {
+                                if (!followUpSpec.uri.isNullOrBlank()) followUpSpec
+                                else com.example.data.FollowUpSpec()
+                            }
+                            com.example.data.FollowUpType.NONE -> com.example.data.FollowUpSpec()
+                        }
                         onSave(
                             reminder.copy(
                                 enabled = enabled,
@@ -598,7 +619,10 @@ fun HabitReminderEditorSheet(
                                 vibrate = vibrate,
                                 soundType = soundType.name,
                                 soundUri = soundUri,
-                                backgroundImageUri = bgImageUri
+                                backgroundImageUri = bgImageUri,
+                                followUpType = cleanedFollowUp.type.name,
+                                followUpUri = cleanedFollowUp.uri,
+                                followUpLabel = cleanedFollowUp.label?.trim()?.takeIf { it.isNotEmpty() }
                             ),
                             habitName
                         )

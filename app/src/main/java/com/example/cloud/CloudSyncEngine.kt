@@ -38,12 +38,16 @@ data class CloudSyncUiState(
     val isSyncing: Boolean = false,
     val lastSyncedAtMs: Long = 0L,
     val errorMessage: String? = null,
-    val pendingMediaCount: Int = 0
+    val pendingMediaCount: Int = 0,
+    val myDeviceRole: CloudDeviceRole? = null,
+    val primaryDeviceId: String = "",
+    val linkedDevices: List<CloudDeviceInfo> = emptyList()
 )
 
 /**
- * Full bidirectional cloud sync engine for all Adaty data (structured records +
- * chunked 512 KiB Blob audio/photo files) using the named Firestore database.
+ * Full bidirectional cloud sync engine for all Adaty data (structured records,
+ * wellbeing & movement sessions, stopwatch, settings, and chunked 512 KiB Blob
+ * audio/photo files) using the named Firestore database.
  *
  * Strictly optional: when the user is signed out, all sync operations no-op cleanly
  * and the app continues running 100% locally.
@@ -56,6 +60,10 @@ class CloudSyncEngine(
     companion object {
         private const val TAG = "CloudSyncEngine"
         private const val SETTINGS_SYNC_ID = "settings_app_v1"
+        private const val MOVEMENT_SETTINGS_SYNC_ID = "movement_settings_v1"
+        private const val STOPWATCH_SYNC_ID = "stopwatch_app_v1"
+        private const val REGULAR_SESSIONS_SYNC_DAYS = 90
+        private const val FULL_RESYNC_SESSIONS_DAYS = 365
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -72,7 +80,13 @@ class CloudSyncEngine(
     init {
         scope.launch {
             settingsStore.settingsFlow.collect { s ->
-                _uiState.update { it.copy(lastSyncedAtMs = s.lastSyncedAtMs) }
+                _uiState.update {
+                    it.copy(
+                        lastSyncedAtMs = s.lastSyncedAtMs,
+                        myDeviceRole = CloudDeviceRole.fromStored(s.deviceRole) ?: it.myDeviceRole,
+                        primaryDeviceId = s.primaryDeviceId.ifBlank { it.primaryDeviceId }
+                    )
+                }
             }
         }
         scope.launch {
@@ -93,6 +107,11 @@ class CloudSyncEngine(
         db.collection(AdatyFirestore.COLLECTION_USERS)
             .document(uid)
             .collection(AdatyFirestore.COLLECTION_MEDIA_FILES)
+
+    private fun devicesCollection(uid: String) =
+        db.collection(AdatyFirestore.COLLECTION_USERS)
+            .document(uid)
+            .collection(AdatyFirestore.COLLECTION_DEVICES)
 
     private fun newSyncId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(20)}"
@@ -141,6 +160,158 @@ class CloudSyncEngine(
                 performFullSync(uid, forceMediaCellular, forceFullResync = true)
             }
         }
+    }
+
+    /**
+     * Promotes the current device to PRIMARY (authoritative Firebase source of truth)
+     * and demotes any other linked PRIMARY device to SECONDARY, then triggers a full resync.
+     */
+    fun promoteThisDeviceToPrimary() {
+        val uid = currentUid() ?: return
+        activeSyncJob?.cancel()
+        activeSyncJob = scope.launch {
+            syncMutex.withLock {
+                try {
+                    val myDeviceId = SettingsStore.getOrCreateDeviceId(context)
+                    val myName = CloudDeviceRolePolicy.friendlyDeviceName()
+                    val now = System.currentTimeMillis()
+                    val col = devicesCollection(uid)
+                    val snap = col.get().await()
+                    val batch = db.batch()
+                    var foundMine = false
+                    for (doc in snap.documents) {
+                        val role = doc.getString("role").orEmpty()
+                        if (doc.id == myDeviceId) {
+                            foundMine = true
+                            batch.update(
+                                doc.reference,
+                                mapOf(
+                                    "deviceName" to myName,
+                                    "role" to CloudDeviceRole.PRIMARY.name,
+                                    "lastSeenAtMs" to now,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        } else if (role == CloudDeviceRole.PRIMARY.name) {
+                            batch.update(
+                                doc.reference,
+                                mapOf(
+                                    "role" to CloudDeviceRole.SECONDARY.name,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                    }
+                    if (!foundMine) {
+                        batch.set(
+                            col.document(myDeviceId),
+                            mapOf(
+                                "userId" to uid,
+                                "deviceId" to myDeviceId,
+                                "deviceName" to myName,
+                                "role" to CloudDeviceRole.PRIMARY.name,
+                                "linkedAtMs" to now,
+                                "lastSeenAtMs" to now,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    batch.commit().await()
+                    settingsStore.setDeviceLinkInfo(CloudDeviceRole.PRIMARY.name, myDeviceId)
+                    settingsStore.resetCloudSyncWatermarks()
+                    performFullSync(uid, forceMediaCellular = true, forceFullResync = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    handleFirestoreError(e, OperationType.WRITE, "users/$uid/devices")
+                    _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Failed to update device role") }
+                }
+            }
+        }
+    }
+
+    /**
+     * Unlinks an old secondary device from the account's device registry.
+     */
+    fun unlinkDevice(targetDeviceId: String) {
+        val uid = currentUid() ?: return
+        val myDeviceId = SettingsStore.getOrCreateDeviceId(context)
+        if (targetDeviceId == myDeviceId) return
+        scope.launch {
+            runCatching {
+                devicesCollection(uid).document(targetDeviceId).delete().await()
+                _uiState.update { state ->
+                    state.copy(linkedDevices = state.linkedDevices.filterNot { it.deviceId == targetDeviceId })
+                }
+            }.onFailure { e ->
+                handleFirestoreError(e, OperationType.DELETE, "users/$uid/devices/$targetDeviceId")
+            }
+        }
+    }
+
+    private suspend fun ensureDeviceRegistered(uid: String, myDeviceId: String): ResolvedDeviceAssignment {
+        val col = devicesCollection(uid)
+        val snap = col.get().await()
+        val now = System.currentTimeMillis()
+        val myName = CloudDeviceRolePolicy.friendlyDeviceName()
+
+        val existingDevices = snap.documents.mapNotNull { doc ->
+            val id = doc.getString("deviceId")?.takeIf { it.isNotBlank() } ?: doc.id
+            val role = CloudDeviceRole.fromStored(doc.getString("role")) ?: return@mapNotNull null
+            CloudDeviceInfo(
+                deviceId = id,
+                deviceName = doc.getString("deviceName").orEmpty().ifBlank { id },
+                role = role,
+                linkedAtMs = (doc.get("linkedAtMs") as? Number)?.toLong() ?: 0L,
+                lastSeenAtMs = (doc.get("lastSeenAtMs") as? Number)?.toLong() ?: 0L
+            )
+        }
+
+        val resolved = CloudDeviceRolePolicy.resolveRole(existingDevices, myDeviceId)
+        val existingMine = existingDevices.firstOrNull { it.deviceId == myDeviceId }
+        val docRef = col.document(myDeviceId)
+        if (existingMine == null) {
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "deviceId" to myDeviceId,
+                    "deviceName" to myName,
+                    "role" to resolved.myRole.name,
+                    "linkedAtMs" to now,
+                    "lastSeenAtMs" to now,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } else {
+            docRef.update(
+                mapOf(
+                    "deviceName" to myName,
+                    "role" to resolved.myRole.name,
+                    "lastSeenAtMs" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+
+        val updatedList = (existingDevices.filterNot { it.deviceId == myDeviceId } + CloudDeviceInfo(
+            deviceId = myDeviceId,
+            deviceName = myName,
+            role = resolved.myRole,
+            linkedAtMs = existingMine?.linkedAtMs ?: now,
+            lastSeenAtMs = now
+        )).sortedWith(compareBy({ it.role != CloudDeviceRole.PRIMARY }, { it.linkedAtMs }))
+
+        settingsStore.setDeviceLinkInfo(resolved.myRole.name, resolved.primaryDeviceId)
+        _uiState.update {
+            it.copy(
+                myDeviceRole = resolved.myRole,
+                primaryDeviceId = resolved.primaryDeviceId,
+                linkedDevices = updatedList
+            )
+        }
+        return resolved
     }
 
     /**
@@ -283,17 +454,26 @@ class CloudSyncEngine(
             val prevItemsWatermark = if (forceFullResync) 0L else settingsStore.syncItemsPullWatermarkFlow.first()
             val prevMediaWatermark = if (forceFullResync) 0L else settingsStore.mediaPullWatermarkFlow.first()
 
-            // 1. Pull remote structured deltas FIRST using a single-field watermark query (zero composite index!)
-            val pullResult = pullStructuredRecords(uid, settings, prevItemsWatermark)
+            // 0. Ensure this device is registered as PRIMARY (first device) or SECONDARY (linked device)
+            val assignment = ensureDeviceRegistered(uid, settings.deviceId)
 
-            // 1b. Merge any duplicate slots/habits/reminders/goals/alarms/presets locally (preserving all progress)
+            // 1. Pull remote structured deltas FIRST using a single-field watermark query (zero composite index!)
+            val pullResult = pullStructuredRecords(
+                uid = uid,
+                currentSettings = settings,
+                lastPullWatermarkMs = prevItemsWatermark,
+                myRole = assignment.myRole,
+                myDeviceId = settings.deviceId
+            )
+
+            // 1b. Merge any duplicate records and sweep orphaned sync_metadata rows
             val dedupReport = CloudDeduplicator.deduplicateLocalDatabase(room)
             if (dedupReport.totalMerged > 0) {
                 Log.i(TAG, "Auto-merged duplicates after pull: $dedupReport")
             }
 
             // 2. Ensure sync metadata exists for all local structured records (includes newly pulled items)
-            val metaMap = ensureLocalStructuredMetadata(settings)
+            val metaMap = ensureLocalStructuredMetadata(settings, assignment.myRole, forceFullResync)
 
             // 3. Push ONLY locally dirty records via zero-read content-hash comparison (no remote col.get()!)
             val pushedCount = pushStructuredRecords(
@@ -301,7 +481,8 @@ class CloudSyncEngine(
                 settings = settings,
                 keyToSyncId = metaMap,
                 remoteUpdatedAtFromPull = pullResult.remoteUpdatedAtById,
-                forceFullResync = forceFullResync
+                forceFullResync = forceFullResync,
+                myRole = assignment.myRole
             )
 
             // Advance structured pull watermark only after pull + push succeed
@@ -390,7 +571,11 @@ class CloudSyncEngine(
         return created
     }
 
-    private suspend fun ensureLocalStructuredMetadata(settings: AppSettings): Map<String, String> {
+    private suspend fun ensureLocalStructuredMetadata(
+        settings: AppSettings,
+        myRole: CloudDeviceRole,
+        forceFullResync: Boolean
+    ): Map<String, String> {
         val now = System.currentTimeMillis()
         val keyToSyncId = mutableMapOf<String, String>()
 
@@ -445,6 +630,33 @@ class CloudSyncEngine(
             val m = getOrCreateMeta(SyncEntityType.STREAK_FREEZE, key, f.createdAt)
             putKey(SyncEntityType.STREAK_FREEZE, key, m.syncId)
         }
+        room.documentDao().getAll().forEach { d ->
+            val m = getOrCreateMeta(SyncEntityType.DOCUMENT, d.id.toString(), maxOf(d.updatedAt, d.createdAt))
+            putKey(SyncEntityType.DOCUMENT, d.id.toString(), m.syncId)
+        }
+        room.productivityDao().getAll().forEach { p ->
+            val m = getOrCreateMeta(SyncEntityType.APP_PRODUCTIVITY, p.packageName, p.updatedAtMs)
+            putKey(SyncEntityType.APP_PRODUCTIVITY, p.packageName, m.syncId)
+        }
+        if (CloudDeviceRolePolicy.canPushAuthoritativeSessions(myRole)) {
+            val today = com.example.util.DateKey.today()
+            val startIso = today.plusDays(-(if (forceFullResync) FULL_RESYNC_SESSIONS_DAYS else REGULAR_SESSIONS_SYNC_DAYS) + 1).toIsoString()
+            val endIso = today.toIsoString()
+            room.usageAnalyticsDao().getSummariesInRange(startIso, endIso).forEach { s ->
+                val syncId = "usage_day_${s.dateIso}"
+                val m = getOrCreateMeta(SyncEntityType.USAGE_DAY, s.dateIso, s.lastUpdatedMs.coerceAtLeast(1L), syncId)
+                putKey(SyncEntityType.USAGE_DAY, s.dateIso, m.syncId)
+            }
+            room.movementAnalyticsDao().getSummariesInRange(startIso, endIso).forEach { s ->
+                val syncId = "movement_day_${s.dateIso}"
+                val m = getOrCreateMeta(SyncEntityType.MOVEMENT_DAY, s.dateIso, s.lastUpdatedMs.coerceAtLeast(1L), syncId)
+                putKey(SyncEntityType.MOVEMENT_DAY, s.dateIso, m.syncId)
+            }
+        }
+        getOrCreateMeta(SyncEntityType.MOVEMENT_SETTINGS, "singleton", now, MOVEMENT_SETTINGS_SYNC_ID)
+        putKey(SyncEntityType.MOVEMENT_SETTINGS, "singleton", MOVEMENT_SETTINGS_SYNC_ID)
+        getOrCreateMeta(SyncEntityType.STOPWATCH, "app", now, STOPWATCH_SYNC_ID)
+        putKey(SyncEntityType.STOPWATCH, "app", STOPWATCH_SYNC_ID)
         getOrCreateMeta(SyncEntityType.SETTINGS, "app", settings.lastSyncedAtMs.coerceAtLeast(1L), SETTINGS_SYNC_ID)
         putKey(SyncEntityType.SETTINGS, "app", SETTINGS_SYNC_ID)
         return keyToSyncId
@@ -455,7 +667,8 @@ class CloudSyncEngine(
         settings: AppSettings,
         keyToSyncId: Map<String, String>,
         remoteUpdatedAtFromPull: Map<String, Long>,
-        forceFullResync: Boolean
+        forceFullResync: Boolean,
+        myRole: CloudDeviceRole
     ): Int {
         val col = syncItemsCollection(uid)
         val now = System.currentTimeMillis()
@@ -583,6 +796,52 @@ class CloudSyncEngine(
             val habitSyncId = keyToSyncId["${SyncEntityType.HABIT}:${f.habitId}"] ?: return@forEach
             pushIfDirty(m, SyncEntityType.STREAK_FREEZE, maxOf(m.updatedAtMs, f.createdAt), CloudSyncCodec.encodeStreakFreeze(f, habitSyncId))
         }
+        room.documentDao().getAll().forEach { d ->
+            val m = room.syncMetadataDao().getByLocal(SyncEntityType.DOCUMENT, d.id.toString()) ?: return@forEach
+            pushIfDirty(m, SyncEntityType.DOCUMENT, maxOf(m.updatedAtMs, d.updatedAt, d.createdAt), CloudSyncCodec.encodeDocument(d))
+        }
+        room.productivityDao().getAll().forEach { p ->
+            val m = room.syncMetadataDao().getByLocal(SyncEntityType.APP_PRODUCTIVITY, p.packageName) ?: return@forEach
+            pushIfDirty(m, SyncEntityType.APP_PRODUCTIVITY, maxOf(m.updatedAtMs, p.updatedAtMs), CloudSyncCodec.encodeAppProductivity(p))
+        }
+        if (CloudDeviceRolePolicy.canPushAuthoritativeSessions(myRole)) {
+            val today = com.example.util.DateKey.today()
+            val startIso = today.plusDays(-(if (forceFullResync) FULL_RESYNC_SESSIONS_DAYS else REGULAR_SESSIONS_SYNC_DAYS) + 1).toIsoString()
+            val endIso = today.toIsoString()
+            room.usageAnalyticsDao().getSummariesInRange(startIso, endIso).forEach { summary ->
+                val m = room.syncMetadataDao().getByLocal(SyncEntityType.USAGE_DAY, summary.dateIso) ?: return@forEach
+                val apps = room.usageAnalyticsDao().getAppsForDate(summary.dateIso)
+                val sessions = room.usageAnalyticsDao().getSessionsForDate(summary.dateIso)
+                val payload = CloudSyncCodec.encodeUsageDay(summary, apps, sessions, settings.deviceId)
+                pushIfDirty(m, SyncEntityType.USAGE_DAY, maxOf(m.updatedAtMs, summary.lastUpdatedMs), payload)
+            }
+            room.movementAnalyticsDao().getSummariesInRange(startIso, endIso).forEach { summary ->
+                val m = room.syncMetadataDao().getByLocal(SyncEntityType.MOVEMENT_DAY, summary.dateIso) ?: return@forEach
+                val sessions = room.movementAnalyticsDao().getSessionsForDate(summary.dateIso)
+                val payload = CloudSyncCodec.encodeMovementDay(summary, sessions, settings.deviceId)
+                pushIfDirty(m, SyncEntityType.MOVEMENT_DAY, maxOf(m.updatedAtMs, summary.lastUpdatedMs), payload)
+            }
+        }
+        val moveSettingsMeta = room.syncMetadataDao().getByLocal(SyncEntityType.MOVEMENT_SETTINGS, "singleton")
+        val moveState = room.movementAnalyticsDao().getSensorState()
+        if (moveSettingsMeta != null && moveState != null) {
+            pushIfDirty(
+                moveSettingsMeta,
+                SyncEntityType.MOVEMENT_SETTINGS,
+                moveSettingsMeta.updatedAtMs,
+                CloudSyncCodec.encodeMovementSettings(moveState)
+            )
+        }
+        val stopwatchMeta = room.syncMetadataDao().getByLocal(SyncEntityType.STOPWATCH, "app")
+        if (stopwatchMeta != null) {
+            val stopwatchState = settingsStore.stopwatchFlow.first()
+            pushIfDirty(
+                stopwatchMeta,
+                SyncEntityType.STOPWATCH,
+                stopwatchMeta.updatedAtMs,
+                CloudSyncCodec.encodeStopwatch(stopwatchState)
+            )
+        }
         val settingsMeta = room.syncMetadataDao().getByLocal(SyncEntityType.SETTINGS, "app")
         if (settingsMeta != null) {
             pushIfDirty(settingsMeta, SyncEntityType.SETTINGS, settingsMeta.updatedAtMs, CloudSyncCodec.encodeSettings(settings))
@@ -622,7 +881,9 @@ class CloudSyncEngine(
     private suspend fun pullStructuredRecords(
         uid: String,
         currentSettings: AppSettings,
-        lastPullWatermarkMs: Long
+        lastPullWatermarkMs: Long,
+        myRole: CloudDeviceRole,
+        myDeviceId: String
     ): PullStructuredResult {
         val col = syncItemsCollection(uid)
         val afterMs = CloudSyncPolicy.computeIncrementalQueryAfterMs(lastPullWatermarkMs)
@@ -655,6 +916,12 @@ class CloudSyncEngine(
             SyncEntityType.TIMER_PRESET,
             SyncEntityType.WORLD_CITY,
             SyncEntityType.STREAK_FREEZE,
+            SyncEntityType.DOCUMENT,
+            SyncEntityType.APP_PRODUCTIVITY,
+            SyncEntityType.USAGE_DAY,
+            SyncEntityType.MOVEMENT_DAY,
+            SyncEntityType.MOVEMENT_SETTINGS,
+            SyncEntityType.STOPWATCH,
             SyncEntityType.SETTINGS
         )
         val grouped = docs.groupBy { it.getString("entityType").orEmpty() }
@@ -669,15 +936,31 @@ class CloudSyncEngine(
                 val payload = doc.getString("payload") ?: continue
                 val payloadHash = RemoteAlarmSyncPolicy.sha256Hex(payload).take(16)
                 val localMeta = room.syncMetadataDao().getBySyncId(syncId)
-                if (localMeta != null && localMeta.updatedAtMs >= remoteTs) {
-                    // Mark confirmed remote existence so subsequent edits use update() with zero reads
-                    if (localMeta.cloudStatus != MediaCloudStatus.SYNCED.name) {
+                val isSessionType = type == SyncEntityType.USAGE_DAY || type == SyncEntityType.MOVEMENT_DAY
+                val skipBecauseLocalNewer = if (isSessionType && CloudDeviceRolePolicy.shouldAcceptRemoteSessions(myRole)) {
+                    // Secondary device always follows Primary's canonical session history
+                    localMeta != null && localMeta.updatedAtMs > remoteTs && localMeta.remoteSha256 == payloadHash
+                } else if (myRole == CloudDeviceRole.PRIMARY) {
+                    localMeta != null && localMeta.updatedAtMs >= remoteTs
+                } else {
+                    localMeta != null && localMeta.updatedAtMs > remoteTs
+                }
+                if (skipBecauseLocalNewer) {
+                    if (localMeta != null && localMeta.cloudStatus != MediaCloudStatus.SYNCED.name) {
                         room.syncMetadataDao().upsert(localMeta.copy(cloudStatus = MediaCloudStatus.SYNCED.name))
                     }
                     continue
                 }
 
-                val localKey = applyRemoteRecord(type, payload, localMeta?.localKey, deleted, currentSettings)
+                val localKey = applyRemoteRecord(
+                    type = type,
+                    payload = payload,
+                    existingLocalKey = localMeta?.localKey,
+                    deleted = deleted,
+                    currentSettings = currentSettings,
+                    myRole = myRole,
+                    myDeviceId = myDeviceId
+                )
                 if (localKey != null) {
                     room.syncMetadataDao().upsert(
                         SyncMetadataEntity(
@@ -706,7 +989,9 @@ class CloudSyncEngine(
         payload: String,
         existingLocalKey: String?,
         deleted: Boolean,
-        currentSettings: AppSettings
+        currentSettings: AppSettings,
+        myRole: CloudDeviceRole,
+        myDeviceId: String
     ): String? = runCatching {
         when (type) {
             SyncEntityType.SLOT -> {
@@ -867,6 +1152,86 @@ class CloudSyncEngine(
                     room.streakFreezeDao().upsert(CloudSyncCodec.decodeStreakFreeze(payload, habitId))
                 }
                 "${date}_$habitId"
+            }
+            SyncEntityType.DOCUMENT -> {
+                val existingId = existingLocalKey?.toLongOrNull() ?: 0L
+                if (deleted) {
+                    room.documentDao().getById(existingId)?.let { room.documentDao().delete(it) }
+                    return@runCatching existingLocalKey
+                }
+                val candidate = CloudSyncCodec.decodeDocument(payload, existingId)
+                val targetId = if (existingId > 0L) existingId
+                    else CloudDeduplicator.findLocalDocumentMatch(room, candidate) ?: 0L
+                val entity = candidate.copy(id = targetId)
+                val id = if (targetId > 0L) {
+                    room.documentDao().update(entity); targetId
+                } else {
+                    room.documentDao().insert(entity)
+                }
+                id.toString()
+            }
+            SyncEntityType.APP_PRODUCTIVITY -> {
+                val entity = CloudSyncCodec.decodeAppProductivity(payload)
+                if (entity.packageName.isBlank()) return@runCatching null
+                if (deleted) {
+                    room.productivityDao().delete(entity.packageName)
+                } else {
+                    room.productivityDao().upsert(entity)
+                }
+                entity.packageName
+            }
+            SyncEntityType.USAGE_DAY -> {
+                val decoded = CloudSyncCodec.decodeUsageDay(payload)
+                val dateIso = decoded.summary.dateIso
+                if (dateIso.isBlank()) return@runCatching null
+                if (myRole == CloudDeviceRole.PRIMARY && decoded.sourceDeviceId != myDeviceId) {
+                    val existing = room.usageAnalyticsDao().getSummariesInRange(dateIso, dateIso).firstOrNull()
+                    if (existing != null && (existing.totalForegroundMs > 0L || existing.unlockCount > 0)) {
+                        return@runCatching null
+                    }
+                }
+                if (deleted) {
+                    room.usageAnalyticsDao().deleteAppsForDate(dateIso)
+                    room.usageAnalyticsDao().deleteSessionsForDate(dateIso)
+                } else {
+                    room.usageAnalyticsDao().replaceDaySnapshot(decoded.summary, decoded.apps, decoded.sessions)
+                }
+                dateIso
+            }
+            SyncEntityType.MOVEMENT_DAY -> {
+                val decoded = CloudSyncCodec.decodeMovementDay(payload)
+                val dateIso = decoded.summary.dateIso
+                if (dateIso.isBlank()) return@runCatching null
+                if (myRole == CloudDeviceRole.PRIMARY && decoded.sourceDeviceId != myDeviceId) {
+                    val existing = room.movementAnalyticsDao().getSummaryForDate(dateIso)
+                    if (existing != null && existing.steps > 0) {
+                        return@runCatching null
+                    }
+                }
+                if (deleted) {
+                    room.movementAnalyticsDao().deleteSessionsForDate(dateIso)
+                } else {
+                    room.movementAnalyticsDao().replaceDaySnapshot(decoded.summary, decoded.sessions)
+                }
+                dateIso
+            }
+            SyncEntityType.MOVEMENT_SETTINGS -> {
+                val decoded = CloudSyncCodec.decodeMovementSettings(payload)
+                val current = room.movementAnalyticsDao().getSensorState()
+                    ?: com.example.wellbeing.MovementSensorStateEntity()
+                room.movementAnalyticsDao().upsertSensorState(
+                    current.copy(
+                        strideLengthMeters = com.example.wellbeing.MovementMath.clampStrideMeters(decoded.strideLengthMeters),
+                        dailyStepGoal = decoded.dailyStepGoal.coerceIn(1000, 30_000),
+                        trackingStartedDateIso = decoded.trackingStartedDateIso.ifBlank { current.trackingStartedDateIso }
+                    )
+                )
+                "singleton"
+            }
+            SyncEntityType.STOPWATCH -> {
+                val decoded = CloudSyncCodec.decodeStopwatch(payload)
+                settingsStore.saveStopwatchState(decoded)
+                "app"
             }
             SyncEntityType.SETTINGS -> {
                 val decoded = CloudSyncCodec.decodeSettings(payload, currentSettings)

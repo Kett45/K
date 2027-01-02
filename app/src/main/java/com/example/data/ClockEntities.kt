@@ -34,8 +34,17 @@ data class ClockAlarmEntity(
     val snoozeMaxCount: Int = 3, // 0 = unlimited
     val skipNext: Boolean = false,
     val linkedHabitId: Long? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val followUpType: String = FollowUpType.NONE.name, // NONE | URL | LOCAL_VIDEO | LOCAL_AUDIO
+    val followUpUri: String? = null,
+    val followUpLabel: String? = null
 ) {
+    fun followUpSpec(): FollowUpSpec = FollowUpSpec(
+        type = FollowUpType.fromName(followUpType),
+        uri = followUpUri,
+        label = followUpLabel
+    )
+
     fun soundTypeEnum(): AlarmSoundType =
         runCatching { AlarmSoundType.valueOf(soundType) }.getOrDefault(AlarmSoundType.SYSTEM)
 

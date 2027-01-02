@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
@@ -41,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +54,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.data.AlarmSoundType
@@ -159,9 +166,33 @@ internal fun HabitAppearanceDialog(
     onDismiss: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val currentEmoji = extractCustomEmoji(iconKey)
+    var emojiInput by remember(iconKey) { mutableStateOf(currentEmoji.orEmpty()) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.habitAppearanceLabel, fontWeight = FontWeight.Bold) },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(colorHex))
+                ) {
+                    HabitSymbol(
+                        iconKey = iconKey,
+                        tint = Color.White,
+                        iconSize = 20.dp,
+                        emojiSize = 21.sp
+                    )
+                }
+                Text(strings.habitAppearanceLabel, fontWeight = FontWeight.Bold)
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -200,6 +231,85 @@ internal fun HabitAppearanceDialog(
                     }
                 }
 
+                // Keyboard Emoji input (supports any regular phone keyboard emoji)
+                Text("إيموجي من الكيبورد", style = MaterialTheme.typography.labelLarge)
+                OutlinedTextField(
+                    value = emojiInput,
+                    onValueChange = { raw ->
+                        if (raw.isBlank()) {
+                            emojiInput = ""
+                        } else {
+                            // Keep the newest grapheme entered when user taps another emoji on keyboard
+                            val trimmed = raw.trim()
+                            val newest = if (emojiInput.isNotEmpty() && trimmed.startsWith(emojiInput)) {
+                                trimmed.removePrefix(emojiInput)
+                            } else {
+                                trimmed
+                            }
+                            val encoded = encodeCustomEmoji(newest) ?: encodeCustomEmoji(trimmed)
+                            val display = encoded?.let { extractCustomEmoji(it) }.orEmpty()
+                            emojiInput = display
+                            if (encoded != null) {
+                                onIconChange(encoded)
+                            }
+                        }
+                    },
+                    placeholder = { Text("اكتب أو اختر أي إيموجي من الكيبورد ✨") },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (emojiInput.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    emojiInput = ""
+                                    onIconChange("star")
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = strings.delete
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("habit_emoji_keyboard_input")
+                )
+
+                // Quick emoji picks
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HabitEmojiQuickPicks.forEach { emoji ->
+                        val encoded = "$EMOJI_ICON_PREFIX$emoji"
+                        val selected = currentEmoji == emoji
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) Color(colorHex).copy(alpha = 0.22f)
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 0.dp,
+                                    color = if (selected) Color(colorHex) else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    emojiInput = emoji
+                                    onIconChange(encoded)
+                                }
+                                .testTag("habit_emoji_pick_$emoji"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = emoji, fontSize = 20.sp)
+                        }
+                    }
+                }
+
                 Text(strings.habitIconLabel, style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -221,7 +331,10 @@ internal fun HabitAppearanceDialog(
                                     color = if (selected) Color(colorHex) else Color.Transparent,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .clickable { onIconChange(choice.key) },
+                                .clickable {
+                                    emojiInput = ""
+                                    onIconChange(choice.key)
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -236,7 +349,11 @@ internal fun HabitAppearanceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(strings.repeatDone) }
+            AdatyPrimaryButton(
+                text = strings.repeatDone,
+                onClick = onDismiss,
+                modifier = Modifier.testTag("habit_appearance_done_btn")
+            )
         }
     )
 }

@@ -39,6 +39,9 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
         val snoozeUsedCount = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0)
         val isTest = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false)
         val isSnooze = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_SNOOZE, false)
+        val followUpType = intent.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_TYPE) ?: "NONE"
+        val followUpUri = intent.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_URI)
+        val followUpLabel = intent.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_LABEL)
 
         val serviceIntent = Intent(context, AlarmRingingService::class.java).apply {
             action = AlarmRingingService.ACTION_START_RINGING
@@ -59,6 +62,9 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
             putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, snoozeUsedCount)
             putExtra(AlarmScheduler.EXTRA_IS_TEST, isTest)
             putExtra(AlarmScheduler.EXTRA_IS_SNOOZE, isSnooze)
+            putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_TYPE, followUpType)
+            putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_URI, followUpUri)
+            putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_LABEL, followUpLabel)
         }
 
         fun startRinging() {

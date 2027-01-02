@@ -9,6 +9,7 @@ import com.example.data.DayEntryEntity
 import com.example.data.DayGoalsPosition
 import com.example.data.DayNoteEntity
 import com.example.data.DisplayScalePreset
+import com.example.data.DocumentEntity
 import com.example.data.FirstDayMode
 import com.example.data.FreezeMode
 import com.example.data.GoalEntity
@@ -16,12 +17,22 @@ import com.example.data.HabitEntity
 import com.example.data.ReminderEntity
 import com.example.data.SleepSchedule
 import com.example.data.SlotEntity
+import com.example.data.StopwatchLap
+import com.example.data.StopwatchState
 import com.example.data.StreakFreezeEntity
 import com.example.data.ThemeMode
 import com.example.data.TimerEntity
 import com.example.data.TimerPresetEntity
 import com.example.data.UiVisibilitySettings
 import com.example.data.WorldCityEntity
+import com.example.wellbeing.AppProductivityEntity
+import com.example.wellbeing.MovementDailySummaryEntity
+import com.example.wellbeing.MovementSensorStateEntity
+import com.example.wellbeing.MovementSessionEntity
+import com.example.wellbeing.UsageDailyAppEntity
+import com.example.wellbeing.UsageDailySummaryEntity
+import com.example.wellbeing.UsageSessionEntity
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -198,6 +209,9 @@ object CloudSyncCodec {
         put("backgroundImageUri", e.backgroundImageUri ?: JSONObject.NULL)
         put("snoozeMinutes", e.snoozeMinutes)
         put("vibrate", e.vibrate)
+        put("followUpType", e.followUpType)
+        put("followUpUri", e.followUpUri ?: JSONObject.NULL)
+        put("followUpLabel", e.followUpLabel ?: JSONObject.NULL)
     }.toString()
 
     fun decodeReminder(json: String, habitId: Long, existingId: Long = 0L): ReminderEntity {
@@ -212,7 +226,10 @@ object CloudSyncCodec {
             soundUri = o.optStringOrNull("soundUri"),
             backgroundImageUri = o.optStringOrNull("backgroundImageUri"),
             snoozeMinutes = o.optInt("snoozeMinutes", 10),
-            vibrate = o.optBoolean("vibrate", true)
+            vibrate = o.optBoolean("vibrate", true),
+            followUpType = o.optString("followUpType", "NONE"),
+            followUpUri = o.optStringOrNull("followUpUri"),
+            followUpLabel = o.optStringOrNull("followUpLabel")
         )
     }
 
@@ -232,6 +249,9 @@ object CloudSyncCodec {
         put("skipNext", e.skipNext)
         put("linkedHabitSyncId", linkedHabitSyncId ?: JSONObject.NULL)
         put("createdAt", e.createdAt)
+        put("followUpType", e.followUpType)
+        put("followUpUri", e.followUpUri ?: JSONObject.NULL)
+        put("followUpLabel", e.followUpLabel ?: JSONObject.NULL)
     }.toString()
 
     fun decodeClockAlarm(json: String, linkedHabitId: Long?, existingId: Long = 0L): ClockAlarmEntity {
@@ -252,7 +272,10 @@ object CloudSyncCodec {
             snoozeMaxCount = o.optInt("snoozeMaxCount", 3),
             skipNext = o.optBoolean("skipNext", false),
             linkedHabitId = linkedHabitId,
-            createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+            followUpType = o.optString("followUpType", "NONE"),
+            followUpUri = o.optStringOrNull("followUpUri"),
+            followUpLabel = o.optStringOrNull("followUpLabel")
         )
     }
 
@@ -334,6 +357,320 @@ object CloudSyncCodec {
             date = o.optString("date"),
             habitId = habitId,
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
+        )
+    }
+
+    fun encodeDocument(e: DocumentEntity): String = JSONObject().apply {
+        put("title", e.title)
+        put("content", e.content)
+        put("category", e.category)
+        put("createdAt", e.createdAt)
+        put("updatedAt", e.updatedAt)
+        put("pinned", e.pinned)
+        put("repeatType", e.repeatType)
+        put("repeatInterval", e.repeatInterval)
+        put("repeatDaysMask", e.repeatDaysMask)
+        put("startDate", e.startDate ?: JSONObject.NULL)
+        put("endDate", e.endDate ?: JSONObject.NULL)
+        put("excludedDatesCsv", e.excludedDatesCsv)
+    }.toString()
+
+    fun decodeDocument(json: String, existingId: Long = 0L): DocumentEntity {
+        val o = JSONObject(json)
+        val now = System.currentTimeMillis()
+        return DocumentEntity(
+            id = existingId,
+            title = o.optString("title"),
+            content = o.optString("content"),
+            category = o.optString("category"),
+            createdAt = o.optLong("createdAt", now),
+            updatedAt = o.optLong("updatedAt", now),
+            pinned = o.optBoolean("pinned", false),
+            repeatType = o.optString("repeatType", "NONE"),
+            repeatInterval = o.optInt("repeatInterval", 1).coerceAtLeast(1),
+            repeatDaysMask = o.optInt("repeatDaysMask", 0),
+            startDate = o.optStringOrNull("startDate"),
+            endDate = o.optStringOrNull("endDate"),
+            excludedDatesCsv = o.optString("excludedDatesCsv", "")
+        )
+    }
+
+    fun encodeAppProductivity(e: AppProductivityEntity): String = JSONObject().apply {
+        put("packageName", e.packageName)
+        put("appLabel", e.appLabel)
+        put("category", e.category)
+        put("updatedAtMs", e.updatedAtMs)
+    }.toString()
+
+    fun decodeAppProductivity(json: String): AppProductivityEntity {
+        val o = JSONObject(json)
+        return AppProductivityEntity(
+            packageName = o.optString("packageName"),
+            appLabel = o.optString("appLabel"),
+            category = o.optString("category", "NEUTRAL"),
+            updatedAtMs = o.optLong("updatedAtMs", System.currentTimeMillis())
+        )
+    }
+
+    data class UsageDayPayload(
+        val summary: UsageDailySummaryEntity,
+        val apps: List<UsageDailyAppEntity>,
+        val sessions: List<UsageSessionEntity>,
+        val sourceDeviceId: String
+    )
+
+    data class MovementDayPayload(
+        val summary: MovementDailySummaryEntity,
+        val sessions: List<MovementSessionEntity>,
+        val sourceDeviceId: String
+    )
+
+    data class MovementSettingsPayload(
+        val strideLengthMeters: Float,
+        val dailyStepGoal: Int,
+        val trackingStartedDateIso: String
+    )
+
+    private const val MAX_PAYLOAD_CHARS = 90_000
+
+    fun encodeUsageDay(
+        summary: UsageDailySummaryEntity,
+        apps: List<UsageDailyAppEntity>,
+        sessions: List<UsageSessionEntity>,
+        sourceDeviceId: String
+    ): String {
+        val sortedApps = apps.sortedByDescending { it.foregroundMs }
+        val sortedSessions = sessions.sortedByDescending { it.startTimeMs }
+        var appCap = minOf(sortedApps.size, 60)
+        var sessionCap = minOf(sortedSessions.size, 240)
+        while (true) {
+            val encoded = buildUsageDayJson(
+                summary = summary,
+                apps = sortedApps.take(appCap),
+                sessions = sortedSessions.take(sessionCap),
+                sourceDeviceId = sourceDeviceId
+            )
+            if (encoded.length <= MAX_PAYLOAD_CHARS || (appCap == 0 && sessionCap == 0)) {
+                return encoded
+            }
+            if (sessionCap > 0) sessionCap = (sessionCap / 2).let { if (it < 5) 0 else it }
+            else appCap = (appCap / 2).let { if (it < 5) 0 else it }
+        }
+    }
+
+    private fun buildUsageDayJson(
+        summary: UsageDailySummaryEntity,
+        apps: List<UsageDailyAppEntity>,
+        sessions: List<UsageSessionEntity>,
+        sourceDeviceId: String
+    ): String = JSONObject().apply {
+        put("sourceDeviceId", sourceDeviceId)
+        put("summary", JSONObject().apply {
+            put("dateIso", summary.dateIso)
+            put("totalForegroundMs", summary.totalForegroundMs)
+            put("unlockCount", summary.unlockCount)
+            put("sessionCount", summary.sessionCount)
+            put("longestSessionMs", summary.longestSessionMs)
+            put("uniqueAppsCount", summary.uniqueAppsCount)
+            put("hourlyForegroundMsCsv", summary.hourlyForegroundMsCsv)
+            put("hourlyUnlocksCsv", summary.hourlyUnlocksCsv)
+            put("lastUpdatedMs", summary.lastUpdatedMs)
+        })
+        put("apps", JSONArray().apply {
+            apps.forEach { a ->
+                put(JSONObject().apply {
+                    put("p", a.packageName)
+                    put("l", a.appLabel)
+                    put("f", a.foregroundMs)
+                    put("c", a.launchCount)
+                    put("u", a.lastUsedAtMs)
+                    put("h", a.hourlyForegroundMsCsv)
+                })
+            }
+        })
+        put("sessions", JSONArray().apply {
+            sessions.forEach { s ->
+                put(JSONObject().apply {
+                    put("s", s.startTimeMs)
+                    put("e", s.endTimeMs)
+                    put("d", s.durationMs)
+                    put("p", s.primaryPackageName)
+                    put("l", s.primaryAppLabel)
+                })
+            }
+        })
+    }.toString()
+
+    fun decodeUsageDay(json: String): UsageDayPayload {
+        val o = JSONObject(json)
+        val sourceDeviceId = o.optString("sourceDeviceId")
+        val so = o.getJSONObject("summary")
+        val dateIso = so.optString("dateIso")
+        val summary = UsageDailySummaryEntity(
+            dateIso = dateIso,
+            totalForegroundMs = so.optLong("totalForegroundMs", 0L),
+            unlockCount = so.optInt("unlockCount", 0),
+            sessionCount = so.optInt("sessionCount", 0),
+            longestSessionMs = so.optLong("longestSessionMs", 0L),
+            uniqueAppsCount = so.optInt("uniqueAppsCount", 0),
+            hourlyForegroundMsCsv = so.optString("hourlyForegroundMsCsv"),
+            hourlyUnlocksCsv = so.optString("hourlyUnlocksCsv"),
+            lastUpdatedMs = so.optLong("lastUpdatedMs", 0L)
+        )
+        val appsArr = o.optJSONArray("apps") ?: JSONArray()
+        val apps = (0 until appsArr.length()).mapNotNull { idx ->
+            val ao = appsArr.optJSONObject(idx) ?: return@mapNotNull null
+            val pkg = ao.optString("p").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            UsageDailyAppEntity(
+                dateIso = dateIso,
+                packageName = pkg,
+                appLabel = ao.optString("l", pkg),
+                foregroundMs = ao.optLong("f", 0L),
+                launchCount = ao.optInt("c", 0),
+                lastUsedAtMs = ao.optLong("u", 0L),
+                hourlyForegroundMsCsv = ao.optString("h")
+            )
+        }
+        val sessArr = o.optJSONArray("sessions") ?: JSONArray()
+        val sessions = (0 until sessArr.length()).mapNotNull { idx ->
+            val xo = sessArr.optJSONObject(idx) ?: return@mapNotNull null
+            UsageSessionEntity(
+                id = 0L,
+                dateIso = dateIso,
+                startTimeMs = xo.optLong("s", 0L),
+                endTimeMs = xo.optLong("e", 0L),
+                durationMs = xo.optLong("d", 0L),
+                primaryPackageName = xo.optString("p"),
+                primaryAppLabel = xo.optString("l")
+            )
+        }
+        return UsageDayPayload(summary, apps, sessions, sourceDeviceId)
+    }
+
+    fun encodeMovementDay(
+        summary: MovementDailySummaryEntity,
+        sessions: List<MovementSessionEntity>,
+        sourceDeviceId: String
+    ): String {
+        val sortedSessions = sessions.sortedByDescending { it.startTimeMs }
+        var sessionCap = minOf(sortedSessions.size, 250)
+        while (true) {
+            val encoded = JSONObject().apply {
+                put("sourceDeviceId", sourceDeviceId)
+                put("summary", JSONObject().apply {
+                    put("dateIso", summary.dateIso)
+                    put("steps", summary.steps)
+                    put("estimatedDistanceMeters", summary.estimatedDistanceMeters)
+                    put("walkingDurationMs", summary.walkingDurationMs)
+                    put("phoneWhileWalkingSteps", summary.phoneWhileWalkingSteps)
+                    put("phoneWhileWalkingMs", summary.phoneWhileWalkingMs)
+                    put("phoneWhileWalkingSessions", summary.phoneWhileWalkingSessions)
+                    put("hourlyStepsCsv", summary.hourlyStepsCsv)
+                    put("hourlyPhoneWalkMsCsv", summary.hourlyPhoneWalkMsCsv)
+                    put("lastUpdatedMs", summary.lastUpdatedMs)
+                })
+                put("sessions", JSONArray().apply {
+                    sortedSessions.take(sessionCap).forEach { s ->
+                        put(JSONObject().apply {
+                            put("s", s.startTimeMs)
+                            put("e", s.endTimeMs)
+                            put("d", s.durationMs)
+                            put("st", s.steps)
+                            put("m", s.distanceMeters)
+                            put("w", s.isPhoneWhileWalking)
+                        })
+                    }
+                })
+            }.toString()
+            if (encoded.length <= MAX_PAYLOAD_CHARS || sessionCap == 0) {
+                return encoded
+            }
+            sessionCap = (sessionCap / 2).let { if (it < 5) 0 else it }
+        }
+    }
+
+    fun decodeMovementDay(json: String): MovementDayPayload {
+        val o = JSONObject(json)
+        val sourceDeviceId = o.optString("sourceDeviceId")
+        val so = o.getJSONObject("summary")
+        val dateIso = so.optString("dateIso")
+        val summary = MovementDailySummaryEntity(
+            dateIso = dateIso,
+            steps = so.optInt("steps", 0),
+            estimatedDistanceMeters = so.optDouble("estimatedDistanceMeters", 0.0),
+            walkingDurationMs = so.optLong("walkingDurationMs", 0L),
+            phoneWhileWalkingSteps = so.optInt("phoneWhileWalkingSteps", 0),
+            phoneWhileWalkingMs = so.optLong("phoneWhileWalkingMs", 0L),
+            phoneWhileWalkingSessions = so.optInt("phoneWhileWalkingSessions", 0),
+            hourlyStepsCsv = so.optString("hourlyStepsCsv"),
+            hourlyPhoneWalkMsCsv = so.optString("hourlyPhoneWalkMsCsv"),
+            lastUpdatedMs = so.optLong("lastUpdatedMs", 0L)
+        )
+        val sessArr = o.optJSONArray("sessions") ?: JSONArray()
+        val sessions = (0 until sessArr.length()).mapNotNull { idx ->
+            val xo = sessArr.optJSONObject(idx) ?: return@mapNotNull null
+            MovementSessionEntity(
+                id = 0L,
+                dateIso = dateIso,
+                startTimeMs = xo.optLong("s", 0L),
+                endTimeMs = xo.optLong("e", 0L),
+                durationMs = xo.optLong("d", 0L),
+                steps = xo.optInt("st", 0),
+                distanceMeters = xo.optDouble("m", 0.0),
+                isPhoneWhileWalking = xo.optBoolean("w", false)
+            )
+        }
+        return MovementDayPayload(summary, sessions, sourceDeviceId)
+    }
+
+    fun encodeMovementSettings(state: MovementSensorStateEntity): String = JSONObject().apply {
+        put("strideLengthMeters", state.strideLengthMeters.toDouble())
+        put("dailyStepGoal", state.dailyStepGoal)
+        put("trackingStartedDateIso", state.trackingStartedDateIso)
+    }.toString()
+
+    fun decodeMovementSettings(json: String): MovementSettingsPayload {
+        val o = JSONObject(json)
+        return MovementSettingsPayload(
+            strideLengthMeters = o.optDouble("strideLengthMeters", MovementSensorStateEntity.DEFAULT_STRIDE_METERS.toDouble()).toFloat(),
+            dailyStepGoal = o.optInt("dailyStepGoal", MovementSensorStateEntity.DEFAULT_DAILY_STEP_GOAL),
+            trackingStartedDateIso = o.optString("trackingStartedDateIso")
+        )
+    }
+
+    fun encodeStopwatch(state: StopwatchState): String = JSONObject().apply {
+        put("isRunning", state.isRunning)
+        put("startedAtEpochMs", state.startedAtEpochMs ?: JSONObject.NULL)
+        put("accumulatedMs", state.accumulatedMs.coerceAtLeast(0L))
+        put("laps", JSONArray().apply {
+            state.laps.forEach { lap ->
+                put(JSONObject().apply {
+                    put("n", lap.lapNumber)
+                    put("s", lap.lapSplitMs)
+                    put("t", lap.totalElapsedMs)
+                })
+            }
+        })
+    }.toString()
+
+    fun decodeStopwatch(json: String): StopwatchState {
+        val o = JSONObject(json)
+        val lapsArr = o.optJSONArray("laps") ?: JSONArray()
+        val laps = (0 until lapsArr.length()).mapNotNull { idx ->
+            val lo = lapsArr.optJSONObject(idx) ?: return@mapNotNull null
+            StopwatchLap(
+                lapNumber = lo.optInt("n", idx + 1),
+                lapSplitMs = lo.optLong("s", 0L),
+                totalElapsedMs = lo.optLong("t", 0L)
+            )
+        }
+        val running = o.optBoolean("isRunning", false)
+        val startedAt = o.optLongOrNull("startedAtEpochMs")
+        return StopwatchState(
+            isRunning = running && startedAt != null,
+            startedAtEpochMs = if (running) startedAt else null,
+            accumulatedMs = o.optLong("accumulatedMs", 0L).coerceAtLeast(0L),
+            laps = laps
         )
     }
 

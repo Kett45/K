@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -83,14 +84,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.VoiceNoteEntity
 import com.example.localization.LocalAppStrings
 import com.example.ui.theme.DisplayFontFamily
@@ -598,7 +604,33 @@ fun TelegramMicButton(
                                 tint = Color.White,
                                 modifier = Modifier.size(iconSize)
                             )
-                            MicGestureMode.RECORDING, MicGestureMode.IDLE -> Icon(
+                            MicGestureMode.IDLE -> {
+                                if (centeredProminent) {
+                                    val previewPainter = if (LocalInspectionMode.current) {
+                                        painterResource(R.drawable.img_btn_voice_record)
+                                    } else {
+                                        null
+                                    }
+                                    AsyncImage(
+                                        model = R.drawable.img_btn_voice_record,
+                                        contentDescription = strings.voiceHoldReleaseHint,
+                                        placeholder = previewPainter,
+                                        error = previewPainter,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Mic,
+                                        contentDescription = strings.voiceHoldReleaseHint,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(iconSize)
+                                    )
+                                }
+                            }
+                            MicGestureMode.RECORDING -> Icon(
                                 imageVector = Icons.Filled.Mic,
                                 contentDescription = strings.voiceHoldReleaseHint,
                                 tint = Color.White,

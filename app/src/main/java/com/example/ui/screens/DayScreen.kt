@@ -108,6 +108,7 @@ import com.example.ui.components.HabitQuickActionsSheet
 import com.example.ui.components.MascotCompanionCard
 import com.example.ui.components.NumberHabitDialog
 import com.example.ui.components.RichNoteCard
+import com.example.ui.components.HabitSymbol
 import com.example.ui.components.habitIconFor
 import com.example.ui.components.localizedSlotName
 import com.example.ui.theme.DisplayFontFamily
@@ -434,9 +435,7 @@ fun DayScreen(
                                 ) {
                                     IconButton(
                                         onClick = { onShiftDate(-1) },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .testTag("day_prev_button")
+                                        modifier = Modifier.testTag("day_prev_button")
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -468,9 +467,7 @@ fun DayScreen(
                                     }
                                     IconButton(
                                         onClick = { onShiftDate(1) },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .testTag("day_next_button")
+                                        modifier = Modifier.testTag("day_next_button")
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1272,11 +1269,10 @@ private fun DayHabitItemRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = habitIconFor(habit.iconKey),
-                contentDescription = null,
+            HabitSymbol(
+                iconKey = habit.iconKey,
                 tint = if (completed) adatyColors.emeraldAccent else accent,
-                modifier = Modifier.size(18.dp)
+                iconSize = 18.dp
             )
         }
 

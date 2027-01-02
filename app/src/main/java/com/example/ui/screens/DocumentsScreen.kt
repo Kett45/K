@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -73,7 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.DocumentEntity
+import com.example.ui.components.AdatyArtOrbButton
 import com.example.export.DocumentExporter
 import com.example.localization.LocalAppStrings
 import com.example.ui.DocumentsUiState
@@ -98,6 +101,7 @@ fun DocumentsScreen(
     onBack: () -> Unit,
     onSaveDocument: (DocumentEntity, ((Long) -> Unit)?) -> Unit,
     onDeleteDocument: (DocumentEntity) -> Unit,
+    onOpenPdfLibrary: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -247,7 +251,9 @@ fun DocumentsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
+            AdatyArtOrbButton(
+                drawableRes = R.drawable.img_btn_focus_add,
+                contentDescription = if (isRtl) "مستند جديد" else "Neues Dokument",
                 onClick = {
                     openDoc(
                         DocumentEntity(
@@ -258,12 +264,9 @@ fun DocumentsScreen(
                         )
                     )
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                size = 58.dp,
                 modifier = Modifier.testTag("docs_add_btn")
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = if (isRtl) "مستند جديد" else "Neues Dokument")
-            }
+            )
         }
     ) { innerPadding ->
         Column(
@@ -292,6 +295,16 @@ fun DocumentsScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
+                    IconButton(
+                        onClick = onOpenPdfLibrary,
+                        modifier = Modifier.testTag("docs_open_pdf_library_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PictureAsPdf,
+                            contentDescription = "مكتبة الـ PDF",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
 
                 OutlinedTextField(

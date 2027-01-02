@@ -86,6 +86,7 @@ class AlarmRingingService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var screenWakeLock: PowerManager.WakeLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val autoStopRunnable = Runnable { handleAutoStopTimeout() }
     private var currentSessionId: Long = -1L
@@ -121,6 +122,9 @@ class AlarmRingingService : Service() {
     private var currentIsTest: Boolean = false
     private var currentIsSnoozeAttempt: Boolean = false
     private var currentRingStartedAtMs: Long = 0L
+    private var currentFollowUpType: String = "NONE"
+    private var currentFollowUpUri: String? = null
+    private var currentFollowUpLabel: String? = null
     private var activeRemoteAlertId: String? = null
     private var currentEntitySyncId: String = ""
     private var currentHabitSyncId: String = ""
@@ -402,6 +406,9 @@ class AlarmRingingService : Service() {
         currentSnoozeUsedCount = intent?.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, 0) ?: 0
         currentIsTest = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false) ?: false
         currentIsSnoozeAttempt = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_SNOOZE, false) ?: false
+        currentFollowUpType = intent?.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_TYPE) ?: "NONE"
+        currentFollowUpUri = intent?.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_URI)
+        currentFollowUpLabel = intent?.getStringExtra(AlarmScheduler.EXTRA_FOLLOW_UP_LABEL)
         currentRingStartedAtMs = System.currentTimeMillis()
 
         currentSessionId = sessionCounter.getAndIncrement()
@@ -469,7 +476,10 @@ class AlarmRingingService : Service() {
                             gradualVolume = currentGradualVolume,
                             snoozeMinutes = currentSnoozeMinutes,
                             snoozeMaxCount = currentSnoozeMaxCount,
-                            snoozeUsedCount = nextUsed
+                            snoozeUsedCount = nextUsed,
+                            followUpType = currentFollowUpType,
+                            followUpUri = currentFollowUpUri,
+                            followUpLabel = currentFollowUpLabel
                         )
                     }
                 }
@@ -486,7 +496,10 @@ class AlarmRingingService : Service() {
                             snoozeMinutes = currentSnoozeMinutes,
                             snoozeMaxCount = currentSnoozeMaxCount,
                             snoozeUsedCount = nextUsed,
-                            vibrate = currentVibrate
+                            vibrate = currentVibrate,
+                            followUpType = currentFollowUpType,
+                            followUpUri = currentFollowUpUri,
+                            followUpLabel = currentFollowUpLabel
                         )
                     }
                 }
@@ -767,15 +780,14 @@ class AlarmRingingService : Service() {
             putExtra(AlarmScheduler.EXTRA_SNOOZE_USED_COUNT, currentSnoozeUsedCount)
             putExtra(AlarmScheduler.EXTRA_IS_TEST, currentIsTest)
             putExtra(AlarmScheduler.EXTRA_RING_SESSION_ID, currentSessionId)
+            putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_TYPE, currentFollowUpType)
+            putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_URI, currentFollowUpUri)
+            putExtra(AlarmScheduler.EXTRA_FOLLOW_UP_LABEL, currentFollowUpLabel)
         }
 
     private fun buildAlarmNotification(): Notification {
-        val strings = runBlocking(Dispatchers.IO) {
-            val lang = withTimeoutOrNull(600L) {
-                runCatching { SettingsStore(applicationContext).settingsFlow.first().language }.getOrNull()
-            } ?: AppLanguage.AR
-            stringsFor(lang)
-        }
+        // Avoid blocking the main thread on DataStore before launching AlarmActivity!
+        val strings = stringsFor(AppLanguage.AR)
         val title = when (currentAlertKind) {
             ClockAlertKind.TIMER -> currentHabitName.ifBlank { strings.clockTimerFinishedTitle }
             ClockAlertKind.CLOCK_ALARM -> currentHabitName.ifBlank { strings.clockTabAlarms }
@@ -819,6 +831,23 @@ class AlarmRingingService : Service() {
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
+
+        // Provide a quick action fallback in notification shade when a follow-up media/link is attached
+        val followUpSpec = com.example.data.FollowUpSpec(
+            type = com.example.data.FollowUpType.fromName(currentFollowUpType),
+            uri = currentFollowUpUri,
+            label = currentFollowUpLabel
+        )
+        val followUpLaunchIntent = com.example.data.FollowUpHelper.buildLaunchIntent(followUpSpec)
+        if (followUpLaunchIntent != null) {
+            val followUpPi = PendingIntent.getActivity(
+                this,
+                108,
+                followUpLaunchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "فتح المرفق", followUpPi)
+        }
 
         when (currentAlertKind) {
             ClockAlertKind.TIMER -> {
@@ -1015,6 +1044,18 @@ class AlarmRingingService : Service() {
         ).apply {
             acquire(AlarmRepeatPolicy.WAKE_LOCK_TIMEOUT_MS)
         }
+        // Explicitly turn on the display immediately so full-screen alarm UI appears without waiting on One UI/Android 14 delay
+        @Suppress("DEPRECATION")
+        runCatching {
+            if (!pm.isInteractive) {
+                screenWakeLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                    "Adaty::AlarmScreenWakeLock"
+                ).apply {
+                    acquire(20_000L)
+                }
+            }
+        }
     }
 
     private fun createChannelIfNeeded() {
@@ -1051,6 +1092,10 @@ class AlarmRingingService : Service() {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
         wakeLock = null
+        runCatching {
+            if (screenWakeLock?.isHeld == true) screenWakeLock?.release()
+        }
+        screenWakeLock = null
     }
 
     private fun stopAlarmAndSelf() {

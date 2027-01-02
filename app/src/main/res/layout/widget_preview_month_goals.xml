@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_preview_card_dark"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="28dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView android:layout_width="22dp" android:layout_height="22dp" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="›" android:textColor="#94A3B8" android:textSize="13sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="أهداف الشهر • ديسمبر" android:textColor="#F1F5F9" android:textSize="11.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="18dp" android:layout_marginEnd="5dp" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:paddingHorizontal="6dp" android:text="2/4" android:textColor="#38BDF8" android:textSize="9.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="22dp" android:layout_height="22dp" android:background="@drawable/widget_dark_pill_subtle" android:gravity="center" android:text="‹" android:textColor="#94A3B8" android:textSize="13sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Progress bar -->
+    <ProgressBar
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginTop="5dp"
+        android:max="100"
+        android:progress="50"
+        android:progressDrawable="@drawable/widget_ide_progress" />
+
+    <!-- Static tree goal items -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="16dp" android:layout_height="16dp" android:gravity="center" android:text="□" android:textColor="#94A3B8" android:textSize="13sp" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:text="إنهاء مشروع التصميم" android:textColor="#F1F5F9" android:textSize="11.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_dark_pill_subtle" android:paddingHorizontal="5dp" android:text="1/2" android:textColor="#94A3B8" android:textSize="9sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="16dp" android:layout_marginTop="5dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="12dp" android:layout_height="16dp" android:gravity="center" android:text="└" android:textColor="#475569" android:textSize="11sp" />
+        <TextView android:layout_width="16dp" android:layout_height="16dp" android:gravity="center" android:text="☑" android:textColor="#38BDF8" android:textSize="12sp" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:text="تحديث ألوان الودجت" android:textColor="#94A3B8" android:textSize="10.5sp" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="16dp" android:layout_height="16dp" android:gravity="center" android:text="☑" android:textColor="#38BDF8" android:textSize="12sp" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:text="قراءة كتاب واحد" android:textColor="#94A3B8" android:textSize="11sp" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -120,6 +120,8 @@ class SettingsStore(private val context: Context) {
         val CLOUD_LAST_SYNCED_MS = longPreferencesKey("cloud_last_synced_ms")
         val CLOUD_LAST_SYNC_ITEMS_PULL_MS = longPreferencesKey("cloud_last_sync_items_pull_ms")
         val CLOUD_LAST_MEDIA_PULL_MS = longPreferencesKey("cloud_last_media_pull_ms")
+        val CLOUD_DEVICE_ROLE = stringPreferencesKey("cloud_device_role")
+        val CLOUD_PRIMARY_DEVICE_ID = stringPreferencesKey("cloud_primary_device_id")
 
         fun sleepForDay(isoDay: Int) = intPreferencesKey("sleep_day_$isoDay")
         fun wakeForDay(isoDay: Int) = intPreferencesKey("wake_day_$isoDay")
@@ -180,7 +182,9 @@ class SettingsStore(private val context: Context) {
             cloudWifiOnlyMedia = prefs[Keys.CLOUD_WIFI_ONLY_MEDIA] ?: true,
             cloudRemoteAlarmEnabled = prefs[Keys.CLOUD_REMOTE_ALARM_ENABLED] ?: true,
             lastSyncedAtMs = prefs[Keys.CLOUD_LAST_SYNCED_MS] ?: 0L,
-            deviceId = getOrCreateDeviceId(context)
+            deviceId = getOrCreateDeviceId(context),
+            deviceRole = prefs[Keys.CLOUD_DEVICE_ROLE].orEmpty(),
+            primaryDeviceId = prefs[Keys.CLOUD_PRIMARY_DEVICE_ID].orEmpty()
         )
     }
 
@@ -328,6 +332,20 @@ class SettingsStore(private val context: Context) {
         context.adatySettingsDataStore.edit { prefs ->
             prefs[Keys.CLOUD_LAST_SYNC_ITEMS_PULL_MS] = 0L
             prefs[Keys.CLOUD_LAST_MEDIA_PULL_MS] = 0L
+        }
+    }
+
+    suspend fun setDeviceLinkInfo(role: String, primaryDeviceId: String) {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_DEVICE_ROLE] = role
+            prefs[Keys.CLOUD_PRIMARY_DEVICE_ID] = primaryDeviceId
+        }
+    }
+
+    suspend fun clearDeviceLinkInfo() {
+        context.adatySettingsDataStore.edit { prefs ->
+            prefs.remove(Keys.CLOUD_DEVICE_ROLE)
+            prefs.remove(Keys.CLOUD_PRIMARY_DEVICE_ID)
         }
     }
 

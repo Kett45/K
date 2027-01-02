@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
@@ -16,7 +15,6 @@ import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import com.example.AdatyApplication
 import com.example.R
 import com.example.data.AppLanguage
@@ -43,6 +41,10 @@ class ClockWidgetProvider : AppWidgetProvider() {
         updateWidgets(context, appWidgetManager, appWidgetIds)
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { WidgetStyleStore.clearStyle(context, it) }
+    }
+
     override fun onAppWidgetOptionsChanged(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -57,17 +59,33 @@ class ClockWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         when (intent.action) {
             ACTION_CYCLE_CLOCK_STYLE -> {
+                val targetId = intent.getIntExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID
+                )
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val app = context.applicationContext as AdatyApplication
-                        val currentSettings = app.repository.settingsFlow.first()
+                        val fallbackStyle = app.repository.settingsFlow.first().clockFaceStyle
                         val styles = ClockFaceStyle.entries
-                        val nextIdx = (styles.indexOf(currentSettings.clockFaceStyle) + 1) % styles.size
-                        val nextStyle = styles[nextIdx]
-                        app.repository.settingsStore.setClockFaceStyle(nextStyle)
                         val mgr = AppWidgetManager.getInstance(context)
-                        val ids = mgr.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java))
+                        val ids = if (targetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                            intArrayOf(targetId)
+                        } else {
+                            mgr.getAppWidgetIds(ComponentName(context, ClockWidgetProvider::class.java))
+                        }
+                        for (id in ids) {
+                            val currentCustom = WidgetStyleStore.getStyle(context, id, WidgetKind.CLOCK)
+                            val curFace = currentCustom.effectiveClockStyle(fallbackStyle)
+                            val nextFace = styles[(styles.indexOf(curFace) + 1) % styles.size]
+                            WidgetStyleStore.saveStyle(
+                                context,
+                                id,
+                                WidgetKind.CLOCK,
+                                currentCustom.copy(clockStyleName = nextFace.name)
+                            )
+                        }
                         if (ids.isNotEmpty()) {
                             updateWidgetsSync(context, mgr, ids)
                         }
@@ -128,103 +146,97 @@ class ClockWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val app = context.applicationContext as AdatyApplication
-            val repo = app.repository
-            val settings = repo.settingsFlow.first()
+            val settings = app.repository.settingsFlow.first()
             val isArabic = settings.language == AppLanguage.AR
-            val style = settings.clockFaceStyle
+            val globalFace = settings.clockFaceStyle
             val now = System.currentTimeMillis()
             val is24h = DateFormat.is24HourFormat(context)
-
-            val styleLabel = when (style) {
-                ClockFaceStyle.DIGITAL_MODERN -> if (isArabic) "رقمي" else "Digital"
-                ClockFaceStyle.ANALOG_CLASSIC -> if (isArabic) "عقارب" else "Analog"
-                ClockFaceStyle.MINIMAL_CLEAN -> if (isArabic) "هادئ" else "Minimal"
-                ClockFaceStyle.NEON_NIGHT -> if (isArabic) "نيون" else "Neon"
-            }
-
             val formatter = if (isArabic) arDateFormatter.get() else deDateFormatter.get()
             val dateStr = formatter?.format(Date(now)).orEmpty()
-
-            val analogBitmap = if (style == ClockFaceStyle.ANALOG_CLASSIC) {
-                renderAnalogFaceBitmap(
-                    nowMillis = now,
-                    is24h = is24h,
-                    isArabic = isArabic
-                )
-            } else null
-
-            val cardBgRes = if (style == ClockFaceStyle.NEON_NIGHT) {
-                R.drawable.widget_dark_bg_neon_card
-            } else {
-                R.drawable.widget_dark_bg_card
-            }
-
-            val timeColor = ContextCompat.getColor(
-                context,
-                when (style) {
-                    ClockFaceStyle.NEON_NIGHT -> R.color.widget_dark_neon_text
-                    else -> R.color.widget_dark_text_primary
-                }
-            )
-            val amPmColor = ContextCompat.getColor(
-                context,
-                when (style) {
-                    ClockFaceStyle.NEON_NIGHT -> R.color.widget_dark_neon_sub
-                    else -> R.color.widget_dark_text_secondary
-                }
-            )
-            val dateColor = ContextCompat.getColor(
-                context,
-                when (style) {
-                    ClockFaceStyle.NEON_NIGHT -> R.color.widget_dark_neon_sub
-                    else -> R.color.widget_dark_text_secondary
-                }
-            )
-
-            // Use dynamic 'a' format so TextClock flips AM/PM automatically at noon and midnight
             val amPmFormat12 = "a"
 
             for (widgetId in appWidgetIds) {
+                val custom = WidgetStyleStore.getStyle(context, widgetId, WidgetKind.CLOCK)
+                val face = custom.effectiveClockStyle(globalFace)
+                val isLight = custom.isLightBackground()
+                val textScale = custom.textScalePercent / 100f
+
+                val styleLabel = when (face) {
+                    ClockFaceStyle.DIGITAL_MODERN -> if (isArabic) "رقمي" else "Digital"
+                    ClockFaceStyle.ANALOG_CLASSIC -> if (isArabic) "عقارب" else "Analog"
+                    ClockFaceStyle.MINIMAL_CLEAN -> if (isArabic) "هادئ" else "Minimal"
+                    ClockFaceStyle.NEON_NIGHT -> if (isArabic) "نيون" else "Neon"
+                }
+
+                val opts = appWidgetManager.getAppWidgetOptions(widgetId)
+                val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180).coerceAtLeast(80)
+                val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110).coerceAtLeast(40)
+
                 val views = RemoteViews(context.packageName, R.layout.widget_clock)
 
-                views.setInt(R.id.widget_clock_root, "setBackgroundResource", cardBgRes)
+                // Custom translucent rounded card bitmap
+                val bgBmp = WidgetCardRenderer.renderCardBitmap(context, custom, minW, minH)
+                views.setImageViewBitmap(R.id.widget_bg_image, bgBmp)
+
+                val pillBgRes = if (isLight) R.drawable.widget_pill_subtle else R.drawable.widget_dark_pill_subtle
+                val plusBgRes = if (isLight) R.drawable.widget_today_plus_button else R.drawable.widget_dark_plus_button
+                views.setInt(R.id.btn_clock_style, "setBackgroundResource", pillBgRes)
+                views.setInt(R.id.btn_clock_add_alarm, "setBackgroundResource", plusBgRes)
+                views.setTextColor(R.id.btn_clock_style, custom.textColor)
+                views.setTextColor(R.id.btn_clock_add_alarm, custom.textColor)
                 views.setTextViewText(R.id.btn_clock_style, styleLabel)
                 views.setTextViewText(R.id.tv_clock_date, dateStr)
-                views.setTextColor(R.id.tv_clock_date, dateColor)
 
-                // Dynamically adapt clock layout & font sizes across 2x1 compact, medium, and large sizes
-                val opts = appWidgetManager.getAppWidgetOptions(widgetId)
-                val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140).coerceAtLeast(80)
-                val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90).coerceAtLeast(40)
+                val timeColor = if (face == ClockFaceStyle.NEON_NIGHT) custom.accentColor else custom.textColor
+                val subColor = custom.secondaryTextColor
+                views.setTextColor(R.id.tv_clock_date, subColor)
+
                 val isCompactHeight = minH < 88
                 val isVeryCompact = minH < 64
                 val isNarrow = minW < 155
                 val density = context.resources.displayMetrics.density
-                val padH = ((if (isCompactHeight) 6 else if (minH < 130) 8 else 10) * density).toInt()
-                val padV = ((if (isCompactHeight) 3 else if (minH < 130) 5 else 8) * density).toInt()
+                val basePadH = if (isCompactHeight) 6 else if (minH < 130) 8 else 12
+                val basePadV = if (isCompactHeight) 3 else if (minH < 130) 6 else 9
+                val padScale = if (custom.compactPadding) 0.68f else 1f
+                val padH = (basePadH * padScale * density).toInt()
+                val padV = (basePadV * padScale * density).toInt()
                 views.setViewPadding(R.id.widget_clock_root, padH, padV, padH, padV)
 
                 views.setViewVisibility(
                     R.id.clock_header_row,
-                    if (isCompactHeight) View.GONE else View.VISIBLE
+                    if (isCompactHeight || !custom.showHeader) View.GONE else View.VISIBLE
+                )
+                views.setViewVisibility(
+                    R.id.btn_clock_add_alarm,
+                    if (custom.showQuickAdd) View.VISIBLE else View.GONE
                 )
                 views.setViewVisibility(
                     R.id.tv_clock_date,
-                    if (isVeryCompact || (isCompactHeight && isNarrow)) View.GONE else View.VISIBLE
+                    if (!custom.showSecondaryInfo || isVeryCompact || (isCompactHeight && isNarrow)) {
+                        View.GONE
+                    } else {
+                        View.VISIBLE
+                    }
                 )
 
                 val timeSp = if (isCompactHeight) {
                     min(minW * 0.25f, minH * 0.56f).coerceIn(22f, 38f)
                 } else {
                     min(minW * 0.29f, minH * 0.42f).coerceIn(26f, 72f)
-                }
-                val amPmSp = (timeSp * 0.26f).coerceIn(9f, 15f)
-                val dateSp = min(minW * 0.08f, 13f).coerceIn(9.5f, 13f)
+                } * textScale
+                val amPmSp = (timeSp * 0.26f).coerceIn(9f, 16f)
+                val dateSp = (min(minW * 0.08f, 13f).coerceIn(9.5f, 13f)) * textScale
                 views.setTextViewTextSize(R.id.tv_clock_time, TypedValue.COMPLEX_UNIT_SP, timeSp)
                 views.setTextViewTextSize(R.id.tv_clock_ampm, TypedValue.COMPLEX_UNIT_SP, amPmSp)
                 views.setTextViewTextSize(R.id.tv_clock_date, TypedValue.COMPLEX_UNIT_SP, dateSp)
 
-                if (style == ClockFaceStyle.ANALOG_CLASSIC && analogBitmap != null) {
+                if (face == ClockFaceStyle.ANALOG_CLASSIC) {
+                    val analogBitmap = renderAnalogFaceBitmap(
+                        nowMillis = now,
+                        is24h = is24h,
+                        isArabic = isArabic,
+                        style = custom
+                    )
                     views.setViewVisibility(R.id.clock_digital_container, View.GONE)
                     views.setViewVisibility(R.id.img_clock_analog, View.VISIBLE)
                     views.setImageViewBitmap(R.id.img_clock_analog, analogBitmap)
@@ -232,7 +244,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.clock_digital_container, View.VISIBLE)
                     views.setViewVisibility(R.id.img_clock_analog, View.GONE)
                     views.setTextColor(R.id.tv_clock_time, timeColor)
-                    views.setTextColor(R.id.tv_clock_ampm, amPmColor)
+                    views.setTextColor(R.id.tv_clock_ampm, subColor)
                     views.setCharSequence(R.id.tv_clock_time, "setFormat12Hour", "h:mm")
                     views.setCharSequence(R.id.tv_clock_time, "setFormat24Hour", "HH:mm")
                     views.setCharSequence(R.id.tv_clock_ampm, "setFormat12Hour", amPmFormat12)
@@ -243,38 +255,37 @@ class ClockWidgetProvider : AppWidgetProvider() {
                     )
                 }
 
-                // 1. Tap clock body -> open Clock Hub (Alarms tab) immediately
-                val openClockIntent = WidgetDeepLink.buildOpenMainIntent(
-                    context = context,
-                    target = WidgetDeepLink.TARGET_CLOCK
-                )
+                // 1. Tap clock body -> open Clock Hub
                 val openClockPi = PendingIntent.getActivity(
                     context,
                     910_000 + widgetId,
-                    openClockIntent,
+                    WidgetDeepLink.buildOpenMainIntent(
+                        context = context,
+                        target = WidgetDeepLink.TARGET_CLOCK
+                    ),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.widget_clock_root, openClockPi)
                 views.setOnClickPendingIntent(R.id.clock_center_slot, openClockPi)
                 views.setOnClickPendingIntent(R.id.tv_clock_date, openClockPi)
 
-                // 2. Tap '+' -> open Clock Hub with New Alarm editor sheet immediately
-                val addAlarmIntent = WidgetDeepLink.buildOpenMainIntent(
-                    context = context,
-                    target = WidgetDeepLink.TARGET_CLOCK,
-                    openAddAlarm = true
-                )
+                // 2. Tap '+' -> add alarm
                 val addAlarmPi = PendingIntent.getActivity(
                     context,
                     920_000 + widgetId,
-                    addAlarmIntent,
+                    WidgetDeepLink.buildOpenMainIntent(
+                        context = context,
+                        target = WidgetDeepLink.TARGET_CLOCK,
+                        openAddAlarm = true
+                    ),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 views.setOnClickPendingIntent(R.id.btn_clock_add_alarm, addAlarmPi)
 
-                // 3. Tap Style pill -> cycle through the 4 clock face styles directly on the home screen
+                // 3. Tap style pill -> cycle face for THIS widget
                 val cycleStyleIntent = Intent(context, ClockWidgetProvider::class.java).apply {
                     action = ACTION_CYCLE_CLOCK_STYLE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 }
                 val cycleStylePi = PendingIntent.getBroadcast(
                     context,
@@ -291,7 +302,8 @@ class ClockWidgetProvider : AppWidgetProvider() {
         private fun renderAnalogFaceBitmap(
             nowMillis: Long,
             is24h: Boolean,
-            isArabic: Boolean
+            isArabic: Boolean,
+            style: WidgetCustomStyle
         ): Bitmap {
             val width = 460
             val height = 190
@@ -319,25 +331,24 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 String.format(Locale.US, "%d:%02d %s", h12, minute, period)
             }
 
-            // Analog dial on left, clean system-formatted time on right
             val cx = width * 0.28f
             val cy = height * 0.50f
             val radius = min(width, height) * 0.42f
 
             val dialBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#162032")
+                color = WidgetCardRenderer.pillTintForCard(style)
             }
             canvas.drawCircle(cx, cy, radius, dialBgPaint)
 
             val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#38BDF8")
-                style = Paint.Style.STROKE
+                color = style.accentColor
+                this.style = Paint.Style.STROKE
                 strokeWidth = 4.5f
             }
             canvas.drawCircle(cx, cy, radius, ringPaint)
 
             val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#94A3B8")
+                color = style.secondaryTextColor
                 strokeWidth = 3f
                 strokeCap = Paint.Cap.ROUND
             }
@@ -353,10 +364,9 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            // Hour hand
             val hourAngle = Math.toRadians(((hour24 % 12) + minute / 60.0) * 30.0 - 90.0)
             val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                color = style.textColor
                 strokeWidth = 6.5f
                 strokeCap = Paint.Cap.ROUND
             }
@@ -367,10 +377,9 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 hourPaint
             )
 
-            // Minute hand
             val minAngle = Math.toRadians((minute + second / 60.0) * 6.0 - 90.0)
             val minPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#38BDF8")
+                color = style.accentColor
                 strokeWidth = 4.5f
                 strokeCap = Paint.Cap.ROUND
             }
@@ -381,16 +390,13 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 minPaint
             )
 
-            val centerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#38BDF8")
-            }
+            val centerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = style.accentColor }
             canvas.drawCircle(cx, cy, 5.5f, centerDot)
 
-            // Companion digital readout respecting system 12h/24h
             val rightX = width * 0.69f
             val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = if (is24h) 60f else 48f
+                color = style.textColor
+                textSize = (if (is24h) 58f else 46f) * (style.textScalePercent / 100f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }

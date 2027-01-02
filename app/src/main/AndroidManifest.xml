@@ -84,6 +84,17 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Adaty.TransparentDialog" />
 
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:theme="@style/Theme.MyApplication"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".alarm.AlarmRingingService"
             android:exported="false"
@@ -215,6 +226,22 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info_clock" />
+        </receiver>
+
+        <!-- 6. PDF Reader Widget -->
+        <receiver
+            android:name=".widget.PdfReaderWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_pdf_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_PDF_PREV_PAGE" />
+                <action android:name="com.example.widget.ACTION_PDF_NEXT_PAGE" />
+                <action android:name="com.example.widget.ACTION_PDF_BOOKMARK_PAGE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_pdf" />
         </receiver>
 
     </application>

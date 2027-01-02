@@ -129,6 +129,10 @@ fun ClockAlarmsTab(
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item(key = "clock_alarm_readiness") {
+            com.example.ui.components.AlarmReadinessCard(compactWhenAllReady = true)
+        }
+
         if (uiState.clockAlarms.isNotEmpty()) {
             item(key = "standalone_header") {
                 Text(
@@ -296,15 +300,13 @@ private fun StandaloneAlarmCard(
 
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("clock_alarm_delete_${alarm.id}")
+                        modifier = Modifier.testTag("clock_alarm_delete_${alarm.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Delete,
                             contentDescription = strings.delete,
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

@@ -87,6 +87,7 @@ import com.example.localization.LocalAppStrings
 import com.example.ui.DayUiState
 import com.example.ui.components.DaySecondarySkeletonCard
 import com.example.ui.components.DayVoiceNotesSection
+import com.example.ui.components.HabitSymbol
 import com.example.ui.components.habitIconFor
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalAdatyColors
@@ -552,11 +553,10 @@ private fun DayAlarmsSectionCard(
                                         .background(accent.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = habitIconFor(habit.iconKey),
-                                        contentDescription = null,
+                                    HabitSymbol(
+                                        iconKey = habit.iconKey,
                                         tint = accent,
-                                        modifier = Modifier.size(18.dp)
+                                        iconSize = 18.dp
                                     )
                                 }
                                 Column(

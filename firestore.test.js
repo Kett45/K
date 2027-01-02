@@ -46,6 +46,7 @@ test("Unauthenticated user cannot read or write any user collection", async () =
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/syncItems`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/mediaFiles`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/activeAlerts`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/devices`).get());
   await assertFails(
     unauthDb.doc(`users/${ALICE_UID}/syncItems/item_1`).set({
       userId: ALICE_UID,
@@ -118,6 +119,63 @@ test("Owner can create, update, list, and delete valid syncItems; extra keys & f
       deleted: false,
       payload: "{}",
       createdAt: new Date(Date.now() + 60000),
+      updatedAt: past,
+    })
+  );
+
+  // Owner can sync document and app_productivity entity types
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/syncItems/document_abc123`).set({
+      userId: ALICE_UID,
+      entityType: "document",
+      updatedAtMs: 3000,
+      deleted: false,
+      payload: JSON.stringify({ title: "Plan", content: "Hello" }),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/syncItems/app_productivity_abc123`).set({
+      userId: ALICE_UID,
+      entityType: "app_productivity",
+      updatedAtMs: 3000,
+      deleted: false,
+      payload: JSON.stringify({ packageName: "com.example.app", category: "PRODUCTIVE" }),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Owner can sync usage_day, movement_day, movement_settings, and stopwatch
+  for (const [id, type, payload] of [
+    ["usage_day_2026-12-31", "usage_day", JSON.stringify({ dateIso: "2026-12-31", apps: [], sessions: [] })],
+    ["movement_day_2026-12-31", "movement_day", JSON.stringify({ dateIso: "2026-12-31", sessions: [] })],
+    ["movement_settings_v1", "movement_settings", JSON.stringify({ strideLengthMeters: 0.72, dailyStepGoal: 8000 })],
+    ["stopwatch_app_v1", "stopwatch", JSON.stringify({ elapsedMs: 12000, running: false, laps: [] })],
+  ]) {
+    await assertSucceeds(
+      aliceDb.doc(`users/${ALICE_UID}/syncItems/${id}`).set({
+        userId: ALICE_UID,
+        entityType: type,
+        updatedAtMs: 4000,
+        deleted: false,
+        payload,
+        createdAt: past,
+        updatedAt: past,
+      })
+    );
+  }
+
+  // Unknown entityType rejected
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/syncItems/bad_type_1`).set({
+      userId: ALICE_UID,
+      entityType: "usage_daily_summaries",
+      updatedAtMs: 3000,
+      deleted: false,
+      payload: "{}",
+      createdAt: past,
       updatedAt: past,
     })
   );
@@ -368,4 +426,100 @@ test("Shared active alert lifecycle supports DISMISSED/SNOOZED/DONE suppression,
       updatedAt: new Date(Date.now() - 100),
     })
   );
+});
+
+test("Device registry allows owner PRIMARY/SECONDARY management and denies cross-user & immutable tampering", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+  const dev1Ref = aliceDb.doc(`users/${ALICE_UID}/devices/dev_primary123`);
+  const dev2Ref = aliceDb.doc(`users/${ALICE_UID}/devices/dev_second456`);
+
+  await assertSucceeds(
+    dev1Ref.set({
+      userId: ALICE_UID,
+      deviceId: "dev_primary123",
+      deviceName: "Pixel 9 Pro",
+      role: "PRIMARY",
+      linkedAtMs: 1000,
+      lastSeenAtMs: 1000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    dev2Ref.set({
+      userId: ALICE_UID,
+      deviceId: "dev_second456",
+      deviceName: "Galaxy Tab",
+      role: "SECONDARY",
+      linkedAtMs: 2000,
+      lastSeenAtMs: 2000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/devices`).get());
+
+  // Promote dev2 to PRIMARY and demote dev1 to SECONDARY
+  await assertSucceeds(
+    dev1Ref.update({
+      role: "SECONDARY",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    dev2Ref.update({
+      deviceName: "Galaxy Tab S10",
+      role: "PRIMARY",
+      lastSeenAtMs: 3000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Invalid role rejected
+  await assertFails(
+    dev1Ref.update({
+      role: "ADMIN",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Immutable linkedAtMs & deviceId rejected
+  await assertFails(
+    dev1Ref.update({
+      linkedAtMs: 9999,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    dev1Ref.update({
+      deviceId: "dev_spoofed",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Mismatched document path vs deviceId rejected
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/devices/dev_mismatch`).set({
+      userId: ALICE_UID,
+      deviceId: "dev_other",
+      deviceName: "Phone",
+      role: "SECONDARY",
+      linkedAtMs: 1000,
+      lastSeenAtMs: 1000,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Cross-user read/write/delete denied
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/devices/dev_primary123`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/devices`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/devices/dev_primary123`).delete());
+
+  // Owner can unlink secondary device
+  await assertSucceeds(dev1Ref.delete());
 });

@@ -5,12 +5,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.SettingsStore
 import com.example.util.DateKey
 import com.example.wellbeing.AppProductivityCategory
 import com.example.wellbeing.MovementAnalyticsRepository
 import com.example.wellbeing.MovementMath
 import com.example.wellbeing.ProductivityMath
 import com.example.wellbeing.ProductivityRepository
+import com.example.wellbeing.SleepAnalyticsMath
+import com.example.wellbeing.SleepAnalyticsSummary
 import com.example.wellbeing.UsageAnalyticsRepository
 import com.example.wellbeing.UsageChartBucket
 import com.example.wellbeing.UsageDailyAppEntity
@@ -24,12 +27,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class WellbeingHubTab(val titleAr: String) {
     SCREEN_TIME("وقت الشاشة"),
+    SLEEP("النوم"),
     APPS("التطبيقات"),
     UNLOCKS_SESSIONS("الفتح والجلسات"),
     MOVEMENT("الحركة"),
@@ -101,13 +106,15 @@ data class WellbeingAnalyticsUiState(
     val showDatePickerSheet: Boolean = false,
     val partialHistoryNotice: String? = null,
     val movement: MovementUiState = MovementUiState(),
-    val productivity: ProductivityUiState = ProductivityUiState()
+    val productivity: ProductivityUiState = ProductivityUiState(),
+    val sleep: SleepAnalyticsSummary = SleepAnalyticsSummary()
 )
 
 class WellbeingAnalyticsViewModel(
     private val repository: UsageAnalyticsRepository,
     private val movementRepository: MovementAnalyticsRepository,
-    private val productivityRepository: ProductivityRepository
+    private val productivityRepository: ProductivityRepository,
+    private val settingsStore: SettingsStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -208,6 +215,37 @@ class WellbeingAnalyticsViewModel(
         }
     }
 
+    fun updateSleepSchedule(sleepMinutes: Int, wakeMinutes: Int) {
+        viewModelScope.launch {
+            settingsStore.setDefaultSleepWake(sleepMinutes, wakeMinutes)
+            val range = _uiState.value.selectedRange
+            val prevRange = range.previousEqualPeriod()
+            val extRange = UsageDateRange(range.startDate.plusDays(-1), range.endDate)
+            val extPrevRange = UsageDateRange(prevRange.startDate.plusDays(-1), prevRange.endDate)
+            val sleepSessions = repository.getSessions(extRange, limit = 1500)
+            val sleepSummaries = repository.getSummaries(extRange).associateBy { it.dateIso }
+            val prevSleepSessions = repository.getSessions(extPrevRange, limit = 1200)
+            val prevSleepSummaries = repository.getSummaries(extPrevRange).associateBy { it.dateIso }
+            val settings = settingsStore.settingsFlow.first()
+            val computedSleep = withContext(Dispatchers.Default) {
+                val prevSleep = SleepAnalyticsMath.analyzeRange(
+                    range = prevRange,
+                    sessions = prevSleepSessions,
+                    summariesByDate = prevSleepSummaries,
+                    settings = settings
+                )
+                SleepAnalyticsMath.analyzeRange(
+                    range = range,
+                    sessions = sleepSessions,
+                    summariesByDate = sleepSummaries,
+                    settings = settings,
+                    previousAverageMs = prevSleep.averageDurationMs
+                )
+            }
+            _uiState.update { it.copy(sleep = computedSleep) }
+        }
+    }
+
     fun refreshMovementFromSensor() {
         if (_uiState.value.movement.isRefreshing) return
         viewModelScope.launch {
@@ -299,6 +337,12 @@ class WellbeingAnalyticsViewModel(
         if (!force && didInitialAutoRefresh) return
         if (_uiState.value.isRefreshing) return
         viewModelScope.launch {
+            val isSecondary = settingsStore?.settingsFlow?.first()?.isSecondaryDevice() == true
+            if (isSecondary) {
+                didInitialAutoRefresh = true
+                loadRangeData(_uiState.value.selectedRange)
+                return@launch
+            }
             _uiState.update { it.copy(isRefreshing = true) }
             val result = repository.refreshRecentDays()
             didInitialAutoRefresh = true
@@ -385,10 +429,17 @@ class WellbeingAnalyticsViewModel(
             _uiState.update { it.copy(isLoadingRange = true) }
 
             val prevRange = range.previousEqualPeriod()
+            val extRange = UsageDateRange(range.startDate.plusDays(-1), range.endDate)
+            val extPrevRange = UsageDateRange(prevRange.startDate.plusDays(-1), prevRange.endDate)
             val summaries = repository.getSummaries(range)
             val prevSummaries = repository.getSummaries(prevRange)
             val rawApps = repository.getApps(range)
             val sessions = repository.getSessions(range, limit = 400)
+            val sleepSessions = repository.getSessions(extRange, limit = 1500)
+            val sleepSummariesByDate = repository.getSummaries(extRange).associateBy { it.dateIso }
+            val prevSleepSessions = repository.getSessions(extPrevRange, limit = 1200)
+            val prevSleepSummariesByDate = repository.getSummaries(extPrevRange).associateBy { it.dateIso }
+            val settings = settingsStore.settingsFlow.first()
             val earliestIso = repository.getEarliestSummaryDate()
 
             recomputeProductivityForRange(
@@ -430,6 +481,20 @@ class WellbeingAnalyticsViewModel(
 
                 val notice = buildPartialHistoryNotice(range, earliestIso, summaries.size)
 
+                val prevSleep = SleepAnalyticsMath.analyzeRange(
+                    range = prevRange,
+                    sessions = prevSleepSessions,
+                    summariesByDate = prevSleepSummariesByDate,
+                    settings = settings
+                )
+                val sleepSummary = SleepAnalyticsMath.analyzeRange(
+                    range = range,
+                    sessions = sleepSessions,
+                    summariesByDate = sleepSummariesByDate,
+                    settings = settings,
+                    previousAverageMs = prevSleep.averageDurationMs
+                )
+
                 ComputedBundle(
                     totalMs = totalMs,
                     prevTotalMs = prevTotalMs,
@@ -448,7 +513,8 @@ class WellbeingAnalyticsViewModel(
                     allApps = aggApps,
                     matrix = matrix,
                     lastUpdated = lastUpdated,
-                    notice = notice
+                    notice = notice,
+                    sleep = sleepSummary
                 )
             }
 
@@ -475,7 +541,8 @@ class WellbeingAnalyticsViewModel(
                     filteredApps = filterAndSortApps(computed.allApps, state.appSearchQuery, state.appSort),
                     heatmapMatrix = computed.matrix,
                     sessions = sessions,
-                    partialHistoryNotice = computed.notice
+                    partialHistoryNotice = computed.notice,
+                    sleep = computed.sleep
                 )
             }
         }
@@ -564,7 +631,8 @@ class WellbeingAnalyticsViewModel(
         val allApps: List<AggregatedAppRow>,
         val matrix: Array<LongArray>,
         val lastUpdated: Long,
-        val notice: String?
+        val notice: String?,
+        val sleep: SleepAnalyticsSummary
     )
 
     private fun loadMovementRangeData(range: UsageDateRange) {
@@ -700,14 +768,16 @@ class WellbeingAnalyticsViewModel(
     class Factory(
         private val repository: UsageAnalyticsRepository,
         private val movementRepository: MovementAnalyticsRepository,
-        private val productivityRepository: ProductivityRepository
+        private val productivityRepository: ProductivityRepository,
+        private val settingsStore: SettingsStore
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return WellbeingAnalyticsViewModel(
                 repository,
                 movementRepository,
-                productivityRepository
+                productivityRepository,
+                settingsStore
             ) as T
         }
     }

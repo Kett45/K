@@ -121,7 +121,9 @@ fun UsageDonutChart(
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = centerValue,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.Bold,
                     color = wp.textPrimary
                 )
@@ -129,8 +131,8 @@ fun UsageDonutChart(
         }
 
         if (slices.isNotEmpty() && total > 0L) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 slices.forEach { slice ->
                     val pct = ((slice.valueMs.toDouble() / total.toDouble()) * 100.0).roundToInt()
                     Row(
@@ -155,15 +157,27 @@ fun UsageDonutChart(
                         )
                         Text(
                             text = "$pct%",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = wp.textSecondary,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.width(42.dp)
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = UsageRangeMath.formatDurationCompact(slice.valueMs),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             fontWeight = FontWeight.SemiBold,
-                            color = wp.textPrimary
+                            color = wp.textPrimary,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.width(56.dp)
                         )
                     }
                 }
@@ -200,12 +214,17 @@ fun UsageBarChart(
         ) {
             Text(
                 text = "الذروة: ${peakFormatter(values.maxOrNull() ?: 0L)}",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = "${buckets.size} فترة",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -240,6 +259,7 @@ fun UsageBarChart(
             val slotW = w / count.toFloat()
             val barW = (slotW * 0.58f).coerceIn(4.dp.toPx(), 28.dp.toPx())
             val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            val peakValue = values.maxOrNull() ?: 0L
 
             values.forEachIndexed { idx, v ->
                 val ratio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
@@ -247,8 +267,15 @@ fun UsageBarChart(
                 val x = idx * slotW + (slotW - barW) / 2f
                 val y = topPad + (chartH - barH)
                 if (barH > 0f) {
+                    val isPeak = v > 0L && v == peakValue
+                    val topColor = if (isPeak) accentColor else accentColor.copy(alpha = 0.78f)
+                    val bottomColor = if (isPeak) accentColor.copy(alpha = 0.72f) else accentColor.copy(alpha = 0.36f)
                     drawRoundRect(
-                        color = accentColor,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(topColor, bottomColor),
+                            startY = y,
+                            endY = y + barH
+                        ),
                         topLeft = Offset(x, y),
                         size = Size(barW, barH),
                         cornerRadius = radius
@@ -329,7 +356,9 @@ fun UsageLineChart(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "متوسط السابقة (${UsageRangeMath.formatDurationCompact(previousAverageMs)})",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
